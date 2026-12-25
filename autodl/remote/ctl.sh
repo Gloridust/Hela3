@@ -229,6 +229,11 @@ setup() {
     "$HELA3_PYTHON" -m venv "$HELA3_BASE/venv-mask"
     "$TELA_MASK_PYTHON" -m pip install -q --disable-pip-version-check -i "$pip_index" \
       -r "$HELA3_RELEASE/requirements-mask.txt"
+    # mediapipe pulls in the desktop OpenCV, which needs libGL; server images do not have it. The
+    # variants share one cv2 directory, so remove all of them and put the headless one back.
+    "$TELA_MASK_PYTHON" -m pip uninstall -q -y opencv-contrib-python opencv-python opencv-python-headless
+    "$TELA_MASK_PYTHON" -m pip install -q --disable-pip-version-check -i "$pip_index" \
+      "$(grep '^opencv-python-headless' "$HELA3_RELEASE/requirements-mask.txt")"
     "$TELA_MASK_PYTHON" -c 'import cv2, mediapipe' || die "mediapipe / opencv 装好后导入失败"
   fi
 
