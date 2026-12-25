@@ -104,7 +104,7 @@ Tela v0.5.26 的发布包自带 `sm_120`（5090）内核。它有两个版本，
 
 改单项设置：在服务器的 `config/local.env` 里写，例如 `export HELA3_MOTION_MAX_FRAMES=141`，再执行 `restart`。这个值必须是 5+17k（39、73、124、141……）。
 
-<!-- MEASURED -->
+**实测状态**：上表的分辨率、帧数和精度目前都是按官方数据推算的，还没有在这台 5090 上跑过，耗时和峰值显存待补。显存不够时先把 `HELA3_DEFAULT_SIZE` 改回 `0.70mp`、`HELA3_MOTION_MAX_FRAMES` 改回 `39`。
 
 **没有采用的**：NVFP4 权重快约两成，但和 INT8 的画面有可见差别（PSNR 约 25 dB），而且不在 `manifest.json` 里。Tela v0.6.0 已发布，改了 ControlNet 的显存管理，值得以后单独升级测试。
 
