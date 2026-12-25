@@ -140,7 +140,7 @@ tela-motion --mode swap --photo person.png --video dance.mp4 --two-pass --out ~/
 - `--look natural|real|tiktok`：视频风格（real=Realism People 0.6；tiktok=Realism 0.5 + IG/TikTok 0.6 + Handheld 1.2）；也可 `--realism/--tiktok/--handheld/--character-swap` 单独调强度。
 - `--preset pika|pika8|anyflow`、`--sampler/--steps/--knots`、`--size 0.92mp`、`--frames N`、`--seed`、`--prompt/--prompt-file`。
 - `--phone`：额外输出 1080p 手机感版本。
-- `--face-fix`（仅 `motion`）：动作迁移成片后再跑一遍 Tela `--facefix` 裁剪重绘（OpenCV 自动生成逐帧人脸遮罩，跳过首帧保留原图；INT4 Ref2VA + 低重绘 `--denoise 0.65`），明显改善默认 0.70mp 全身小脸的五官糊/嘴部变形，约多花 1–2 分钟（73 帧实测约 2 分钟）；`--face-fix-denoise` 可调（默认 0.65）。
+- `--face-fix`（仅 `motion`）：动作迁移成片后再跑一遍 Tela `--facefix` 裁剪重绘（OpenCV 自动生成逐帧人脸遮罩，跳过首帧保留原图；INT4 Ref2VA + `--denoise 0.80`，强调保留参考图身份/眼镜并保持成片表情口型），明显改善默认 0.70mp 全身小脸的五官糊/嘴部变形，约多花 1–2 分钟（73 帧实测约 2 分钟）；`--face-fix-denoise` 可调（默认 0.80）。
 - `--module <id[:权重[:scope]]>`：叠 Sentinel7 模块（见 §7）。
 - 精度说明：普通视频速度优先用 INT4 Ref2VA（w4a8）；`--two-pass --refine-mode latent` 需要 `optional` 里的 3D latent upscaler，默认的 canvas refine 不需要。
 - `--two-pass` 只支持 `swap`；`outfit/background` 不接受 `--photo`。

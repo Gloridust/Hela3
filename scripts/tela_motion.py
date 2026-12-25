@@ -233,9 +233,11 @@ non_diegetic_music: N/A"""
 
 
 def default_face_fix_prompt():
-    return ("Sharp natural eyes, lips, glasses or accessories if worn, and unretouched skin texture "
-            "matching <Picture 1>, clear face with same identity, hair and expression, soft lighting "
-            "matching the canvas, preserve camera framing and motion of the canvas.")
+    return ("Keep the exact identity from <Picture 1>: same facial features, eyes, eyebrows, nose, "
+            "lips, skin tone, hair and bangs, and keep their glasses or other accessories if worn in "
+            "<Picture 1>. Preserve the canvas person's expression, open mouth and lip movement, head "
+            "pose, lighting and background. Sharp natural eyes and lips with realistic skin texture, "
+            "photorealistic, no flicker, consistent face across frames.")
 
 
 def default_outfit_prompt(has_audio):
@@ -423,8 +425,8 @@ def main():
     ap.add_argument("--controlnet-strength", default="1.0:0.0:1.0")
     ap.add_argument("--face-fix", action="store_true",
                     help="motion: second-pass Tela --facefix on the rendered video for a clearer, more coherent face")
-    ap.add_argument("--face-fix-denoise", type=float, default=0.65,
-                    help="motion --face-fix denoise strength (default 0.65)")
+    ap.add_argument("--face-fix-denoise", type=float, default=0.80,
+                    help="motion --face-fix denoise strength (default 0.80)")
     ap.add_argument("--vram-budget", default="6gb", help="Tela --vram-budget (default 6gb for shared 12GB card)")
     ap.add_argument("--ram-budget", default=None)
     ap.add_argument("--ref-cache", choices=["auto", "off", "dna"], default=None)
@@ -811,9 +813,15 @@ def main():
                 shutil.rmtree(tmpd, ignore_errors=True)
 
         if args.face_fix:
+            # Tela only supersamples the facefix crop when --size is given in mp
+            # (a WxH string sets the canvas but leaves the crop at native resolution).
+            # Use the exact output pixel area so full dimensions stay WxH while the
+            # crop is rendered at the same pixel budget as the full frame.
+            face_size = f"{(W * H) / (1024.0 * 1024.0):.6f}mp"
             if args.dry_run:
-                print(f"[motion-face] would run facefix pass: canvas={out} size={W}x{H} frames={frames} "
-                      f"denoise={args.face_fix_denoise} (mask from scripts/face_mask.py)", flush=True)
+                print(f"[motion-face] would run facefix pass: canvas={out} size={face_size} "
+                      f"(full {W}x{H}) frames={frames} denoise={args.face_fix_denoise} "
+                      f"(mask from scripts/face_mask.py)", flush=True)
             else:
                 mask_py = os.environ.get("TELA_MASK_PYTHON") or default_mask_python()
                 mask_script = Path(__file__).with_name("face_mask.py")
@@ -846,11 +854,6 @@ def main():
                             for spec in style_loras():
                                 add_lora(face_cmd, spec)
                             face_out = face_tmpd / "facefixed.mp4"
-                            # Tela only supersamples the facefix crop when --size is given in mp
-                            # (a WxH string sets the canvas but leaves the crop at native size).
-                            # Use the exact output pixel area so full dimensions stay WxH while
-                            # the crop is rendered at the same pixel budget as the full frame.
-                            face_size = f"{(W * H) / (1024.0 * 1024.0):.6f}mp"
                             face_cmd += ["--ref", f"{photo}:0.92mp", "--ref-tokens", "full",
                                          "--canvas", str(out), "--mask", f"{mask_video}:feather=12",
                                          "--facefix", "--denoise", str(args.face_fix_denoise),
