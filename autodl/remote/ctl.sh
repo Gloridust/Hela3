@@ -229,7 +229,9 @@ setup() {
   fi
 
   say "[3/4] 遮罩用的 Python 环境"
-  local mask_check='import cv2, mediapipe, scipy, PIL; cv2.CascadeClassifier; from mediapipe.tasks.python.core import mediapipe_c_bindings as b; b.load_raw_library()'
+  local mask_check='import cv2, scipy, PIL, numpy as np, mediapipe as mp
+cv2.CascadeClassifier
+mp.Image(image_format=mp.ImageFormat.SRGB, data=np.zeros((8, 8, 3), np.uint8))'
   if "$TELA_MASK_PYTHON" -c "$mask_check" >/dev/null 2>&1; then say "  已安装"
   else
     "$HELA3_PYTHON" -m venv "$HELA3_BASE/venv-mask"
