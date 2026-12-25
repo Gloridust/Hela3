@@ -25,6 +25,7 @@ PROCESS_PATTERNS = [
     (re.compile(r"extract_pose\.py( |$)"), "骨架提取"),
     (re.compile(r"download_models\.py( |$)"), "模型下载"),
     (re.compile(r"(^|/)ffmpeg "), "ffmpeg"),
+    (re.compile(r"^(\S*/)?(rsync|tar|scp) "), "正在传输文件"),  # hela3-autodl pull
 ]
 
 

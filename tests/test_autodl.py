@@ -90,6 +90,16 @@ class IdleShutdown(unittest.TestCase):
                        {"active_requests": 1}, {"module_downloads": 1}):
             self.assertTrue(self.busy.reasons({**idle, **change}), change)
 
+    def test_process_patterns(self):
+        def label(cmd):
+            return [name for pattern, name in self.busy.PROCESS_PATTERNS if pattern.search(cmd)]
+        for cmd in ("/x/engine/bin/tela render --size 1mp", "python3 /x/scripts/tela_motion.py --mode swap",
+                    "python3 /x/download_models.py --id a", "/x/tools/bin/ffmpeg -i a", "tar -C /x/outputs -cf - .",
+                    "rsync --server --sender -logDtpre.iLsfxCIvu . /x/outputs/"):
+            self.assertEqual(len(label(cmd)), 1, cmd)
+        for cmd in ("python3 /x/scripts/webui.py", "sshd: root@notty", "tail -f /x/ffmpeg.log", "/x/tela --version"):
+            self.assertEqual(label(cmd), [], cmd)
+
     def test_keep_period(self):
         self.busy.KEEP_FILE.write_text(str(time.time() + 60))
         self.assertTrue(self.idle.activity(10)[0])

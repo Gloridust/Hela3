@@ -46,7 +46,7 @@ autodl/hela3-autodl up
 | `motion` | 动作迁移（要和 `video` 一起下） | 6.6 GB |
 | `twopass` | `--two-pass` 两段锁脸，默认不下 | 3.9 GB |
 
-例如 `autodl/hela3-autodl models video motion`。下载前会检查数据盘够不够；来源在学术加速和 hf-mirror 之间测速后自动选，也可以在服务器的 `config/local.env` 里写 `export HELA3_MODEL_SOURCE=mirror`（或 `turbo`）固定。
+例如先不扩容，只下 `models video` 试角色替换，50 GB 刚好够；要动作迁移时再扩容并执行 `models video motion`。下载前会检查数据盘够不够；来源在学术加速和 hf-mirror 之间测速后自动选，也可以在服务器的 `config/local.env` 里写 `export HELA3_MODEL_SOURCE=mirror`（或 `turbo`）固定。
 
 ## 2. 平时怎么用
 

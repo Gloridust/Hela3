@@ -414,6 +414,8 @@ poweroff_now() {
   require_idle poweroff
   sync
   "${HELA3_SHUTDOWN_CMD:-/usr/bin/shutdown}" || { undrain; die "关机命令执行失败，请到 AutoDL 控制台关机"; }
+  # Still up two minutes later: accept jobs again instead of refusing them forever.
+  setsid nohup bash -c 'sleep 120; rm -f "${1:?}"' _ "$DRAIN" >/dev/null 2>&1 </dev/null 9>&- &
   say "已执行关机。请在 AutoDL 控制台确认实例显示「已关机」。"
 }
 
