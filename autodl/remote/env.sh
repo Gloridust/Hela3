@@ -43,4 +43,5 @@ if [ -z "${HELA3_PYTHON:-}" ]; then
   else HELA3_PYTHON="$(command -v python3)"; fi
 fi
 export HELA3_PYTHON
-export PATH="$HELA3_BASE/bin:$HELA3_BASE/engine/bin:$HELA3_BASE/ffmpeg/bin:$PATH"
+export PATH="$HELA3_BASE/bin:$HELA3_BASE/engine/bin:$HELA3_BASE/tools/bin:$PATH"
+export LD_LIBRARY_PATH="$HELA3_BASE/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" # libEGL / libGLESv2 for mediapipe

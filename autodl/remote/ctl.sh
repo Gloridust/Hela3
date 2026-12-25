@@ -194,18 +194,23 @@ setup() {
   conda_channel="${HELA3_CONDA_CHANNEL:-https://mirrors.tuna.tsinghua.edu.cn/anaconda/cloud/conda-forge}"
   export PIP_NO_CACHE_DIR=1
 
-  say "[1/4] ffmpeg（-fps_mode 需要 5.1 以上，Ubuntu 22.04 自带的 4.4 不行）"
-  if [ -x "$HELA3_BASE/ffmpeg/bin/ffmpeg" ]; then say "  已安装"
-  elif command -v ffprobe >/dev/null \
-      && [[ "$(ffmpeg -version 2>/dev/null)" =~ ^ffmpeg\ version\ n?(5\.[1-9]|[6-9]|[1-9][0-9]) ]]; then
-    say "  系统自带的版本够用"
+  # ffmpeg: tela_motion.py needs -fps_mode (5.1+, Ubuntu 22.04 has 4.4). libegl / libgles: mediapipe.
+  # From conda-forge because the data disk survives an image change and apt packages do not.
+  say "[1/4] ffmpeg 和图形库"
+  if [ -x "$HELA3_BASE/tools/bin/ffmpeg" ] && [ -e "$HELA3_BASE/lib/libGLdispatch.so.0" ]; then say "  已安装"
   else
-    local conda; conda="$(dirname "$HELA3_PYTHON")/conda"
-    [ -x "$conda" ] || die "系统 ffmpeg 太旧，又没有 conda；请自己装 ffmpeg 5.1 以上"
-    CONDA_PKGS_DIRS="$HELA3_BASE/cache/conda-pkgs" "$conda" create -y -q -p "$HELA3_BASE/ffmpeg" \
-      --override-channels -c "$conda_channel" 'ffmpeg=7.*' >"$LOGS/setup-ffmpeg.log" 2>&1 \
-      || { tail -20 "$LOGS/setup-ffmpeg.log" >&2; die "ffmpeg 安装失败"; }
-    CONDA_PKGS_DIRS="$HELA3_BASE/cache/conda-pkgs" "$conda" clean -ayq >/dev/null 2>&1 || true # ~1.8 GB
+    local conda lib; conda="$(dirname "$HELA3_PYTHON")/conda"
+    [ -x "$conda" ] || die "找不到 conda（$conda）；请用带 Miniconda 的 AutoDL 官方镜像"
+    export CONDA_PKGS_DIRS="$HELA3_BASE/cache/conda-pkgs"
+    "$conda" create -y -q -p "$HELA3_BASE/tools" --override-channels -c "$conda_channel" \
+      'ffmpeg=7.*' libegl libgles >"$LOGS/setup-tools.log" 2>&1 \
+      || { tail -20 "$LOGS/setup-tools.log" >&2; die "ffmpeg 安装失败"; }
+    "$conda" clean -ayq >/dev/null 2>&1 || true # ~1.8 GB
+    # Expose only these libraries, not conda's whole lib directory, to the other programs.
+    mkdir -p "$HELA3_BASE/lib"
+    for lib in libEGL.so.1 libGLESv2.so.2 libGLdispatch.so.0; do
+      ln -sfn "../tools/lib/$lib" "$HELA3_BASE/lib/$lib"
+    done
   fi
 
   say "[2/4] Tela 引擎"
@@ -224,7 +229,7 @@ setup() {
   fi
 
   say "[3/4] 遮罩用的 Python 环境"
-  local mask_check='import cv2, mediapipe, scipy, PIL; cv2.CascadeClassifier'
+  local mask_check='import cv2, mediapipe, scipy, PIL; cv2.CascadeClassifier; from mediapipe.tasks.python.core import mediapipe_c_bindings as b; b.load_raw_library()'
   if "$TELA_MASK_PYTHON" -c "$mask_check" >/dev/null 2>&1; then say "  已安装"
   else
     "$HELA3_PYTHON" -m venv "$HELA3_BASE/venv-mask"

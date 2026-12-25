@@ -80,7 +80,7 @@ autodl/hela3-autodl rollback 1a2b3c4d
 ```
 /root/autodl-tmp/hela3/
 ├── current -> releases/<commit>   # 正在用的版本
-├── releases/   engine/   ffmpeg/   venv-mask/   ComfyUI/
+├── releases/   engine/   tools/   venv-mask/   ComfyUI/
 ├── models/     outputs/  state/    logs/        cache/
 └── config/local.env               # 这台机器自己的设置，更新时保留
 ```
