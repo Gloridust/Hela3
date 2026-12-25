@@ -42,12 +42,52 @@ JOBS_FILE = STATE_DIR / "jobs.json"
 HTML_FILE = Path(__file__).with_name("webui.html")
 MAX_UPLOAD_BYTES = int(os.environ.get("TELA_WEBUI_MAX_UPLOAD_MB", "1024")) * 1024 * 1024
 MAX_LOG_CHARS = 24000
+# Machine profile (defaults: RTX 3060 12 GB; see autodl/profiles/*.env)
+VRAM_BUDGET = os.environ.get("HELA3_VRAM_BUDGET") or "6gb"
+DEFAULT_SIZE = os.environ.get("HELA3_DEFAULT_SIZE") or "0.70mp"
+SERVE_ENABLED = os.environ.get("HELA3_SERVE", "1") != "0"
+# While this file exists new uploads / jobs / module downloads are refused, so a deploy or an
+# automatic shutdown cannot race with a job that is just being submitted.
+DRAIN_FILE = STATE_DIR / "drain"
 
 LOCK = threading.RLock()
 JOBS = []
 WORKER_WAKE = threading.Event()
 MODULE_DL = {}
 MODULE_DL_LOCK = threading.Lock()
+ACTIVE_LOCK = threading.Lock()
+ACTIVE_REQUESTS = 0
+LAST_ACTIVITY = time.time()
+
+
+class Draining(Exception):
+    pass
+
+
+def check_drain():
+    if DRAIN_FILE.exists():
+        raise Draining("服务器正在更新或准备关机，暂不接收新任务，请稍后再试")
+
+
+class track_request:
+    """Count a user-driven transfer (upload, submit, download) as activity while it runs."""
+
+    def __enter__(self):
+        global ACTIVE_REQUESTS, LAST_ACTIVITY
+        with ACTIVE_LOCK:
+            ACTIVE_REQUESTS += 1
+            LAST_ACTIVITY = time.time()
+
+    def __exit__(self, *exc):
+        global ACTIVE_REQUESTS, LAST_ACTIVITY
+        with ACTIVE_LOCK:
+            ACTIVE_REQUESTS -= 1
+            LAST_ACTIVITY = time.time()
+
+
+def module_downloads_active():
+    with MODULE_DL_LOCK:
+        return sum(1 for d in MODULE_DL.values() if d.get("state") == "downloading")
 
 
 # ---------------------------------------------------------------- state helpers
@@ -388,7 +428,7 @@ def build_motion_cmd(job, out_path, pose_video=None):
         cmd += ["--no-module-triggers"]
     if mode == "two-pass" and p.get("refine_size"):
         cmd += ["--refine-size", p["refine_size"]]
-    cmd += ["--vram-budget", "6gb", "--preview", "off", "--out", str(out_path)]
+    cmd += ["--vram-budget", VRAM_BUDGET, "--preview", "off", "--out", str(out_path)]
     return cmd
 
 
@@ -397,7 +437,7 @@ def build_image_cmd(job, out_path):
     cmd = [TELA_IMAGE, "--recipe", p.get("preset") or "free",
            "--size", p.get("size") or "1024x1024",
            "--seed", str(int(p.get("seed", 1489))),
-           "--vram-budget", "6gb", "--out", str(out_path)]
+           "--vram-budget", VRAM_BUDGET, "--out", str(out_path)]
     look = p.get("look") or ("real" if p.get("realism") else "natural")
     if look != "natural":
         cmd += ["--look", look]
@@ -624,7 +664,8 @@ def worker_loop():
                 tmp.write_text(json.dumps(JOBS, ensure_ascii=False, indent=1), encoding="utf-8")
                 os.replace(tmp, JOBS_FILE)
         if job_id:
-            run_job(job_id)
+            with track_request():
+                run_job(job_id)
             continue
         WORKER_WAKE.wait(timeout=1.5)
         WORKER_WAKE.clear()
@@ -641,6 +682,7 @@ def enqueue_job(p):
         "progress": 0, "progress_text": "",
     }
     with LOCK:
+        check_drain()
         JOBS.insert(0, job)
     save_jobs()
     WORKER_WAKE.set()
@@ -752,7 +794,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.end_headers()
                 return
             if path in ("/", "/index.html"):
-                body = HTML_FILE.read_bytes()
+                body = HTML_FILE.read_text(encoding="utf-8").replace(
+                    "__HELA3_DEFAULT_SIZE__", DEFAULT_SIZE).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(body)))
@@ -771,7 +814,11 @@ class Handler(BaseHTTPRequestHandler):
                     }
                 self.send_json({
                     "serve": h, "serve_url": SERVE_URL,
+                    "serve_enabled": SERVE_ENABLED,
                     "jobs": summary, "output_dir": str(OUT_ROOT),
+                    "active_requests": ACTIVE_REQUESTS, "last_activity": LAST_ACTIVITY,
+                    "module_downloads": module_downloads_active(),
+                    "draining": DRAIN_FILE.exists(),
                     "now": time.time(),
                 })
                 return
@@ -808,7 +855,8 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_error_json(404, "成片不存在")
                     return
                 p = OUT_ROOT / j["id"] / safe_name(name)
-                self.send_file(p, download_name=name if "download" in qs else None)
+                with track_request():
+                    self.send_file(p, download_name=name if "download" in qs else None)
                 return
             m = re.fullmatch(r"/api/uploads/([a-f0-9]{12})/content", path)
             if m:
@@ -825,10 +873,16 @@ class Handler(BaseHTTPRequestHandler):
     # ---------------- POST
 
     def do_POST(self):
+        with track_request():
+            self.handle_post()
+
+    def handle_post(self):
         parsed = urllib.parse.urlsplit(self.path)
         path = parsed.path
         qs = urllib.parse.parse_qs(parsed.query)
         try:
+            if path in ("/api/upload", "/api/jobs", "/api/modules/download"):
+                check_drain()
             if path == "/api/upload":
                 self.handle_upload(qs)
                 return
@@ -908,6 +962,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json({"ok": True})
                 return
             self.send_error_json(404, "not found")
+        except Draining as e:
+            self.close_connection = True
+            self.send_error_json(503, str(e))
         except Exception as e:
             self.send_error_json(500, str(e))
 
@@ -1025,8 +1082,8 @@ class Handler(BaseHTTPRequestHandler):
         if look not in ("natural", "real", "tiktok"):
             self.send_error_json(400, "look 无效")
             return
-        raw_size = body.get("size", "0.70mp")
-        size = str("0.70mp" if raw_size is None else raw_size).strip()
+        raw_size = body.get("size", DEFAULT_SIZE)
+        size = str(DEFAULT_SIZE if raw_size is None else raw_size).strip()
         if size and not re.fullmatch(r"(\d+(\.\d+)?mp|\d{2,4}x\d{2,4})", size):
             self.send_error_json(400, "size 格式应为 0.70mp 或 720x1280")
             return
