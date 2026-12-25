@@ -1,0 +1,116 @@
+"""python3 -m unittest discover -s tests   (no GPU, no network, no third-party packages)"""
+import importlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from datetime import datetime
+from pathlib import Path
+from unittest import mock
+
+REPO = Path(__file__).resolve().parent.parent
+sys.path[:0] = [str(REPO / "scripts"), str(REPO / "autodl/remote")]
+PROFILE_KEYS = ("HELA3_VRAM_BUDGET", "HELA3_VIDEO_DIT", "HELA3_MOTION_MAX_FRAMES", "HELA3_DEFAULT_SIZE", "HELA3_SERVE")
+
+
+def load(name, **env):
+    clean = {k: v for k, v in os.environ.items() if k not in PROFILE_KEYS}
+    with mock.patch.dict(os.environ, {**clean, **env}, clear=True):
+        sys.modules.pop(name, None)
+        return importlib.import_module(name)
+
+
+class MotionProfile(unittest.TestCase):
+    def test_defaults_are_the_3060_values(self):
+        m = load("tela_motion")
+        self.assertEqual((m.DEFAULT_VRAM_BUDGET, m.CKPT_VIDEO, m.QUANT_VIDEO, m.MOTION_MAX_FRAMES),
+                         ("6gb", m.CKPT_INT4, "dit=w4a8", 39))
+        self.assertEqual(m.motion_chunk_spans(39), [(0, 39)])
+        self.assertEqual(m.motion_chunk_spans(56), [(0, 39), (34, 22)])
+        self.assertEqual(m.motion_chunk_spans(73), [(0, 39), (34, 39)])
+        self.assertEqual(m.motion_chunk_spans(90), [(0, 39), (34, 39), (68, 22)])
+
+    def test_spans_cover_every_frame_at_any_limit(self):
+        m = load("tela_motion")
+        for limit in (22, 39, 73, 141, 651):
+            for frames in range(22, 652, 17):
+                spans = m.motion_chunk_spans(frames, limit)
+                self.assertEqual(spans[0][0], 0)
+                self.assertEqual(sum(spans[-1]), frames)
+                for start, length in spans:
+                    self.assertLessEqual(length, limit)
+                    self.assertEqual((length - 5) % 17, 0)
+                for (s0, n0), (s1, _) in zip(spans, spans[1:]):
+                    self.assertEqual(s1, s0 + n0 - 5)
+
+    def test_profile_overrides_and_bad_values(self):
+        m = load("tela_motion", HELA3_VRAM_BUDGET="auto", HELA3_VIDEO_DIT="int8", HELA3_MOTION_MAX_FRAMES="73")
+        self.assertEqual((m.DEFAULT_VRAM_BUDGET, m.CKPT_VIDEO, m.MOTION_MAX_FRAMES), ("auto", m.CKPT_INT8, 73))
+        self.assertEqual(m.motion_chunk_spans(73), [(0, 73)])
+        for bad in ("40", "5", "x", "668"):
+            with self.assertRaises(SystemExit):
+                m.motion_max_frames(bad)
+
+
+class Profiles(unittest.TestCase):
+    def test_model_ids_exist_in_the_manifest(self):
+        known = {m["id"] for m in json.loads((REPO / "manifest.json").read_text())["models"]}
+        for profile in (REPO / "autodl/profiles").glob("*.env"):
+            out = subprocess.run(["bash", "-c", '. "$1"; echo $HELA3_MODELS_VIDEO $HELA3_MODELS_IMAGE '
+                                  "$HELA3_MODELS_MOTION $HELA3_MODELS_TWOPASS", "_", str(profile)],
+                                 capture_output=True, text=True, check=True).stdout.split()
+            self.assertTrue(out)
+            self.assertLessEqual(set(out), known, profile.name)
+
+
+class IdleShutdown(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        base = Path(self.tmp.name)
+        (base / "run").mkdir()
+        self.env = {"HELA3_BASE": str(base), "TELA_WEBUI_STATE": str(base / "state"),
+                    "TELA_OUTPUT_DIR": str(base / "out"), "HELA3_SHUTDOWN_CMD": "/bin/false"}
+        self.busy = load("busy", **self.env)
+        self.idle = load("idle_shutdown", **self.env)
+        patches = [mock.patch.object(self.busy, "process_reasons", return_value=[]),
+                   mock.patch.object(self.busy, "get_json", side_effect=OSError),
+                   mock.patch.object(self.busy, "gpu_utilization", return_value=0)]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_every_kind_of_work_counts_as_busy(self):
+        idle = {"jobs": {"running": 0, "queued": 0}, "active_requests": 0, "module_downloads": 0}
+        self.assertEqual(self.busy.reasons(idle), [])
+        for change in ({"jobs": {"running": 1, "queued": 0}}, {"jobs": {"running": 0, "queued": 2}},
+                       {"active_requests": 1}, {"module_downloads": 1}):
+            self.assertTrue(self.busy.reasons({**idle, **change}), change)
+
+    def test_keep_period(self):
+        self.busy.KEEP_FILE.write_text(str(time.time() + 60))
+        self.assertTrue(self.idle.activity(10)[0])
+        self.busy.KEEP_FILE.write_text(str(time.time() - 1))
+        self.assertFalse(self.idle.activity(10)[0])
+
+    def test_truncated_output_blocks_only_while_recent(self):
+        out = Path(self.env["TELA_OUTPUT_DIR"]) / "webui/j1"
+        out.mkdir(parents=True)
+        (out / "a.mp4").write_text("abc")
+        self.idle.STATE_DIR.mkdir()
+        job = {"id": "j1", "status": "done", "outputs": [{"name": "a.mp4", "size": 99}]}
+        for age, blocked in ((60, True), (7200, False)):
+            job["finished_at"] = datetime.fromtimestamp(time.time() - age).astimezone().isoformat()
+            (self.idle.STATE_DIR / "jobs.json").write_text(json.dumps([job]))
+            self.assertEqual(bool(self.idle.outputs_problem()), blocked)
+
+    def test_failed_shutdown_reopens_the_webui(self):
+        self.assertFalse(self.idle.power_off(10, dry_run=False, settle=0))
+        self.assertFalse(self.idle.DRAIN_FILE.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

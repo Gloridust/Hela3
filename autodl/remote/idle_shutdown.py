@@ -10,6 +10,7 @@ import json
 import os
 import subprocess
 import time
+from datetime import datetime
 from pathlib import Path
 
 import busy
@@ -24,8 +25,19 @@ def log(msg):
     print(time.strftime("%Y-%m-%d %H:%M:%S ") + msg, flush=True)
 
 
+def finished_recently(job, seconds=3600):
+    try:
+        return time.time() - datetime.fromisoformat(job["finished_at"]).timestamp() < seconds
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
 def outputs_problem():
-    """Finished jobs must have their files on disk at the recorded size. Returns a reason or ''."""
+    """Files of jobs finished in the last hour must be on disk at the recorded size.
+
+    Returns a reason or ''. Older jobs are not checked: a file damaged long ago must not keep the
+    instance (and the bill) running forever.
+    """
     jobs_file = STATE_DIR / "jobs.json"
     try:
         jobs = json.loads(jobs_file.read_text(encoding="utf-8"))
@@ -34,10 +46,12 @@ def outputs_problem():
     except (OSError, ValueError) as e:
         return f"读不了 jobs.json：{e}"
     for j in jobs:
-        # Files the user deleted later are fine; a file that is there but short is not.
+        if j.get("status") != "done" or not finished_recently(j):
+            continue
         for o in j.get("outputs") or []:
             p = OUT_ROOT / str(j.get("id")) / str(o.get("name"))
-            if j.get("status") == "done" and p.exists() and p.stat().st_size != o.get("size"):
+            # A file the user deleted is fine; one that is there but short is not.
+            if p.exists() and p.stat().st_size != o.get("size"):
                 return f"输出文件大小不对：{p}"
     return ""
 
