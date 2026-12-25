@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Tela H3 视频工作台
+Name[en]=Tela H3 WebUI
+Comment=MiniMax-H3 换人 / 多人替换 / 动作迁移 / 图片编辑（本地 WebUI 127.0.0.1:8771）
+Exec=@REPO@/scripts/open_webui.sh
+Icon=video-x-generic
+Terminal=false
+Categories=AudioVideo;Video;Graphics;
+Keywords=Tela;Hela3;MiniMax;H3;视频;换人;

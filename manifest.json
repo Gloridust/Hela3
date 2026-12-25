@@ -1,0 +1,398 @@
+{
+  "schema": 1,
+  "name": "Hela3",
+  "description": "Hela3 — consolidated local Tela MiniMax-H3 (video + image) integration package: scripts, WebUI, mask tools, service templates, model manifest and one-click downloader. Model weights are NOT stored in git.",
+  "tela": {
+    "version": "v0.5.26",
+    "repo": "sfumato-ai/tela",
+    "install_script": "scripts/install_tela.sh",
+    "linux_x86_64": {
+      "cu128": {
+        "asset": "tela-linux-x86_64-cu128.tar.gz",
+        "url": "https://github.com/sfumato-ai/tela/releases/download/v0.5.26/tela-linux-x86_64-cu128.tar.gz",
+        "size": 638372820,
+        "sha256": "45df100348c17cee1694fc9aae578643d15cd3c862dc28ba13f40101ecb194cb"
+      },
+      "cu134": {
+        "asset": "tela-linux-x86_64-cu134.tar.gz",
+        "url": "https://github.com/sfumato-ai/tela/releases/download/v0.5.26/tela-linux-x86_64-cu134.tar.gz",
+        "size": 504127529,
+        "sha256": "72379e49013b21d967f68a9345c20fce5f6837e4ef264fb8cfe7caaa52f07195"
+      }
+    }
+  },
+  "groups": {
+    "core": "标准视频（swap/outfit/background/two-pass）+ 图片 + 默认风格所需（约 60 GB）",
+    "image": "仅图片相关：H3-Image DiT + Ostris VAE + 共用的文本编码器 + 两条图片可用 LoRA",
+    "styles": "写实 / IG-TikTok / 手持 / 换人 LoRA（约 0.5 GB）",
+    "pose": "动作迁移（--mode pose）：INT8 DiT + ControlNet + ComfyUI SDPose/RT-DETR 模型（约 24 GB）",
+    "optional": "AnyFlow2、latent upscaler、ComfyUI turbo LoRA 等可选项（约 7 GB）",
+    "all": "上面所有组",
+    "engine": "Tela 0.5.26 可执行文件（官方 GitHub release，cu128/cu134 自动选择）"
+  },
+  "models": [
+    {
+      "id": "ref2va-int4",
+      "title": "MiniMax-H3 Ref2VA DiT INT4 (w4a8)",
+      "groups": [
+        "core",
+        "video"
+      ],
+      "root": "tela",
+      "dest": "diffusion_models/minimax-h3-ref2va-int4.safetensors",
+      "repo": "sfumato-ai/MiniMax-H3-INT4",
+      "path": "dit/minimax-h3-ref2va-int4.safetensors",
+      "size": 11773627872,
+      "sha256": "f058e417066074ff6d523c7ccfc839a5766b7721a78629d539b4881b71acff17",
+      "license": "MiniMax-H3 Community License",
+      "rev": "8d84e5ea06fcb341efb78478c2f5a947452f34d9",
+      "note": "single-pass swap / outfit / background / two-pass"
+    },
+    {
+      "id": "fl2va-int4",
+      "title": "MiniMax-H3 FL2VA DiT INT4 (w4a8)",
+      "groups": [
+        "core",
+        "video"
+      ],
+      "root": "tela",
+      "dest": "diffusion_models/minimax-h3-fl2va-int4.safetensors",
+      "repo": "sfumato-ai/MiniMax-H3-INT4",
+      "path": "dit/minimax-h3-fl2va-int4.safetensors",
+      "size": 11773627872,
+      "sha256": "6ec95525090051baf6f2611c8ded5829141aea41534d50f51641f0c3ec36646c",
+      "license": "MiniMax-H3 Community License",
+      "rev": "8d84e5ea06fcb341efb78478c2f5a947452f34d9",
+      "note": "first/last frame to video+audio"
+    },
+    {
+      "id": "text-encoder-int4",
+      "title": "Qwen3-VL 32B MiniMax-H3 text encoder INT4 (w4a8)",
+      "groups": [
+        "core",
+        "video",
+        "image"
+      ],
+      "root": "tela",
+      "dest": "text_encoders/qwen3vl_32b_minimax_h3_int4.safetensors",
+      "repo": "sfumato-ai/MiniMax-H3-INT4",
+      "path": "text_encoders/qwen3vl_32b_minimax_h3_int4.safetensors",
+      "size": 14725124160,
+      "sha256": "55aa13b2a012ca32f09f1c898e93f66344f3b897559068d11733dabff6ac0a6b",
+      "license": "Qwen3-VL Apache-2.0 + MiniMax-H3 Community License",
+      "rev": "8d84e5ea06fcb341efb78478c2f5a947452f34d9"
+    },
+    {
+      "id": "video-vae-int8",
+      "title": "MiniMax-H3 Video VAE INT8",
+      "groups": [
+        "core",
+        "video"
+      ],
+      "root": "tela",
+      "dest": "vae/minimax_h3_video_vae_int8_convrot.safetensors",
+      "repo": "Comfy-Org/MiniMax-H3",
+      "path": "vae/minimax_h3_video_vae_int8_convrot.safetensors",
+      "size": 2811065184,
+      "sha256": "52a2c8c73583c86e4f41cdcce3a6ad0ea562987bc0bf3d60a0cef5f5c8e60c0e",
+      "license": "MiniMax-H3 Community License"
+    },
+    {
+      "id": "audio-vae-fp32",
+      "title": "MiniMax-H3 Audio VAE FP32",
+      "groups": [
+        "core",
+        "video"
+      ],
+      "root": "tela",
+      "dest": "vae/minimax_h3_audio_vae_fp32.safetensors",
+      "repo": "Comfy-Org/MiniMax-H3",
+      "path": "vae/minimax_h3_audio_vae_fp32.safetensors",
+      "size": 605254808,
+      "sha256": "8e505d95dd1561d47abd43d4238fd40d9bb1ae9e147ed0a4cba778d76ae4db48",
+      "license": "MiniMax-H3 Community License"
+    },
+    {
+      "id": "pika-ref2va-lora",
+      "title": "Pika H3 Flex Ref2VA LoRA (6-step)",
+      "groups": [
+        "core",
+        "video"
+      ],
+      "root": "tela",
+      "dest": "loras/pika_h3_flex_ref2va_v1_bf16.safetensors",
+      "repo": "Comfy-Org/MiniMax-H3",
+      "path": "loras/pika_h3_flex_ref2va_v1_bf16.safetensors",
+      "size": 1956172304,
+      "sha256": "de3745ceb7d8d5c20898dd8fa3a05f1c0b00089ccd55297b2a8bab95c766b0e0",
+      "license": "MiniMax-H3 / Pika-H3-Flex license"
+    },
+    {
+      "id": "pika-hd-lora",
+      "title": "Pika H3 Flex Turbo 8-step HD Ref2VA LoRA",
+      "groups": [
+        "core",
+        "video"
+      ],
+      "root": "tela",
+      "dest": "loras/pika_h3_flex_turbo_8step_hd_ref2va.safetensors",
+      "repo": "Pika-Labs/Pika-H3-Flex-Turbo-LoRA",
+      "path": "pika_h3_flex_turbo_8step_hd_ref2va.safetensors",
+      "size": 3912311400,
+      "sha256": "dfe46d972408d1094053ff1f30c720bf16176ec334962009767ab0fff29e6de2",
+      "license": "MiniMax-H3 / Pika-H3-Flex license",
+      "note": "used by --two-pass stage-2 refine"
+    },
+    {
+      "id": "image-int4",
+      "title": "MiniMax-H3-Image DiT INT4 (w4a8)",
+      "groups": [
+        "core",
+        "image"
+      ],
+      "root": "tela",
+      "dest": "diffusion_models/minimax-h3-image-int4.safetensors",
+      "repo": "sfumato-ai/MiniMax-H3-INT4",
+      "path": "dit/minimax-h3-image-int4.safetensors",
+      "size": 11778080728,
+      "sha256": "6ae05bbf938790fca7642f462135ad0043117403d600f1abb6f8611dbc88415c",
+      "license": "MiniMax-H3-Image License",
+      "rev": "8d84e5ea06fcb341efb78478c2f5a947452f34d9"
+    },
+    {
+      "id": "ostris-image-vae",
+      "title": "Ostris H3 Image VAE FP16",
+      "groups": [
+        "core",
+        "image"
+      ],
+      "root": "tela",
+      "dest": "vae/ostris_h3_image_vae_fp16.safetensors",
+      "repo": "ostris/ostris_h3_image_vae",
+      "path": "ostris_h3_image_vae_fp16.safetensors",
+      "size": 1168505512,
+      "sha256": "4df6e2d4f36682c1c3c61bb11fcf862467a1ac261033cd520ec9a873d73a029c",
+      "license": "See upstream repo"
+    },
+    {
+      "id": "realism-people-lora",
+      "title": "MiniMax-H3 Realism People LoRA",
+      "groups": [
+        "styles",
+        "video",
+        "image"
+      ],
+      "root": "tela",
+      "dest": "loras/h3-realism-people-t2v-i2v-r2v.safetensors",
+      "repo": "fal/MiniMax-H3-Realism-People-LoRA",
+      "path": "h3-realism-people-t2v-i2v-r2v.safetensors",
+      "size": 131229656,
+      "sha256": "acc529601d2da117fb81179e76c56e488a3beab1171659d305f04fa3655b787e",
+      "license": "See upstream repo",
+      "note": "trigger word r34l1sm"
+    },
+    {
+      "id": "ig-tiktok-lora",
+      "title": "IG/TikTok Aesthetic H3 LoRA v2",
+      "groups": [
+        "styles",
+        "video",
+        "image"
+      ],
+      "root": "tela",
+      "dest": "loras/ig_tiktok_aesthetic_h3_lora_v2_500.safetensors",
+      "repo": "vpakarinen/insta-tiktok-aesthetics-h3-lora",
+      "path": "ig_tiktok_aesthetic_h3_lora_v2_500.safetensors",
+      "size": 155110344,
+      "sha256": "218e5e8a8ac0b28c844e32a1528c9c743bf2edbec9bbcdf827342f9faea5cc0f",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "handheld-lora",
+      "title": "Handheld Shaky Camera H3 LoRA",
+      "groups": [
+        "styles",
+        "video"
+      ],
+      "root": "tela",
+      "dest": "loras/handheld_h3_100.safetensors",
+      "repo": "neph1/minimax_h3_handheld_shaky_camera",
+      "path": "handheld_h3_100.safetensors",
+      "size": 77580048,
+      "sha256": "d56360bc9de18abec4298518ed630167ee4a3f64a7dbbc8bc0c2259d33f74069",
+      "license": "See upstream repo"
+    },
+    {
+      "id": "character-swap-lora",
+      "title": "H3 Character Swap LoRA v1.5",
+      "groups": [
+        "styles",
+        "video"
+      ],
+      "root": "tela",
+      "dest": "loras/h3_character_swap_v1.5.safetensors",
+      "repo": "akatz-ai/MiniMax-H3-Character-Swap-LoRA",
+      "path": "h3_character_swap_v1.5.safetensors",
+      "size": 155110792,
+      "sha256": "8f2c3c3eba161df8d0c6099598b4730f641f5ce01e04cd16d2427cff8a35218f",
+      "license": "MiniMax-H3 license / see upstream repo",
+      "note": "used by --two-pass stage-1"
+    },
+    {
+      "id": "ref2va-int8",
+      "title": "MiniMax-H3 Ref2VA DiT INT8 (pose mode)",
+      "groups": [
+        "pose"
+      ],
+      "root": "tela",
+      "dest": "diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+      "repo": "Comfy-Org/MiniMax-H3",
+      "path": "diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+      "size": 20970379616,
+      "sha256": "9255f52b6677845ad238f20dfaafa94727053694127ab7f255c048f0f9365779",
+      "license": "MiniMax-H3 Community License"
+    },
+    {
+      "id": "controlnet-int8",
+      "title": "MiniMax-H3 Fun ControlNet Union 2.0 INT8",
+      "groups": [
+        "pose"
+      ],
+      "root": "tela",
+      "dest": "model_patches/minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors",
+      "repo": "Comfy-Org/MiniMax-H3",
+      "path": "model_patches/minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors",
+      "size": 4531220608,
+      "sha256": "890af58bb350f0c2f6c409b1c67ea8f4196654297d037769b72de1e6f504c612",
+      "license": "MiniMax-H3 Community License"
+    },
+    {
+      "id": "sdpose-wholebody",
+      "title": "SDPose Wholebody FP16 (ComfyUI pose extractor)",
+      "groups": [
+        "pose"
+      ],
+      "root": "comfyui",
+      "dest": "checkpoints/sdpose_wholebody_fp16.safetensors",
+      "repo": "Comfy-Org/SDPose",
+      "path": "checkpoints/sdpose_wholebody_fp16.safetensors",
+      "size": 1916645792,
+      "sha256": "63d01f9a7494560693b24767f4469d59c9d3266b31ff0a253e74d1e611442721",
+      "license": "MIT"
+    },
+    {
+      "id": "rtdetr-v4-hgnet",
+      "title": "RT-DETR v4-x HGNet FP16 person detector (ComfyUI)",
+      "groups": [
+        "pose"
+      ],
+      "root": "comfyui",
+      "dest": "diffusion_models/rt_detr_v4-x-hgnet_fp16.safetensors",
+      "repo": "Comfy-Org/SDPose",
+      "path": "diffusion_models/rt_detr_v4-x-hgnet_fp16.safetensors",
+      "size": 123968978,
+      "sha256": "581f9af9bbabb664d1891cbccd823308b176ecd409146f954dfa39af3bec2476",
+      "license": "MIT"
+    },
+    {
+      "id": "anyflow2-ref2va",
+      "title": "AnyFlow2 H3 Ref2VA 4-step LoRA",
+      "groups": [
+        "optional"
+      ],
+      "root": "tela",
+      "dest": "loras/anyflow2_h3_ref2va_33b_4step_bf16.safetensors",
+      "repo": "sfumato-ai/AnyFlow2-H3-safetensors",
+      "path": "anyflow2_h3_ref2va_33b_4step_bf16.safetensors",
+      "size": 2781163424,
+      "sha256": "edd7064a18d9d491be483fae8474800cd3d9a60ef6295c9b2d46493448251262",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "anyflow2-t2va",
+      "title": "AnyFlow2 H3 T2VA 4-step LoRA",
+      "groups": [
+        "optional"
+      ],
+      "root": "tela",
+      "dest": "loras/anyflow2_h3_t2va_33b_4step_bf16.safetensors",
+      "repo": "sfumato-ai/AnyFlow2-H3-safetensors",
+      "path": "anyflow2_h3_t2va_33b_4step_bf16.safetensors",
+      "size": 2781163424,
+      "sha256": "22234786c8abab54e06c4dabfc848ab0815b4b06f298be05184a053f563d5f9e",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "latent-upscaler",
+      "title": "MiniMax H3 Latent Upscaler 3D Conv v1 BF16",
+      "groups": [
+        "optional"
+      ],
+      "root": "tela",
+      "dest": "latent_upscale_models/minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors",
+      "repo": "LBH-123-AI/Minimax_h3_latent_Upscaler",
+      "path": "minimax_h3_latent_upscaler_3d_conv_v1/minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors",
+      "size": 690592992,
+      "sha256": "4f57821f5837f32f7142b67d815606dbd7550f194e5c769f7d6c3f83b146a5e6",
+      "license": "Apache-2.0",
+      "note": "used by --two-pass --refine-mode latent"
+    },
+    {
+      "id": "ref2v-turbo4-lora",
+      "title": "MiniMax-H3 Ref2V Turbo 4-step LoRA (ComfyUI)",
+      "groups": [
+        "optional"
+      ],
+      "root": "tela",
+      "dest": "loras/minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors",
+      "repo": "Comfy-Org/MiniMax-H3",
+      "path": "loras/minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors",
+      "size": 1956193000,
+      "sha256": "5b9ab5ade15d0775676d01a907268a69a1468dc6033b3b0d3ded5502f3ebb84c",
+      "license": "MiniMax-H3 Community License"
+    },
+    {
+      "id": "fl2v-turbo8-lora",
+      "title": "MiniMax-H3 FL2V Turbo 8-step LoRA (ComfyUI)",
+      "groups": [
+        "optional"
+      ],
+      "root": "tela",
+      "dest": "loras/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors",
+      "repo": "Comfy-Org/MiniMax-H3",
+      "path": "loras/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors",
+      "size": 1956193000,
+      "sha256": "2339acdf19bfe123f46b971ea35d367a84adb85de43627e1eceafa5a5b2b111e",
+      "license": "MiniMax-H3 Community License"
+    }
+  ],
+  "bundled": [
+    {
+      "id": "selfie-multi",
+      "path": "scripts/models/selfie_multi.tflite",
+      "size": 16371837,
+      "sha256": "c6748b1253a99067ef71f7e26ca71096cd449baefa8f101900ea23016507e0e0",
+      "source": "MediaPipe selfie_multiclass"
+    },
+    {
+      "id": "hand-landmarker",
+      "path": "scripts/models/hand_landmarker.task",
+      "size": 7819105,
+      "sha256": "fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1",
+      "source": "MediaPipe hand_landmarker"
+    },
+    {
+      "id": "selfie-segmenter",
+      "path": "scripts/models/selfie_segmenter.tflite",
+      "size": 249537,
+      "sha256": "191ac9529ae506ee0beefa6b2c945a172dab9d07d1e802a290a4e4038226658b",
+      "source": "MediaPipe selfie_segmenter"
+    }
+  ],
+  "sentinel7": {
+    "catalog": "scripts/extended_modules.json",
+    "source": "Sentinel7/h3 on HuggingFace",
+    "manager": "scripts/tela_modules.py (tela-module list|download)",
+    "note": "Optional video-only LoRA modules (some NSFW). Downloaded on demand, default-deny; not part of one-click all."
+  }
+}

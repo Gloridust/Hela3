@@ -1,0 +1,1431 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tela H3 · 视频工作台</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --bg: #f3f5f2;
+    --panel: #ffffff;
+    --ink: #1d2420;
+    --muted: #6b756f;
+    --line: #dfe6e0;
+    --accent: #157347;
+    --accent-soft: #e8f4ec;
+    --warn: #b7791f;
+    --bad: #b42318;
+    --bad-soft: #fdecea;
+    --radius: 16px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: radial-gradient(1200px 600px at 10% -10%, #dcefe2 0%, var(--bg) 55%);
+    color: var(--ink); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-size: 14px; line-height: 1.5;
+  }
+  header {
+    max-width: 1320px; margin: 0 auto; padding: 22px 20px 10px;
+    display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .logo {
+    width: 42px; height: 42px; border-radius: 13px; display: grid; place-items: center;
+    background: linear-gradient(135deg, #1d8a57, #0f5b38); color: #fff; font-weight: 800; letter-spacing: -0.5px;
+    box-shadow: 0 6px 18px rgba(21,115,71,.25);
+  }
+  h1 { font-size: 19px; margin: 0; letter-spacing: -.2px; }
+  .sub { margin: 1px 0 0; color: var(--muted); font-size: 12px; }
+  .status-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
+    background: #fff; border: 1px solid var(--line); font-size: 12px; color: var(--muted);
+  }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: #b8c2bc; }
+  .dot.ok { background: #1c9a5e; box-shadow: 0 0 0 3px rgba(28,154,94,.14); }
+  .dot.bad { background: #d08a33; }
+  main {
+    max-width: 1320px; margin: 0 auto; padding: 8px 20px 40px;
+    display: grid; grid-template-columns: minmax(0, 450px) minmax(0, 1fr); gap: 18px; align-items: start;
+  }
+  @media (max-width: 940px) { main { grid-template-columns: 1fr; } }
+  .panel {
+    background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 18px; box-shadow: 0 4px 18px rgba(30,50,38,.05);
+  }
+  .panel + .panel { margin-top: 18px; }
+  .step { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-weight: 700; font-size: 14px; }
+  .step .num {
+    width: 22px; height: 22px; border-radius: 50%; background: var(--accent-soft); color: var(--accent);
+    display: grid; place-items: center; font-size: 12px; font-weight: 800;
+  }
+  .muted { color: var(--muted); font-size: 12px; }
+  .dropzone {
+    border: 1.5px dashed #b9c8be; border-radius: 13px; background: #fafcfb; padding: 16px;
+    display: flex; align-items: center; justify-content: center; gap: 10px; text-align: center;
+    cursor: pointer; transition: .15s border-color, .15s background; min-height: 76px;
+  }
+  .dropzone:hover, .dropzone.over { border-color: var(--accent); background: var(--accent-soft); }
+  .dropzone .big { font-weight: 600; }
+  .dropzone .muted { display: block; margin-top: 2px; }
+  .video-preview { margin-top: 10px; display: none; }
+  .video-preview.show { display: block; }
+  .video-box {
+    position: relative; background: #101512; border-radius: 12px; overflow: hidden;
+    display: flex; align-items: center; justify-content: center; max-height: 240px;
+  }
+  .video-box video { width: 100%; max-height: 240px; object-fit: contain; display: block; }
+  .video-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; }
+  .file-name { font-size: 12px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .icon-btn {
+    border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 3px 8px;
+    color: var(--muted); cursor: pointer; font-size: 12px; line-height: 1.5;
+  }
+  .icon-btn:hover { color: var(--bad); border-color: #efc1bb; background: var(--bad-soft); }
+  .photos { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+  .photo-card {
+    display: flex; gap: 10px; align-items: center; padding: 8px; border: 1px solid var(--line);
+    border-radius: 12px; background: #fcfdfc;
+  }
+  .photo-card .thumb {
+    width: 54px; height: 54px; border-radius: 9px; overflow: hidden; background: #eef2ef; flex: none;
+  }
+  .photo-card .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .photo-card .pmeta { flex: 1; min-width: 0; }
+  .photo-card .pname { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hint-input {
+    width: 100%; margin-top: 4px; border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px;
+    font-size: 12px; font-family: inherit; background: #fff; color: var(--ink);
+  }
+  .hint-input:focus, .field input:focus, .field select:focus, .field textarea:focus { outline: 2px solid rgba(21,115,71,.25); border-color: var(--accent); }
+  .add-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  .btn {
+    border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 10px;
+    padding: 8px 12px; font-size: 13px; font-weight: 600; cursor: pointer; font-family: inherit;
+  }
+  .btn:hover { border-color: #b9c8be; background: #f7faf8; }
+  .btn.primary {
+    background: var(--accent); border-color: var(--accent); color: #fff; width: 100%; padding: 11px 14px; font-size: 14px;
+    box-shadow: 0 5px 14px rgba(21,115,71,.22);
+  }
+  .btn.primary:hover { background: #12643d; }
+  .btn:disabled { opacity: .55; cursor: not-allowed; }
+  .btn.small { padding: 4px 9px; font-size: 12px; border-radius: 8px; font-weight: 500; }
+  .segmented { display: flex; background: #eef2ef; border-radius: 11px; padding: 3px; gap: 3px; }
+  .segmented button {
+    flex: 1; border: 0; background: transparent; border-radius: 8px; padding: 7px 6px; font-size: 12px;
+    font-weight: 600; color: var(--muted); cursor: pointer; font-family: inherit;
+  }
+  .segmented button.active { background: #fff; color: var(--accent); box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .field { display: flex; flex-direction: column; gap: 4px; }
+  .field label { font-size: 12px; color: var(--muted); }
+  .field input, .field select, .field textarea {
+    border: 1px solid var(--line); border-radius: 9px; padding: 7px 9px; font-size: 13px;
+    font-family: inherit; background: #fff; color: var(--ink); width: 100%;
+  }
+  .field textarea { min-height: 90px; resize: vertical; }
+  .check { display: flex; align-items: center; gap: 7px; font-size: 13px; margin-top: 4px; }
+  .check input { width: 16px; height: 16px; accent-color: var(--accent); }
+  details.adv { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+  details.adv summary { cursor: pointer; color: var(--muted); font-size: 12px; font-weight: 600; }
+  details.adv .inner { margin-top: 10px; display: flex; flex-direction: column; gap: 10px; }
+  .mode-desc { margin-top: 6px; }
+  .submit-wrap { margin-top: 16px; }
+  .queue-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+  .queue-head h2 { margin: 0; font-size: 15px; }
+  .empty { color: var(--muted); font-size: 13px; padding: 26px 8px; text-align: center; border: 1px dashed var(--line); border-radius: 12px; }
+  .job-card { border: 1px solid var(--line); border-radius: 13px; padding: 12px; margin-bottom: 10px; background: #fcfdfc; }
+  .job-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .badge { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: #eef2ef; color: var(--muted); }
+  .badge.queued, .badge.starting { background: #edf3f8; color: #2b5c82; }
+  .badge.running { background: var(--accent-soft); color: var(--accent); }
+  .badge.done { background: var(--accent-soft); color: var(--accent); }
+  .badge.error { background: var(--bad-soft); color: var(--bad); }
+  .badge.cancelled { background: #f3efe8; color: var(--warn); }
+  .job-id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--muted); }
+  .job-sub { font-size: 12px; color: var(--muted); margin-top: 5px; word-break: break-word; }
+  .job-statusline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 7px; font-size: 12px; }
+  .stage { font-weight: 600; color: var(--ink); }
+  .elapsed { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); }
+  .progress-text { color: var(--muted); font-size: 12px; }
+  .progress { height: 5px; border-radius: 99px; background: #e8eeea; overflow: hidden; margin-top: 7px; }
+  .progress-bar { height: 100%; width: 0%; background: var(--accent); border-radius: 99px; transition: width .5s ease; }
+  .progress.running .progress-bar.pending { width: 35%; animation: indet 1.4s ease-in-out infinite; }
+  @keyframes indet { 0% { margin-left: -35%; } 100% { margin-left: 100%; } }
+  .job-error { margin-top: 8px; padding: 8px 10px; background: var(--bad-soft); color: var(--bad); border-radius: 9px; font-size: 12px; word-break: break-word; }
+  .outputs { margin-top: 10px; display: flex; flex-direction: column; gap: 10px; }
+  .output { border: 1px solid var(--line); border-radius: 11px; overflow: hidden; background: #fff; }
+  .output-head { display: flex; align-items: center; justify-content: space-between; padding: 6px 10px; font-size: 12px; border-bottom: 1px solid var(--line); }
+  .output-head a { color: var(--accent); text-decoration: none; font-weight: 600; }
+  .output video { width: 100%; max-height: 420px; background: #000; display: block; }
+  .log-box { margin-top: 8px; }
+  .log-box summary { cursor: pointer; font-size: 12px; color: var(--muted); }
+  .log-box pre {
+    margin: 6px 0 0; max-height: 190px; overflow: auto; background: #101512; color: #cfe2d5;
+    border-radius: 9px; padding: 9px 10px; font-size: 11px; line-height: 1.45; white-space: pre-wrap; word-break: break-word;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  .toast-wrap { position: fixed; right: 18px; bottom: 18px; display: flex; flex-direction: column; gap: 8px; z-index: 50; }
+  .toast { background: #1d2420; color: #fff; padding: 9px 13px; border-radius: 10px; font-size: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.18); max-width: 340px; }
+  .toast.bad { background: #8f1d14; }
+  .uploading { opacity: .55; pointer-events: none; }
+  .mod-toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+  .mod-toolbar input[type=text] { flex: 1; min-width: 130px; border: 1px solid var(--line); border-radius: 9px; padding: 6px 9px; font-size: 12px; font-family: inherit; }
+  .mod-toolbar select { border: 1px solid var(--line); border-radius: 9px; padding: 6px 8px; font-size: 12px; font-family: inherit; background: #fff; color: var(--ink); }
+  .check.mini { margin-top: 0; font-size: 12px; white-space: nowrap; }
+  .mod-list { margin-top: 8px; max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: 11px; background: #fbfdfb; }
+  .mod-empty { padding: 14px; text-align: center; color: var(--muted); font-size: 12px; }
+  .mod-item { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border-bottom: 1px solid #eef2ef; }
+  .mod-item:last-child { border-bottom: 0; }
+  .mod-item.selected { background: var(--accent-soft); }
+  .mod-item > input[type=checkbox] { margin-top: 3px; width: 15px; height: 15px; accent-color: var(--accent); flex: none; }
+  .mod-main { flex: 1; min-width: 0; }
+  .mod-title { font-size: 12px; font-weight: 600; line-height: 1.35; }
+  .mod-title .badge { font-weight: 500; margin-left: 4px; }
+  .mod-title .badge.nsfw { background: #fdecea; color: var(--bad); }
+  .mod-meta { font-size: 11px; color: var(--muted); margin-top: 2px; word-break: break-word; }
+  .mod-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex: none; }
+  .mod-actions .btn { white-space: nowrap; }
+  .mod-state { font-size: 11px; color: var(--muted); text-align: right; }
+  .mod-state.ok { color: var(--accent); }
+  .mod-state.err { color: var(--bad); max-width: 130px; word-break: break-word; }
+  .mod-weight-wrap { display: none; align-items: center; gap: 4px; margin-top: 4px; font-size: 11px; color: var(--muted); }
+  .mod-weight-wrap.show { display: flex; }
+  .mod-weight { width: 54px; border: 1px solid var(--line); border-radius: 6px; padding: 2px 4px; font-size: 11px; font-family: inherit; }
+  .mod-prog { height: 3px; background: #e8eeea; border-radius: 99px; overflow: hidden; margin-top: 4px; display: none; }
+  .mod-prog.show { display: block; }
+  .mod-prog i { display: block; height: 100%; width: 0%; background: var(--accent); transition: width .3s ease; }
+  .tabs { display: flex; gap: 6px; background: #e9efea; border: 1px solid var(--line); padding: 4px; border-radius: 13px; margin-bottom: 12px; }
+  .tabs button {
+    flex: 1; border: 0; background: transparent; border-radius: 9px; padding: 9px 10px; font-size: 13px;
+    font-weight: 700; color: var(--muted); cursor: pointer; font-family: inherit;
+  }
+  .tabs button.active { background: #fff; color: var(--accent); box-shadow: 0 1px 5px rgba(0,0,0,.08); }
+  .tab-content { display: none; }
+  .tab-content.active { display: block; }
+  .segmented.wrap { flex-wrap: wrap; }
+  .segmented.wrap button { flex: 1 1 30%; min-width: 96px; }
+  .output img { width: 100%; max-height: 520px; object-fit: contain; display: block; background: #f3f5f2; }
+  .dropzone.small { min-height: 56px; padding: 10px; }
+  .extra-card { border: 1px solid var(--line); border-radius: 12px; background: #fcfdfc; padding: 10px; display: flex; gap: 10px; align-items: center; }
+  .extra-card .thumb { width: 52px; height: 52px; border-radius: 9px; overflow: hidden; background: #eef2ef; flex: none; }
+  .extra-card .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .slot-label { font-size: 11px; color: var(--accent); font-weight: 700; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="logo">H3</div>
+    <div>
+      <h1>Tela H3 · 视频工作台</h1>
+      <p class="sub">MiniMax-H3 视频（换人 / 换装 / 背景替换 / 两阶段 / 骨架）· H3-Image 图片 · 手机质感</p>
+    </div>
+  </div>
+  <div class="status-row">
+    <span class="pill" title="tela serve 常驻服务 (127.0.0.1:8770)"><span id="serveDot" class="dot"></span><span id="serveText">Tela serve: 检查中</span></span>
+    <span class="pill" title="ComfyUI (127.0.0.1:8188) 仅在骨架模式自动启停"><span id="comfyDot" class="dot"></span><span id="comfyText">ComfyUI: 检查中</span></span>
+    <button class="btn small" id="freeBtn" title="让 tela serve 卸载显存，腾给 WebUI 渲染">释放 serve 显存</button>
+  </div>
+</header>
+
+<main>
+  <div>
+    <nav class="tabs" id="mainTabs">
+      <button data-tab="video" class="active">视频生成</button>
+      <button data-tab="image">图片生成 · H3-Image</button>
+    </nav>
+    <div id="tab-video" class="tab-content active">
+    <section class="panel">
+      <div class="step"><span class="num">1</span> 参考视频（动作/镜头/原声来源）</div>
+      <div class="dropzone" id="videoZone">
+        <div>
+          <div class="big">点击或拖入视频</div>
+          <div class="muted">mp4 / mov / webm；自动按 24fps 对齐 H3 帧节奏（17k+5）</div>
+        </div>
+      </div>
+      <input id="videoInput" type="file" accept="video/*,.mp4,.mov,.webm,.m4v,.mkv" hidden>
+      <div class="video-preview" id="videoPreview">
+        <div class="video-box"><video id="videoEl" controls muted playsinline></video></div>
+        <div class="video-meta">
+          <div style="min-width:0"><div class="file-name" id="videoName"></div><div class="muted" id="videoInfo"></div></div>
+          <button class="icon-btn" id="removeVideo">移除</button>
+        </div>
+      </div>
+
+      <div class="step" style="margin-top:16px"><span class="num">2</span> <span id="photoStepTitle">人物照片（可多人，最多 4 张）</span></div>
+      <div class="muted" id="photoHelp">单人换人传 1 张竖构图半身/全身照；多人替换按顺序添加，并在下方写清照片对应画面里的谁。</div>
+      <div class="photos" id="photoList"></div>
+      <div class="add-row">
+        <button class="btn" id="addPhotoBtn">＋ 添加人物照片</button>
+        <input id="photoInput" type="file" accept="image/*" multiple hidden>
+        <span class="muted" id="photoCount">0 / 4</span>
+      </div>
+
+      <div id="modeRefBox" style="display:none;margin-top:14px">
+        <div class="step" style="margin-top:0"><span class="num">+</span> <span id="modeRefTitle">参考图</span></div>
+        <div class="muted" id="modeRefHelp"></div>
+        <div class="dropzone small" id="modeRefZone" style="margin-top:8px">
+          <div>
+            <div class="big" id="modeRefPrompt">点击或拖入参考图</div>
+            <div class="muted" id="modeRefSub">jpg / png / webp</div>
+          </div>
+        </div>
+        <input id="modeRefInput" type="file" accept="image/*" hidden>
+        <div class="video-preview" id="modeRefPreview">
+          <div class="extra-card">
+            <div class="thumb"><img id="modeRefImg" alt=""></div>
+            <div style="flex:1;min-width:0"><div class="file-name" id="modeRefName"></div></div>
+            <button class="icon-btn" id="removeModeRef">移除</button>
+          </div>
+        </div>
+        <div class="field" id="bgDescField" style="margin-top:10px;display:none">
+          <label for="bgDesc">背景描述（可选，写清场景/光线/材质更稳）</label>
+          <input id="bgDesc" type="text" placeholder="例如：calm bedroom with pale walls, orange sheer curtains, white bed, warm sunset light">
+        </div>
+      </div>
+
+      <div class="step" style="margin-top:16px"><span class="num">3</span> 生成方式 / 常用功能</div>
+      <div class="segmented wrap" id="modeSeg">
+        <button data-mode="swap" class="active">角色迁移 / 换人</button>
+        <button data-mode="outfit">人物换装</button>
+        <button data-mode="background">背景替换</button>
+        <button data-mode="two-pass">两阶段锁脸</button>
+        <button data-mode="pose">骨架动作迁移</button>
+      </div>
+      <div class="muted mode-desc" id="modeDesc"></div>
+
+      <div class="grid2" style="margin-top:12px">
+        <div class="field">
+          <label for="preset">LoRA 预设</label>
+          <select id="preset">
+            <option value="">默认（Pika 6 步）</option>
+            <option value="pika">Pika 6 步</option>
+            <option value="pika8">Pika 8 步</option>
+            <option value="anyflow">AnyFlow 4 步</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="look">真实质感</label>
+          <select id="look">
+            <option value="natural">自然</option>
+            <option value="real">Real · 真人肤质</option>
+            <option value="tiktok">TikTok · 手持胶片感</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="size">输出尺寸</label>
+          <select id="size">
+            <option value="">自动（单采 0.92mp / 两阶段 0.70mp）</option>
+            <option value="0.70mp">0.70mp 较快</option>
+            <option value="0.92mp">0.92mp 标准</option>
+            <option value="1.0mp">1.0mp 较清晰</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="frames">帧数（留空自动）</label>
+          <input id="frames" type="number" min="5" max="2000" placeholder="自动" list="frameOptions">
+          <datalist id="frameOptions">
+            <option value="73">73 ≈ 3.0s</option>
+            <option value="107">107 ≈ 4.5s</option>
+            <option value="141">141 ≈ 5.9s</option>
+            <option value="260">260 ≈ 10.8s</option>
+            <option value="328">328 ≈ 13.7s</option>
+            <option value="362">362 ≈ 15.1s</option>
+          </datalist>
+        </div>
+        <div class="field">
+          <label for="seed">随机种子</label>
+          <input id="seed" type="number" value="1489">
+        </div>
+        <div class="field" id="refineSizeField" style="display:none">
+          <label for="refineSize">二采尺寸（默认 1.5mp）</label>
+          <input id="refineSize" type="text" placeholder="1.5mp 或 1080x1920">
+        </div>
+      </div>
+      <label class="check"><input id="phone" type="checkbox"> 额外导出手机质感版（1080×1920，CAS + 胶片颗粒）</label>
+
+      <div class="step" style="margin-top:16px"><span class="num">4</span> 扩展模块（可选）<span class="badge" id="modSelectedCount" style="margin-left:auto">已选 0 个</span></div>
+      <div class="muted">来自 <a href="https://huggingface.co/Sentinel7/h3" target="_blank" rel="noreferrer" style="color:var(--accent)">Sentinel7/h3</a> 的第三方 LoRA：按需下载到本机，选中后叠加到<b>视频</b>渲染。<b>不建议同时选很多个</b>；换人优先试「BFS 角色替换 v1.1」。图片真实感用图片页的「质感」下拉（Realism People / TikTok LoRA）；Sentinel7/h3 没有通用的非成人写实模块。</div>
+      <div class="mod-toolbar">
+        <input id="modSearch" type="text" placeholder="搜索模块，如 swap / motion / dance">
+        <select id="modCategory"><option value="">全部分类</option></select>
+        <label class="check mini" title="仓库标记为 not-for-all-audiences；默认隐藏成人向模块"><input id="modShowAll" type="checkbox"> 显示成人向</label>
+      </div>
+      <div class="mod-list" id="modList"><div class="mod-empty">加载模块目录中…</div></div>
+      <label class="check"><input id="modTriggers" type="checkbox" checked> 自动加入模块的短触发词（如 dynv2 / doing the zero-two dance）</label>
+
+      <details class="adv">
+        <summary>高级选项 · 自定义 Prompt / 二采</summary>
+        <div class="inner">
+          <div class="field">
+            <label for="prompt">自定义 Prompt（留空使用内置模板；填了会替换内置模板，多人提示词建议英文）</label>
+            <textarea id="prompt" placeholder="留空即可。多人替换时内置模板会按每张照片的位置说明自动生成六段式 Prompt。"></textarea>
+          </div>
+          <div class="muted">多人替换提示：每张照片下面的位置说明越明确越好，例如 “the man on the left in black / the woman on the right in white dress”。</div>
+        </div>
+      </details>
+
+      <div class="submit-wrap">
+        <button class="btn primary" id="submitBtn">加入视频队列生成</button>
+        <div class="muted" id="submitHint" style="margin-top:6px"></div>
+      </div>
+    </section>
+    </div>
+
+    <div id="tab-image" class="tab-content">
+      <section class="panel">
+        <div class="step"><span class="num">1</span> 图片类型</div>
+        <div class="segmented" id="imgModeSeg">
+          <button data-imgmode="t2i" class="active">文生图 T2I</button>
+          <button data-imgmode="ref">参考图 / 改图</button>
+        </div>
+
+        <div id="imgRefPresets" style="display:none">
+          <div class="step" style="margin-top:14px"><span class="num">2</span> 常用玩法</div>
+          <div class="segmented wrap" id="imgPresetSeg">
+            <button data-imgpreset="portrait" class="active">角色写真 / 迁移</button>
+            <button data-imgpreset="outfit">人物换装</button>
+            <button data-imgpreset="background">背景替换</button>
+            <button data-imgpreset="free">自由多图</button>
+          </div>
+          <div class="muted mode-desc" id="imgPresetDesc"></div>
+
+          <div class="step" style="margin-top:14px"><span class="num">3</span> 参考图（<span id="imgRefHint">1 张</span>）</div>
+          <div class="photos" id="imgRefList"></div>
+          <div class="add-row">
+            <button class="btn" id="imgAddRefBtn">＋ 添加参考图</button>
+            <input id="imgRefInput" type="file" accept="image/*" multiple hidden>
+            <span class="muted" id="imgRefCount">0 / 1</span>
+          </div>
+        </div>
+
+        <div class="step" style="margin-top:14px"><span class="num" id="imgPromptNum">2</span> 提示词</div>
+        <div class="field">
+          <textarea id="imgPrompt" placeholder="描述画面：主体、服装/物品、场景、光线、镜头。多图时用 <Picture 1>、<Picture 2> 指代参考图。"></textarea>
+        </div>
+        <div class="add-row">
+          <button class="btn small" id="imgTemplateBtn">填入推荐模板</button>
+          <label class="check mini" title="natural=不加 LoRA；real=Realism People LoRA 0.6 + 实拍描述；tiktok=Realism 0.5 + IG/TikTok LoRA 0.5 + 手机随手拍描述">质感
+            <select id="imgLook" style="margin-left:4px;padding:2px 6px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:12px">
+              <option value="natural" selected>自然</option>
+              <option value="real">真人实拍</option>
+              <option value="tiktok">手机随手拍</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="grid2" style="margin-top:12px">
+          <div class="field">
+            <label for="imgSize">尺寸</label>
+            <select id="imgSize">
+              <option value="1024x1024">1024×1024 · 1:1</option>
+              <option value="1024x1536">1024×1536 · 2:3 竖图</option>
+              <option value="864x1536">864×1536 · 9:16 竖屏</option>
+              <option value="1536x864">1536×864 · 16:9 横屏</option>
+              <option value="1536x1536">1536×1536 · 方图高清</option>
+              <option value="1536x2048">1536×2048 · 2K 竖图</option>
+              <option value="1792x2240">1792×2240 · 4MP</option>
+              <option value="3552x4736">3552×4736 · 16MP 原生（慢）</option>
+              <option value="custom">自定义 WxH</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="imgSeed">随机种子</label>
+            <input id="imgSeed" type="number" value="1489">
+          </div>
+          <div class="field" id="imgCustomSizeField" style="display:none;grid-column:1 / -1">
+            <label for="imgCustomSize">自定义尺寸（32 的倍数，如 1280x1792）</label>
+            <input id="imgCustomSize" type="text" placeholder="1280x1792">
+          </div>
+        </div>
+
+        <div class="submit-wrap">
+          <button class="btn primary" id="imgSubmitBtn">生成图片</button>
+          <div class="muted" id="imgSubmitHint" style="margin-top:6px"></div>
+        </div>
+        <div class="muted" style="margin-top:8px">模型：MiniMax-H3-Image INT4（Tela 原生 6 步，参考图会成为 &lt;Picture 1..N&gt;）。与视频任务共用队列，生成时请等前一个任务结束。</div>
+      </section>
+    </div>
+  </div>
+
+  <div>
+    <section class="panel">
+      <div class="queue-head">
+        <h2>任务队列</h2>
+        <button class="btn small" id="refreshBtn">刷新</button>
+      </div>
+      <div id="emptyQueue" class="empty">还没有任务。上传视频和人物照片后点击「加入队列生成」。</div>
+      <div id="jobList"></div>
+    </section>
+  </div>
+</main>
+<div class="toast-wrap" id="toasts"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const state = {
+  photos: [],          // {id, name, size, url, hint}
+  video: null,         // {id, name, size, url, video}
+  mode: 'swap',
+  modeRefs: { outfit: null, background: null },
+  uploading: 0,
+  jobs: new Map(),
+  outputSigs: new Map(),
+  timer: null,
+  modules: [],
+  moduleMeta: null,
+  selectedModules: new Map(),   // id -> {weight}
+  showNsfwModules: localStorage.getItem('tela_show_nsfw_modules') === '1',
+  nsfwAccepted: false,
+  modulePoll: null,
+  tab: 'video',
+  imgMode: 't2i',
+  imgPreset: 'portrait',
+  imgRefs: [],
+  imgUploading: 0,
+  imgTemplate: '',
+};
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function toast(msg, bad=false) {
+  const el = document.createElement('div');
+  el.className = 'toast' + (bad ? ' bad' : '');
+  el.textContent = msg;
+  $('toasts').appendChild(el);
+  setTimeout(() => el.remove(), 4200);
+}
+function fmtSize(n) {
+  if (!n) return '';
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+  return (n / 1024 / 1024).toFixed(1) + ' MB';
+}
+function fmtSecs(s) {
+  s = Math.max(0, Math.floor(s));
+  const m = Math.floor(s / 60), r = s % 60;
+  return String(m).padStart(2, '0') + ':' + String(r).padStart(2, '0');
+}
+function snapDownFrames(n) {
+  let best = 5;
+  for (let k = 0; k < 200; k++) { const f = 5 + 17 * k; if (f <= n) best = f; else break; }
+  return best;
+}
+const MODE_DESC = {
+  swap: '角色迁移 / 换人：把参考视频里的表演者换成你上传的人物照片（可多人，最多 4 张），保留视频动作、镜头和原声；速度快。',
+  outfit: '人物换装：逐帧衣服遮罩重绘，只把视频里人物的衣服换成「服装参考图」里的款式，脸/动作/背景/原声保持不变（不换人；要换人用角色迁移）。',
+  background: '背景替换（遮罩重绘）：保留视频原人物与动作，用人物蒙版锁住人物、只把背景重绘成「背景参考图」里的场景。建议填背景描述写清场景/光线，效果更稳。',
+  'two-pass': '两阶段锁脸：一采 0.70mp 换人（Pika + character_swap），二采 1.5mp 低去噪精修（Pika 8-step HD）。更稳但更慢。',
+  pose: '骨架动作迁移：用 ComfyUI 的 SDPose 提取骨架，再走 Fun ControlNet 引导；目前只支持 1 张人物照，单次最多 651 帧。'
+};
+function maxPhotosForMode(mode = state.mode) {
+  if (mode === 'background' || mode === 'outfit') return 0;
+  return mode === 'pose' ? 1 : 4;
+}
+function currentModeRef() {
+  return state.modeRefs[state.mode] || null;
+}
+function modeRefConfig(mode) {
+  if (mode === 'outfit') return {
+    title: '服装参考图（必填）',
+    help: '上传要换上的服装/商品图；只取衣服款式/颜色，参考图里的人脸/背景不会复制。',
+    prompt: '点击或拖入服装参考图',
+  };
+  if (mode === 'background') return {
+    title: '背景参考图（必填）',
+    help: '上传目标场景/背景图；会成为 <Picture 1>。会用人物蒙版锁定视频里的原人物，只重绘背景。',
+    prompt: '点击或拖入背景参考图',
+  };
+  return null;
+}
+
+async function uploadFile(file, kind) {
+  const headers = {
+    'Content-Type': file.type || 'application/octet-stream',
+    'X-Filename': encodeURIComponent(file.name),
+  };
+  const res = await fetch('/api/upload?kind=' + encodeURIComponent(kind), { method: 'POST', headers, body: file });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || ('上传失败 HTTP ' + res.status));
+  return data;
+}
+
+function renderPhotos() {
+  const box = $('photoList');
+  const maxP = maxPhotosForMode();
+  box.innerHTML = '';
+  state.photos.forEach((p, i) => {
+    const card = document.createElement('div');
+    card.className = 'photo-card';
+    let hintHtml;
+    if (state.mode === 'swap' && state.photos.length > 1) {
+      hintHtml = `<input class="hint-input" data-i="${i}" value="${esc(p.hint || '')}" placeholder="${i === 0 ? '位置说明，如：左边穿黑衣服的男生' : (i === 1 ? '位置说明，如：右边穿白裙子的女生' : '位置说明')}">`;
+    } else if (state.mode === 'outfit' || state.mode === 'background') {
+      hintHtml = `<div class="muted">人物照会成为 &lt;Picture 1&gt;（可留空，自动取视频帧）</div>`;
+    } else {
+      hintHtml = `<div class="muted">单人模式无需位置说明</div>`;
+    }
+    card.innerHTML = `<div class="thumb"><img src="${p.url}" alt=""></div>
+      <div class="pmeta"><div class="pname">${esc(p.name)}</div>${hintHtml}</div>
+      <button class="icon-btn remove" data-i="${i}" title="移除">✕</button>`;
+    card.querySelector('.remove').onclick = () => { state.photos.splice(i, 1); renderPhotos(); updateSubmitHint(); };
+    const inp = card.querySelector('.hint-input');
+    if (inp) inp.oninput = () => { state.photos[i].hint = inp.value; };
+    box.appendChild(card);
+  });
+  const optional = state.mode === 'outfit';
+  $('photoCount').textContent = state.photos.length + ' / ' + maxP + (optional ? '（可选）' : '');
+  $('addPhotoBtn').disabled = state.photos.length >= maxP;
+  const title = $('photoStepTitle');
+  if (title) {
+    if (state.mode === 'outfit') {
+      title.textContent = '人物照片（换装模式不换人，保留视频原人物）';
+    } else if (state.mode === 'background') {
+      title.textContent = '人物照片（背景替换保持视频原人物）';
+    } else {
+      title.textContent = state.mode === 'pose' ? '人物照片（1 张）' : '人物照片（可多人，最多 4 张）';
+    }
+  }
+  let help;
+  if (state.mode === 'swap' && state.photos.length > 1) {
+    help = '多人替换：每张照片下方的位置/特征说明会写进 Prompt，用来绑定「照片 ↔ 视频里的哪个人」，建议用英文写得更明确。';
+  } else if (state.mode === 'outfit') {
+    help = '逐帧衣服遮罩只重绘衣服：保留原人物脸/动作/背景/原声；要换人请用「角色迁移」。';
+  } else if (state.mode === 'background') {
+    help = '背景替换始终保留视频里的原人物（人物照槽不使用）。';
+  } else if (state.mode === 'pose') {
+    help = '骨架动作迁移只看姿态，传 1 张竖构图半身/全身照即可。';
+  } else {
+    help = '单人换人传 1 张竖构图半身/全身照；多人替换按顺序添加，并在下方写清照片对应画面里的谁。';
+  }
+  $('photoHelp').textContent = help;
+}
+
+async function addPhotoFiles(files) {
+  const arr = Array.from(files || []).filter(f => f.type.startsWith('image/') || /\.(jpe?g|png|webp|bmp)$/i.test(f.name));
+  if (!arr.length) { toast('请选择图片文件', true); return; }
+  const maxP = maxPhotosForMode();
+  if (state.photos.length >= maxP) { toast(`当前模式最多 ${maxP} 张人物照片`, true); return; }
+  for (const file of arr) {
+    if (state.photos.length >= maxP) { toast(`当前模式最多 ${maxP} 张人物照片`, true); break; }
+    state.uploading++;
+    try {
+      const up = await uploadFile(file, 'photo');
+      state.photos.push({ id: up.id, name: up.name, size: up.size, url: up.url, hint: '' });
+      renderPhotos();
+    } catch (e) { toast(e.message, true); }
+    finally { state.uploading--; }
+  }
+  updateSubmitHint();
+}
+
+async function setVideoFile(file) {
+  if (!file) return;
+  if (!(file.type.startsWith('video/') || /\.(mp4|mov|webm|m4v|mkv)$/i.test(file.name))) { toast('请选择视频文件', true); return; }
+  $('videoZone').classList.add('uploading');
+  $('videoZone').querySelector('.big').textContent = '上传中…';
+  state.uploading++;
+  try {
+    const up = await uploadFile(file, 'video');
+    state.video = { id: up.id, name: up.name, size: up.size, url: up.url, video: up.video || null };
+    renderVideo();
+    toast('视频已上传');
+  } catch (e) { toast(e.message, true); }
+  finally {
+    state.uploading--;
+    $('videoZone').classList.remove('uploading');
+    $('videoZone').querySelector('.big').textContent = state.video ? '点击或拖入替换视频' : '点击或拖入视频';
+    updateSubmitHint();
+  }
+}
+
+function renderVideo() {
+  const v = state.video;
+  if (!v) {
+    $('videoPreview').classList.remove('show');
+    $('videoEl').removeAttribute('src');
+    return;
+  }
+  $('videoPreview').classList.add('show');
+  const ve = $('videoEl');
+  if (ve.dataset.uid !== v.id) {
+    ve.dataset.uid = v.id;
+    ve.src = v.url;
+    ve.load();
+  }
+  $('videoName').textContent = v.name;
+  const info = v.video;
+  if (info) {
+    const dur = info.duration || 0;
+    const f = snapDownFrames(Math.round(dur * 24));
+    $('videoInfo').textContent = `${info.w}×${info.h} · ${dur.toFixed(2)}s ${info.has_audio ? '· 有原声' : '· 无音轨'} · 自动取 ${f} 帧（${(f/24).toFixed(2)}s）`;
+  } else {
+    $('videoInfo').textContent = fmtSize(v.size || 0);
+  }
+  $('videoZone').querySelector('.big').textContent = '点击或拖入替换视频';
+}
+
+function setMode(mode) {
+  const maxP = maxPhotosForMode(mode);
+  if ((mode === 'background' || mode === 'outfit') && state.photos.length) {
+    state.photos = [];
+    toast(mode === 'background' ? '背景替换会保留视频原人物，已清空人物照片' : '人物换装只换衣服、保留视频原人物，已清空人物照片');
+  } else if (state.photos.length > maxP) {
+    state.photos = state.photos.slice(0, maxP);
+    toast(`已保留前 ${maxP} 张人物照片（${MODE_DESC[mode].split('：')[0]}最多 ${maxP} 张）`);
+  }
+  state.mode = mode;
+  document.querySelectorAll('#modeSeg button').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
+  $('modeDesc').textContent = MODE_DESC[mode] || '';
+  $('refineSizeField').style.display = mode === 'two-pass' ? '' : 'none';
+  const hidePhotos = mode === 'background' || mode === 'outfit';
+  $('photoStepTitle').parentElement.style.display = hidePhotos ? 'none' : '';
+  $('photoHelp').style.display = hidePhotos ? 'none' : '';
+  $('photoList').style.display = hidePhotos ? 'none' : '';
+  $('addPhotoBtn').parentElement.style.display = hidePhotos ? 'none' : '';
+  const refCfg = modeRefConfig(mode);
+  $('modeRefBox').style.display = refCfg ? '' : 'none';
+  $('bgDescField').style.display = mode === 'background' ? '' : 'none';
+  if (refCfg) {
+    $('modeRefTitle').textContent = refCfg.title;
+    $('modeRefHelp').textContent = refCfg.help;
+    $('modeRefPrompt').textContent = refCfg.prompt;
+  }
+  renderPhotos();
+  renderModeRef();
+  updateSubmitHint();
+}
+
+function renderModeRef() {
+  const cfg = modeRefConfig(state.mode);
+  if (!cfg) return;
+  const ref = currentModeRef();
+  const preview = $('modeRefPreview');
+  const zone = $('modeRefZone');
+  if (ref) {
+    preview.classList.add('show');
+    zone.style.display = 'none';
+    $('modeRefImg').src = ref.url;
+    $('modeRefName').textContent = ref.name + ' · ' + fmtSize(ref.size || 0);
+  } else {
+    preview.classList.remove('show');
+    zone.style.display = '';
+    $('modeRefImg').removeAttribute('src');
+    $('modeRefName').textContent = '';
+  }
+  updateSubmitHint();
+}
+async function setModeRefFile(file) {
+  if (!file) return;
+  if (!(file.type.startsWith('image/') || /\.(jpe?g|png|webp|bmp)$/i.test(file.name))) { toast('请选择图片文件', true); return; }
+  const cfg = modeRefConfig(state.mode);
+  if (!cfg) return;
+  const targetMode = state.mode;
+  state.uploading++;
+  updateSubmitHint();
+  try {
+    const up = await uploadFile(file, 'photo');
+    state.modeRefs[targetMode] = { id: up.id, name: up.name, size: up.size, url: up.url };
+    if (state.mode === targetMode) renderModeRef();
+    toast('参考图已上传');
+  } catch (e) { toast(e.message, true); }
+  finally { state.uploading--; updateSubmitHint(); }
+}
+
+function updateSubmitHint() {
+  const blockers = [];
+  if (!state.video) blockers.push('还需上传视频');
+  const needsPhoto = ['swap', 'two-pass', 'pose'].includes(state.mode);
+  if (needsPhoto && !state.photos.length) blockers.push('还需上传人物照片');
+  if ((state.mode === 'outfit' || state.mode === 'background') && !currentModeRef()) {
+    blockers.push(state.mode === 'outfit' ? '还需上传服装参考图' : '还需上传背景参考图');
+  }
+  if (state.mode === 'pose' && state.photos.length > 1) blockers.push('骨架模式仅支持 1 张照片');
+  if (state.uploading) blockers.push('正在上传…');
+  const notes = [];
+  const nMod = state.selectedModules.size;
+  if (nMod) notes.push(`已选 ${nMod} 个扩展模块`);
+  const bits = blockers.concat(notes);
+  $('submitHint').textContent = bits.length ? bits.join(' · ') : '提交后由本机队列顺序执行（12GB 显卡一次跑一个任务）。';
+  $('submitBtn').disabled = blockers.length > 0;
+}
+
+async function submitJob() {
+  if (!state.video) { toast('请先上传视频', true); return; }
+  const needsPhoto = ['swap', 'two-pass', 'pose'].includes(state.mode);
+  if (needsPhoto && !state.photos.length) { toast('请先上传人物照片', true); return; }
+  if ((state.mode === 'outfit' || state.mode === 'background') && !currentModeRef()) {
+    toast(state.mode === 'outfit' ? '请上传服装参考图' : '请上传背景参考图', true); return;
+  }
+  if (state.uploading) { toast('还在上传，请稍候', true); return; }
+  if (state.mode === 'pose' && state.photos.length > 1) { toast('骨架模式只支持 1 张人物照片', true); return; }
+  let videoPrompt = $('prompt').value;
+  if (state.mode === 'background' && !videoPrompt.trim()) {
+    const desc = $('bgDesc').value.trim();
+    const scene = desc
+      ? `The entire setting is the environment from <Picture 1>: ${desc}. Reproduce the location layout, colors, surfaces, depth, and lighting direction of <Picture 1> around the performer.`
+      : 'The entire setting is the environment from <Picture 1>: the same location layout, architecture, surfaces, colors, depth, and soft ambient light fill the frame behind and around the performer, matching the lighting direction and atmosphere of <Picture 1>.';
+    videoPrompt = `[Shot 1] Live-action handheld smartphone shot. ${scene} The performer dances in this setting with natural face, hair, clothing, body motion, timing, and framing. Light falls naturally across the performer with matching shadows and reflections, clean realistic edges around hair and body, no flicker. 35mm documentary, deep focus.`;
+  }
+  const payload = {
+    kind: 'video',
+    photos: state.photos.map(p => ({ upload_id: p.id, hint: p.hint || '' })),
+    video_upload_id: state.video.id,
+    mode: state.mode,
+    outfit_upload_id: state.mode === 'outfit' && currentModeRef() ? currentModeRef().id : null,
+    background_upload_id: state.mode === 'background' && currentModeRef() ? currentModeRef().id : null,
+    background_desc: state.mode === 'background' ? $('bgDesc').value : '',
+    preset: $('preset').value,
+    look: $('look').value,
+    size: $('size').value,
+    frames: $('frames').value ? Number($('frames').value) : null,
+    seed: $('seed').value ? Number($('seed').value) : 1489,
+    phone: $('phone').checked,
+    prompt: videoPrompt,
+    refine_size: $('refineSize').value,
+    modules: Array.from(state.selectedModules.entries()).map(([id, v]) => ({ id, weight: Number(v.weight) })),
+    accept_nsfw_modules: state.nsfwAccepted,
+    module_triggers: $('modTriggers').checked,
+  };
+  $('submitBtn').disabled = true;
+  $('submitBtn').textContent = '提交中…';
+  try {
+    const res = await fetch('/api/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || ('提交失败 HTTP ' + res.status));
+    toast('已加入队列');
+    await refreshJobs();
+  } catch (e) { toast(e.message, true); }
+  finally {
+    $('submitBtn').textContent = '加入视频队列生成';
+    updateSubmitHint();
+  }
+}
+
+// ---------------- image tab (MiniMax-H3-Image)
+
+const IMG_T2I_TEMPLATE = 'Candid 35mm documentary photograph of a quiet morning street in a small coastal town, wet asphalt reflections, soft overcast daylight, weathered storefronts, 35mm lens, deep focus, natural film grain, matte low-contrast color.';
+const IMG_PRESET_INFO = {
+  portrait: {
+    desc: '角色写真 / 角色迁移：上传 1 张人物照，保留五官身份生成新场景、新造型的写实照片。',
+    need: [1, 1], labels: ['人物照'], hint: '1 张人物照',
+    template: 'Candid 35mm documentary portrait of the person from <Picture 1>, keeping their exact facial structure, eyes, eyebrows, nose, lips, skin pores, skin tone, hairstyle, hair color, glasses or accessories if worn, and body proportions, wearing a simple understated neutral outfit that fits the scene. Do not remove or change glasses, piercings, or distinguishing accessories. Relaxed natural expression, seated by a window in soft overcast daylight, muted lived-in interior, 35mm lens, deep focus, honest unretouched skin and fabric texture, natural film grain, matte low-contrast color.',
+  },
+  outfit: {
+    desc: '人物换装（遮罩重绘）：只重画衣服区域，保留人物脸/眼镜/手/姿势和原背景。人物照只作画布/遮罩，模型只看服装参考图。',
+    need: [2, 2], labels: ['人物照', '服装参考图'], hint: '人物照（定人/姿势/背景）+ 服装参考图（只取衣服）',
+    template: 'Candid 35mm photograph. Replace only the clothing inside the masked region with the outfit from <Picture 1>: reproduce its exact garment type, color, fabric, pattern, cut, neckline, sleeves, and accessories from <Picture 1>. <Picture 1> is a clothing reference ONLY: do not copy the face, hair, body, room, or background from <Picture 1>. Keep the person\'s exact face, glasses, bangs, hair, hand, body pose, and the original background completely unchanged. Match the original window light, realistic fabric folds, clean natural edges around shoulders and arms, real fabric weave, honest unretouched photo texture, 35mm documentary photograph, no plastic sheen.',
+  },
+  background: {
+    desc: '背景替换：主体/人物照 + 背景参考图，保留主体，替换成新场景并匹配光线/透视。',
+    need: [2, 2], labels: ['主体/人物照', '背景参考图'], hint: '主体/人物照 + 背景参考图',
+    template: 'A candid 35mm documentary photograph of the subject from <Picture 1> inside the environment from <Picture 2>: keep the subject\'s exact face, hair, body shape, clothing, and pose from <Picture 1>, now standing inside the location shown in <Picture 2>, with the full environment from <Picture 2> filling the entire frame around them. Match the perspective, lighting direction, shadows, and color of <Picture 2>, with clean natural edges around hair and body, honest skin and fabric texture, deep focus, 35mm documentary photograph.',
+  },
+  free: {
+    desc: '自由多图：上传 1–4 张参考图，在提示词里用 <Picture 1>…<Picture 4> 指代，自由组合场景/商品/人物。',
+    need: [1, 4], labels: [], hint: '1–4 张参考图',
+    template: 'Natural 35mm documentary photograph combining <Picture 1> and <Picture 2> in one coherent realistic scene with consistent lighting, perspective, and shadows. Keep the subject details, materials, and proportions from the reference images, deep focus, honest textures, natural film grain.',
+  },
+};
+function imgInfo() { return IMG_PRESET_INFO[state.imgPreset] || IMG_PRESET_INFO.portrait; }
+function imageSizeValue() {
+  const v = $('imgSize').value;
+  return v === 'custom' ? $('imgCustomSize').value.trim() : v;
+}
+function renderImageRefs() {
+  const box = $('imgRefList');
+  if (!box) return;
+  const info = imgInfo();
+  const max = state.imgMode === 't2i' ? 0 : info.need[1];
+  box.innerHTML = '';
+  state.imgRefs.forEach((r, i) => {
+    const label = info.labels[i] || `参考图 ${i + 1}`;
+    const card = document.createElement('div');
+    card.className = 'photo-card';
+    card.innerHTML = `<div class="thumb"><img src="${r.url}" alt=""></div>
+      <div class="pmeta"><div class="slot-label">${esc(label)} · &lt;Picture ${i + 1}&gt;</div><div class="pname">${esc(r.name)}</div></div>
+      <button class="icon-btn remove" title="移除">✕</button>`;
+    card.querySelector('.remove').onclick = () => { state.imgRefs.splice(i, 1); renderImageRefs(); };
+    box.appendChild(card);
+  });
+  if (state.imgMode !== 't2i') {
+    $('imgRefCount').textContent = `${state.imgRefs.length} / ${max}`;
+    $('imgAddRefBtn').disabled = state.imgRefs.length >= max;
+    $('imgRefHint').textContent = info.hint;
+  }
+  updateImgSubmitHint();
+}
+async function addImageRefFiles(files) {
+  if (state.imgMode === 't2i') return;
+  const info = imgInfo();
+  const max = info.need[1];
+  const arr = Array.from(files || []).filter(f => f.type.startsWith('image/') || /\.(jpe?g|png|webp|bmp)$/i.test(f.name));
+  if (!arr.length) { toast('请选择图片文件', true); return; }
+  for (const file of arr) {
+    if (state.imgRefs.length >= max) { toast(`当前玩法最多 ${max} 张参考图`, true); break; }
+    state.imgUploading++;
+    updateImgSubmitHint();
+    try {
+      const up = await uploadFile(file, 'photo');
+      state.imgRefs.push({ id: up.id, name: up.name, size: up.size, url: up.url });
+      renderImageRefs();
+    } catch (e) { toast(e.message, true); }
+    finally { state.imgUploading--; }
+  }
+  updateImgSubmitHint();
+}
+function setImagePreset(preset, opts = {}) {
+  state.imgPreset = preset;
+  document.querySelectorAll('#imgPresetSeg button').forEach(b => b.classList.toggle('active', b.dataset.imgpreset === preset));
+  const info = imgInfo();
+  $('imgPresetDesc').textContent = info.desc;
+  if (state.imgRefs.length > info.need[1]) {
+    state.imgRefs = state.imgRefs.slice(0, info.need[1]);
+    toast(`已保留前 ${info.need[1]} 张参考图`);
+  }
+  const promptEl = $('imgPrompt');
+  if (!opts.keepPrompt) {
+    if (!promptEl.value.trim() || promptEl.value === state.imgTemplate) {
+      promptEl.value = info.template;
+    }
+    state.imgTemplate = info.template;
+  }
+  if (!opts.keepSize) {
+    $('imgSize').value = '1024x1536';
+    $('imgCustomSizeField').style.display = 'none';
+  }
+  renderImageRefs();
+}
+function setImageMode(mode) {
+  state.imgMode = mode;
+  document.querySelectorAll('#imgModeSeg button').forEach(b => b.classList.toggle('active', b.dataset.imgmode === mode));
+  $('imgRefPresets').style.display = mode === 'ref' ? '' : 'none';
+  $('imgPromptNum').textContent = mode === 'ref' ? '4' : '2';
+  const promptEl = $('imgPrompt');
+  if (mode === 't2i') {
+    state.imgRefs = [];
+    if (!promptEl.value.trim() || promptEl.value === state.imgTemplate) {
+      promptEl.value = IMG_T2I_TEMPLATE;
+    }
+    state.imgTemplate = IMG_T2I_TEMPLATE;
+    $('imgSize').value = '1024x1024';
+    $('imgCustomSizeField').style.display = 'none';
+    promptEl.placeholder = '描述画面：主体、场景、光线、镜头、质感…';
+  } else {
+    promptEl.placeholder = '描述画面：主体、服装/物品、场景、光线、镜头。多图时用 <Picture 1>、<Picture 2> 指代参考图。';
+    setImagePreset(state.imgPreset);
+  }
+  renderImageRefs();
+  updateImgSubmitHint();
+}
+function updateImgSubmitHint() {
+  const btn = $('imgSubmitBtn');
+  if (!btn) return;
+  const bits = [];
+  if (state.imgUploading) bits.push('正在上传参考图…');
+  if (state.imgMode === 'ref') {
+    const info = imgInfo();
+    if (state.imgRefs.length < info.need[0]) bits.push(`还需 ${info.need[0] - state.imgRefs.length} 张参考图`);
+    if (state.imgRefs.length > info.need[1]) bits.push(`参考图最多 ${info.need[1]} 张`);
+  }
+  if (!$('imgPrompt').value.trim()) bits.push('请填写提示词');
+  if ($('imgSize').value === 'custom' && !/^\d{3,4}x\d{3,4}$/.test($('imgCustomSize').value.trim())) bits.push('自定义尺寸格式为 WxH（如 1024x1536）');
+  $('imgSubmitHint').textContent = bits.length ? bits.join(' · ') : '提交后进入右侧队列，与视频任务顺序执行（12GB 显卡一次只跑一个任务）。';
+  btn.disabled = bits.length > 0;
+}
+async function submitImageJob() {
+  const payload = {
+    kind: 'image',
+    mode: state.imgMode,
+    preset: state.imgMode === 't2i' ? 't2i' : state.imgPreset,
+    prompt: $('imgPrompt').value.trim(),
+    refs: state.imgMode === 't2i' ? [] : state.imgRefs.map(r => r.id),
+    size: imageSizeValue(),
+    seed: $('imgSeed').value ? Number($('imgSeed').value) : 1489,
+    look: $('imgLook').value,
+  };
+  $('imgSubmitBtn').disabled = true;
+  $('imgSubmitBtn').textContent = '提交中…';
+  try {
+    const res = await fetch('/api/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || ('提交失败 HTTP ' + res.status));
+    toast('图片任务已加入队列');
+    await refreshJobs();
+  } catch (e) { toast(e.message, true); }
+  finally {
+    $('imgSubmitBtn').textContent = '生成图片';
+    updateImgSubmitHint();
+  }
+}
+function setMainTab(tab) {
+  state.tab = tab;
+  document.querySelectorAll('#mainTabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  document.querySelectorAll('.tab-content').forEach(el => el.classList.toggle('active', el.id === 'tab-' + tab));
+}
+
+// ---------------- optional LoRA modules (Sentinel7/h3)
+
+function moduleById(id) { return state.modules.find(m => m.id === id); }
+function moduleSizeText(n) {
+  n = Number(n || 0);
+  if (n >= 1024 * 1024 * 1024) return (n / 1024 / 1024 / 1024).toFixed(2) + ' GB';
+  return (n / 1024 / 1024).toFixed(1) + ' MB';
+}
+function moduleShortTrigger(t, n=70) {
+  t = String(t || '');
+  return t.length > n ? t.slice(0, n - 1) + '…' : t;
+}
+function moduleStatusHtml(m) {
+  if (m.downloaded) return '<span class="mod-state ok">✓ 已下载</span>';
+  if (m.state === 'downloading') {
+    const pct = Math.min(99, Math.floor((m.bytes || 0) * 100 / Math.max(1, m.size)));
+    return `<span class="mod-state">下载中 ${pct}% · ${moduleSizeText(m.bytes)}</span>`;
+  }
+  if (m.state === 'error') return `<span class="mod-state err">${esc(m.error || '下载失败')}</span>`;
+  if (m.state === 'partial') {
+    const pct = Math.min(99, Math.floor((m.bytes || 0) * 100 / Math.max(1, m.size)));
+    return `<span class="mod-state">已下 ${pct}%</span>`;
+  }
+  return `<span class="mod-state">未下载</span>`;
+}
+function moduleItemHtml(m) {
+  const sel = state.selectedModules.get(m.id);
+  const weight = sel ? sel.weight : m.weight;
+  const trig = m.trigger && m.trigger !== 'None' ? m.trigger : '';
+  const pct = m.state === 'downloading' || m.state === 'partial' ? Math.min(99, Math.floor((m.bytes || 0) * 100 / Math.max(1, m.size))) : 0;
+  const action = m.downloaded
+    ? `<button class="btn small mod-rm" data-id="${esc(m.id)}" title="从本机删除该模块">删除</button>`
+    : (m.state === 'downloading'
+        ? `<button class="btn small" disabled>下载中…</button>`
+        : `<button class="btn small mod-dl" data-id="${esc(m.id)}">${m.state === 'partial' ? '继续下载' : (m.state === 'error' ? '重试下载' : '下载')}</button>`);
+  const metaBits = [moduleSizeText(m.size), m.name];
+  if (trig) metaBits.push('触发词: ' + moduleShortTrigger(trig));
+  return `<div class="mod-item${sel ? ' selected' : ''}" data-id="${esc(m.id)}">
+    <input type="checkbox" class="mod-check" data-id="${esc(m.id)}" ${sel ? 'checked' : ''} ${(!m.downloaded && !sel) ? 'disabled' : ''} title="${m.downloaded ? '选中并叠加到渲染' : '请先下载模块'}">
+    <div class="mod-main">
+      <div class="mod-title">${esc(m.label)} <span class="badge">${esc(m.category)}</span>${m.nsfw ? ' <span class="badge nsfw">成人</span>' : ''}</div>
+      <div class="mod-meta">${esc(metaBits.join(' · '))}</div>
+      <div class="mod-weight-wrap${sel ? ' show' : ''}">权重 <input class="mod-weight" data-id="${esc(m.id)}" type="number" min="0.05" max="1.5" step="0.05" value="${esc(weight)}" ${sel ? '' : 'disabled'}> <span class="muted">推荐 ${esc(m.weight)}</span></div>
+      <div class="mod-prog${(m.state === 'downloading' || m.state === 'partial') ? ' show' : ''}"><i style="width:${pct}%"></i></div>
+    </div>
+    <div class="mod-actions">${action}<div class="mod-state-slot">${moduleStatusHtml(m)}</div></div>
+  </div>`;
+}
+function renderModuleCategories() {
+  const sel = $('modCategory');
+  const cur = sel.value;
+  const cats = Array.from(new Set(state.modules.map(m => m.category))).sort();
+  sel.innerHTML = '<option value="">全部分类</option>' + cats.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+  if (cats.includes(cur)) sel.value = cur;
+}
+function renderModules() {
+  const box = $('modList');
+  if (!state.modules.length) { box.innerHTML = '<div class="mod-empty">模块目录为空（检查 ~/tools/tela/extended_modules.json）</div>'; return; }
+  const q = ($('modSearch').value || '').trim().toLowerCase();
+  const cat = $('modCategory').value || '';
+  const showNsfw = $('modShowAll').checked;
+  const list = state.modules.filter(m => {
+    if (!showNsfw && m.nsfw) return false;
+    if (cat && m.category !== cat) return false;
+    if (!q) return true;
+    return (m.label + ' ' + m.title + ' ' + m.name + ' ' + m.id + ' ' + (m.tags || []).join(' ')).toLowerCase().includes(q);
+  });
+  // put downloaded & selected first
+  list.sort((a, b) => {
+    const sa = state.selectedModules.has(a.id) ? 2 : (a.downloaded ? 1 : 0);
+    const sb = state.selectedModules.has(b.id) ? 2 : (b.downloaded ? 1 : 0);
+    return sb - sa;
+  });
+  if (!list.length) {
+    box.innerHTML = '<div class="mod-empty">没有匹配的模块</div>';
+  } else {
+    box.innerHTML = list.map(moduleItemHtml).join('');
+  }
+  updateModuleCount();
+}
+function updateModuleCount() {
+  const n = state.selectedModules.size;
+  $('modSelectedCount').textContent = `已选 ${n} 个`;
+}
+function updateModuleDom() {
+  document.querySelectorAll('.mod-item').forEach(el => {
+    const m = moduleById(el.dataset.id);
+    if (!m) return;
+    const slot = el.querySelector('.mod-state-slot');
+    if (slot) slot.innerHTML = moduleStatusHtml(m);
+    const bar = el.querySelector('.mod-prog i');
+    if (bar && (m.state === 'downloading' || m.state === 'partial')) {
+      const pct = Math.min(99, Math.floor((m.bytes || 0) * 100 / Math.max(1, m.size)));
+      bar.style.width = pct + '%';
+    }
+  });
+}
+async function fetchModules() {
+  const res = await fetch('/api/modules');
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || ('读取模块目录失败 HTTP ' + res.status));
+  state.moduleMeta = data;
+  const prev = state.modules;
+  state.modules = data.modules || [];
+  // refresh selected entries that disappeared
+  for (const id of Array.from(state.selectedModules.keys())) {
+    const m = moduleById(id);
+    if (!m || !m.downloaded) state.selectedModules.delete(id);
+  }
+  return prev;
+}
+function ensureModulePoll() {
+  if (state.modulePoll) return;
+  state.modulePoll = setInterval(async () => {
+    try {
+      const prev = await fetchModules();
+      const prevBusy = prev.some(m => m.state === 'downloading');
+      const busy = state.modules.some(m => m.state === 'downloading');
+      const changed = prev.some(p => {
+        const m = moduleById(p.id);
+        return m && (m.downloaded !== p.downloaded || m.state !== p.state);
+      });
+      if (changed) renderModules();
+      else updateModuleDom();
+      updateSubmitHint();
+      if (!busy) {
+        clearInterval(state.modulePoll);
+        state.modulePoll = null;
+        if (prevBusy || changed) renderModules();
+      }
+    } catch (e) { /* keep polling */ }
+  }, 700);
+}
+async function loadModules() {
+  try {
+    await fetchModules();
+    $('modShowAll').checked = state.showNsfwModules;
+    renderModuleCategories();
+    renderModules();
+  } catch (e) {
+    $('modList').innerHTML = `<div class="mod-empty">${esc(e.message)}</div>`;
+  }
+}
+async function downloadModule(m) {
+  if (m.nsfw) {
+    if (!state.nsfwAccepted) {
+      if (!confirm('该模块标记为成人向（NSFW）。确认下载并仅用于合法合规内容？')) return;
+      state.nsfwAccepted = true;
+    }
+  }
+  try {
+    const res = await fetch('/api/modules/download', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: m.id, accept_nsfw: m.nsfw }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || ('下载请求失败 HTTP ' + res.status));
+    toast(`开始下载：${m.label}（${moduleSizeText(m.size)}）`);
+    ensureModulePoll();
+    await fetchModules();
+    renderModules();
+  } catch (e) { toast(e.message, true); }
+}
+async function removeModule(m) {
+  if (state.selectedModules.has(m.id)) {
+    state.selectedModules.delete(m.id);
+  }
+  try {
+    const res = await fetch('/api/modules/remove', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: m.id }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || ('删除失败 HTTP ' + res.status));
+    toast(`已删除模块：${m.label}`);
+    await fetchModules();
+    renderModules();
+    updateSubmitHint();
+  } catch (e) { toast(e.message, true); }
+}
+
+// ---------------- jobs UI
+
+const STATUS_TEXT = { queued: '排队中', starting: '启动中', running: '运行中', done: '已完成', error: '失败', cancelled: '已取消' };
+
+function jobCard(j) {
+  const card = document.createElement('div');
+  card.className = 'job-card';
+  card.dataset.id = j.id;
+  card.innerHTML = `
+    <div class="job-head">
+      <span class="badge"></span>
+      <span class="job-id">#${esc(j.id)}</span>
+      <span style="flex:1"></span>
+      <button class="btn small cancel-btn">取消</button>
+    </div>
+    <div class="job-sub"></div>
+    <div class="job-statusline">
+      <span class="stage"></span>
+      <span class="progress-text"></span>
+      <span class="elapsed"></span>
+    </div>
+    <div class="progress"><div class="progress-bar"></div></div>
+    <div class="job-error" style="display:none"></div>
+    <div class="outputs"></div>
+    <details class="log-box"><summary>运行日志</summary><pre></pre></details>`;
+  card.querySelector('.cancel-btn').onclick = async () => {
+    if (!confirm('取消这个任务？')) return;
+    await fetch(`/api/jobs/${j.id}/cancel`, { method: 'POST' }).catch(() => {});
+    refreshJobs();
+  };
+  return card;
+}
+
+function updateJobCard(card, j) {
+  const status = j.status || 'queued';
+  const badge = card.querySelector('.badge');
+  badge.className = 'badge ' + status;
+  badge.textContent = STATUS_TEXT[status] || status;
+  card.querySelector('.job-sub').textContent = j.params_summary || '';
+  card.querySelector('.stage').textContent = j.stage || STATUS_TEXT[status] || '';
+  card.querySelector('.progress-text').textContent = j.progress_text || '';
+  const pbar = card.querySelector('.progress');
+  const pfill = card.querySelector('.progress-bar');
+  if (status === 'running') {
+    pbar.classList.add('running');
+    if (j.progress > 0) {
+      pfill.classList.remove('pending');
+      pfill.style.width = Math.min(100, j.progress) + '%';
+    } else {
+      pfill.classList.add('pending');
+      pfill.style.width = '';
+    }
+  } else {
+    pbar.classList.remove('running');
+    pfill.classList.remove('pending');
+    pfill.style.width = status === 'done' ? '100%' : '0%';
+  }
+  const elapsed = card.querySelector('.elapsed');
+  if (status === 'running' && j.started_at) {
+    elapsed.dataset.start = String(Math.round(j.started_at * 1000));
+  } else {
+    delete elapsed.dataset.start;
+    elapsed.textContent = status === 'done' || status === 'error' || status === 'cancelled' ? '结束于 ' + (j.finished_at || '').replace('T', ' ').slice(5, 19) : '';
+  }
+  const cancelBtn = card.querySelector('.cancel-btn');
+  cancelBtn.style.display = ['queued', 'starting', 'running'].includes(status) ? '' : 'none';
+  const errBox = card.querySelector('.job-error');
+  if (j.error) { errBox.style.display = ''; errBox.textContent = j.error; }
+  else { errBox.style.display = 'none'; }
+  const log = j.log_tail || '';
+  const pre = card.querySelector('.log-box pre');
+  const atBottom = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 30;
+  if (pre.textContent !== log) {
+    pre.textContent = log;
+    if (atBottom) pre.scrollTop = pre.scrollHeight;
+  }
+  if (status === 'error' && !card.querySelector('.log-box').open) card.querySelector('.log-box').open = true;
+
+  const sig = (j.outputs || []).map(o => o.name).join('|');
+  if (card.dataset.outputSig !== sig) {
+    card.dataset.outputSig = sig;
+    const box = card.querySelector('.outputs');
+    box.innerHTML = '';
+    (j.outputs || []).forEach(o => {
+      const wrap = document.createElement('div');
+      wrap.className = 'output';
+      const head = document.createElement('div');
+      head.className = 'output-head';
+      const label = document.createElement('strong');
+      label.textContent = o.label || o.name;
+      const meta = document.createElement('span');
+      meta.className = 'muted';
+      meta.textContent = fmtSize(o.size || 0) + ' ';
+      const a = document.createElement('a');
+      a.href = `/api/jobs/${j.id}/file/${encodeURIComponent(o.name)}?download=1`;
+      a.textContent = '下载';
+      meta.appendChild(a);
+      head.appendChild(label); head.appendChild(meta);
+      const fileUrl = `/api/jobs/${j.id}/file/${encodeURIComponent(o.name)}`;
+      if (/\.(png|jpe?g|webp)$/i.test(o.name)) {
+        const link = document.createElement('a');
+        link.href = fileUrl; link.target = '_blank'; link.rel = 'noreferrer';
+        const img = document.createElement('img');
+        img.src = fileUrl; img.alt = o.label || o.name;
+        link.appendChild(img);
+        wrap.appendChild(head); wrap.appendChild(link);
+      } else {
+        const video = document.createElement('video');
+        video.controls = true; video.playsInline = true; video.preload = 'metadata';
+        video.src = fileUrl;
+        wrap.appendChild(head); wrap.appendChild(video);
+      }
+      box.appendChild(wrap);
+    });
+  }
+}
+
+function updateJobs(jobs) {
+  const seen = new Set();
+  for (const j of jobs) {
+    seen.add(j.id);
+    let card = document.getElementById('job-' + j.id);
+    if (!card) {
+      card = jobCard(j);
+      card.id = 'job-' + j.id;
+      $('jobList').prepend(card);
+    }
+    updateJobCard(card, j);
+  }
+  document.querySelectorAll('#jobList .job-card').forEach(c => { if (!seen.has(c.dataset.id)) c.remove(); });
+  $('emptyQueue').style.display = jobs.length ? 'none' : '';
+}
+
+async function refreshJobs() {
+  try {
+    const res = await fetch('/api/jobs');
+    const data = await res.json();
+    updateJobs(data.jobs || []);
+  } catch (e) { /* ignore transient */ }
+}
+
+async function refreshStatus() {
+  try {
+    const res = await fetch('/api/status');
+    const d = await res.json();
+    const serveOk = !!(d.serve && d.serve.ok);
+    $('serveDot').className = 'dot ' + (serveOk ? 'ok' : 'bad');
+    $('serveText').textContent = serveOk
+      ? `Tela serve: 在线${d.serve.vram_loaded ? ' · 显存已载入' : ' · 空闲'}`
+      : 'Tela serve: 离线';
+    $('comfyDot').className = 'dot ' + (d.comfyui ? 'ok' : '');
+    $('comfyText').textContent = 'ComfyUI: ' + (d.comfyui ? '在线' : '未启动（骨架模式自动拉起）');
+  } catch (e) {
+    $('serveDot').className = 'dot bad';
+    $('serveText').textContent = 'WebUI 状态查询失败';
+  }
+}
+
+function tickElapsed() {
+  document.querySelectorAll('.elapsed[data-start]').forEach(el => {
+    const start = Number(el.dataset.start || 0);
+    if (start) el.textContent = '已用 ' + fmtSecs(Date.now() / 1000 - start / 1000);
+  });
+}
+
+// ---------------- wiring
+
+$('videoZone').onclick = () => $('videoInput').click();
+$('videoInput').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) setVideoFile(f); };
+$('videoZone').ondragover = (e) => { e.preventDefault(); $('videoZone').classList.add('over'); };
+$('videoZone').ondragleave = () => $('videoZone').classList.remove('over');
+$('videoZone').ondrop = (e) => { e.preventDefault(); $('videoZone').classList.remove('over'); const f = e.dataTransfer.files[0]; if (f) setVideoFile(f); };
+$('removeVideo').onclick = () => { state.video = null; renderVideo(); updateSubmitHint(); };
+
+$('addPhotoBtn').onclick = () => $('photoInput').click();
+$('photoInput').onchange = (e) => { const files = Array.from(e.target.files || []); e.target.value = ''; addPhotoFiles(files); };
+
+document.querySelectorAll('#modeSeg button').forEach(b => b.onclick = () => setMode(b.dataset.mode));
+
+$('submitBtn').onclick = submitJob;
+$('refreshBtn').onclick = refreshJobs;
+$('freeBtn').onclick = async () => {
+  const res = await fetch('/api/free', { method: 'POST' });
+  const d = await res.json().catch(() => ({}));
+  toast(d.ok ? '已请求 tela serve 释放显存' : 'tela serve 未响应（可能未运行）', !d.ok);
+  refreshStatus();
+};
+
+document.querySelectorAll('#mainTabs button').forEach(b => b.onclick = () => setMainTab(b.dataset.tab));
+
+$('modeRefZone').onclick = () => $('modeRefInput').click();
+$('modeRefInput').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) setModeRefFile(f); };
+$('removeModeRef').onclick = () => { state.modeRefs[state.mode] = null; renderModeRef(); };
+
+document.querySelectorAll('#imgModeSeg button').forEach(b => b.onclick = () => setImageMode(b.dataset.imgmode));
+document.querySelectorAll('#imgPresetSeg button').forEach(b => b.onclick = () => setImagePreset(b.dataset.imgpreset));
+$('imgAddRefBtn').onclick = () => $('imgRefInput').click();
+$('imgRefInput').onchange = (e) => { const files = Array.from(e.target.files || []); e.target.value = ''; addImageRefFiles(files); };
+$('imgTemplateBtn').onclick = () => {
+  const tpl = state.imgMode === 't2i' ? IMG_T2I_TEMPLATE : imgInfo().template;
+  $('imgPrompt').value = tpl;
+  state.imgTemplate = tpl;
+  updateImgSubmitHint();
+  toast('已填入推荐模板，可继续修改');
+};
+$('imgPrompt').oninput = updateImgSubmitHint;
+$('imgSize').onchange = () => {
+  $('imgCustomSizeField').style.display = $('imgSize').value === 'custom' ? '' : 'none';
+  updateImgSubmitHint();
+};
+$('imgCustomSize').oninput = updateImgSubmitHint;
+$('imgSubmitBtn').onclick = submitImageJob;
+
+$('modSearch').oninput = renderModules;
+$('modCategory').onchange = renderModules;
+$('modShowAll').onchange = () => {
+  state.showNsfwModules = $('modShowAll').checked;
+  localStorage.setItem('tela_show_nsfw_modules', state.showNsfwModules ? '1' : '0');
+  if (state.showNsfwModules) toast('已显示成人向模块（下载和提交前仍需逐个确认）');
+  renderModules();
+};
+$('modList').onclick = (e) => {
+  const dl = e.target.closest('.mod-dl');
+  if (dl) { const m = moduleById(dl.dataset.id); if (m) downloadModule(m); return; }
+  const rm = e.target.closest('.mod-rm');
+  if (rm) { const m = moduleById(rm.dataset.id); if (m) removeModule(m); return; }
+};
+$('modList').onchange = (e) => {
+  const cb = e.target.closest('.mod-check');
+  if (cb) {
+    const m = moduleById(cb.dataset.id);
+    if (!m) return;
+    if (cb.checked) {
+      if (!m.downloaded) { cb.checked = false; toast('请先下载该模块', true); return; }
+      state.selectedModules.set(m.id, { weight: Number(m.weight || 0.8) });
+    } else {
+      state.selectedModules.delete(m.id);
+    }
+    renderModules();
+    updateSubmitHint();
+    return;
+  }
+  const wi = e.target.closest('.mod-weight');
+  if (wi) {
+    const m = moduleById(wi.dataset.id);
+    if (!m || !state.selectedModules.has(m.id)) return;
+    let w = Number(wi.value);
+    if (!Number.isFinite(w)) w = Number(m.weight || 0.8);
+    w = Math.max(0.05, Math.min(1.5, w));
+    wi.value = w.toFixed(2);
+    state.selectedModules.get(m.id).weight = w;
+  }
+};
+$('modList').oninput = (e) => {
+  const wi = e.target.closest('.mod-weight');
+  if (!wi) return;
+  const m = moduleById(wi.dataset.id);
+  const w = Number(wi.value);
+  if (m && state.selectedModules.has(m.id) && Number.isFinite(w) && w >= 0.05 && w <= 1.5) {
+    state.selectedModules.get(m.id).weight = w;
+  }
+};
+
+setInterval(refreshJobs, 1500);
+setInterval(refreshStatus, 12000);
+setInterval(tickElapsed, 1000);
+setMainTab('video');
+setMode('swap');
+renderPhotos();
+renderModeRef();
+renderVideo();
+updateSubmitHint();
+setImageMode('t2i');
+renderImageRefs();
+updateImgSubmitHint();
+refreshStatus();
+refreshJobs();
+loadModules();
+</script>
+</body>
+</html>

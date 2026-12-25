@@ -1,0 +1,1213 @@
+#!/usr/bin/env python3
+"""Lightweight local WebUI for Tela MiniMax-H3 motion transfer.
+
+Backend: Python stdlib only. Queue jobs run `tela-motion` (same tested pipeline as CLI);
+before each job it asks the persistent `tela serve` (127.0.0.1:8770) to unload VRAM.
+Listens on 127.0.0.1:8771 by default.
+"""
+import json
+import mimetypes
+import os
+import re
+import select
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import tela_modules  # noqa: E402
+
+HOST = os.environ.get("TELA_WEBUI_HOST", "127.0.0.1")
+PORT = int(os.environ.get("TELA_WEBUI_PORT", "8771"))
+SERVE_URL = os.environ.get("TELA_SERVE_URL", "http://127.0.0.1:8770")
+COMFYUI_URL = os.environ.get("COMFYUI_URL", "http://127.0.0.1:8188")
+COMFYUI_CTL = os.environ.get("COMFYUI_CTL", os.path.expanduser("~/bin/comfyui-h3.sh"))
+TELA_MOTION = os.environ.get("TELA_MOTION", os.path.expanduser("~/.local/bin/tela-motion"))
+TELA_IMAGE = os.environ.get("TELA_IMAGE", os.path.expanduser("~/.local/bin/tela-image"))
+TELA_POSE = os.environ.get("TELA_POSE", os.path.expanduser("~/.local/bin/tela-pose"))
+OUT_ROOT = Path(os.environ.get("TELA_OUTPUT_DIR", os.path.expanduser("~/tela-output"))).expanduser() / "webui"
+STATE_DIR = Path(os.environ.get("TELA_WEBUI_STATE", os.path.expanduser("~/.local/state/tela-webui"))).expanduser()
+UPLOAD_DIR = STATE_DIR / "uploads"
+JOBS_FILE = STATE_DIR / "jobs.json"
+HTML_FILE = Path(__file__).with_name("webui.html")
+MAX_UPLOAD_BYTES = int(os.environ.get("TELA_WEBUI_MAX_UPLOAD_MB", "1024")) * 1024 * 1024
+MAX_LOG_CHARS = 24000
+
+LOCK = threading.RLock()
+JOBS = []
+WORKER_WAKE = threading.Event()
+MODULE_DL = {}
+MODULE_DL_LOCK = threading.Lock()
+
+
+# ---------------------------------------------------------------- state helpers
+
+def now_iso():
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def ensure_dirs():
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    OUT_ROOT.mkdir(parents=True, exist_ok=True)
+
+
+def module_public(m):
+    mid = m["id"]
+    with MODULE_DL_LOCK:
+        dl = dict(MODULE_DL.get(mid) or {})
+    is_dl = tela_modules.is_downloaded(m)
+    part_bytes = 0
+    if not is_dl:
+        pp = tela_modules.part_path(m)
+        try:
+            part_bytes = pp.stat().st_size if pp.exists() else 0
+        except OSError:
+            part_bytes = 0
+    if is_dl:
+        state, nbytes = "downloaded", int(m["size"])
+    elif dl.get("state") == "downloading" or (dl.get("state") == "done" and part_bytes < int(m["size"])):
+        state, nbytes = "downloading", int(dl.get("bytes") or part_bytes)
+    elif dl.get("state") == "error":
+        state, nbytes = "error", int(dl.get("bytes") or part_bytes)
+    elif part_bytes > 0:
+        state, nbytes = "partial", int(part_bytes)
+    else:
+        state, nbytes = "missing", 0
+    return {
+        "id": mid, "name": m["name"], "title": m["title"], "label": m["label"],
+        "category": m["category"], "nsfw": bool(m.get("nsfw")), "tags": m.get("tags", []),
+        "trigger": m.get("trigger", ""), "auto_trigger": bool(m.get("auto_trigger")),
+        "weight": m.get("weight", 0.8), "size": int(m["size"]),
+        "path": m["path"], "downloaded": is_dl, "state": state, "bytes": nbytes,
+        "error": dl.get("error", ""),
+    }
+
+
+def module_catalog_payload():
+    cat = tela_modules.load_catalog()
+    return {
+        "repo": cat.get("repo"), "source": cat.get("source"), "note": cat.get("note"),
+        "total_bytes": cat.get("total_bytes"), "count": cat.get("count"),
+        "cache_dir": str(tela_modules.CACHE),
+        "modules": [module_public(m) for m in cat.get("modules", [])],
+    }
+
+
+def start_module_download(mod):
+    mid = mod["id"]
+    with MODULE_DL_LOCK:
+        cur = MODULE_DL.get(mid)
+        if cur and cur.get("state") == "downloading":
+            return False
+        MODULE_DL[mid] = {"state": "downloading", "bytes": 0, "size": int(mod["size"]), "error": ""}
+
+    def worker():
+        def cb(done, total):
+            with MODULE_DL_LOCK:
+                cur = MODULE_DL.get(mid)
+                if cur and cur.get("state") == "downloading":
+                    cur["bytes"] = int(done)
+                    cur["size"] = int(total)
+        try:
+            tela_modules.download(mod, progress_cb=cb, quiet=True)
+            with MODULE_DL_LOCK:
+                MODULE_DL[mid] = {"state": "done", "bytes": int(mod["size"]), "size": int(mod["size"]), "error": ""}
+        except Exception as e:  # noqa: BLE001
+            with MODULE_DL_LOCK:
+                cur = MODULE_DL.get(mid) or {}
+                MODULE_DL[mid] = {"state": "error", "bytes": cur.get("bytes", 0),
+                                  "size": int(mod["size"]), "error": str(e)}
+
+    threading.Thread(target=worker, name=f"module-dl-{mid}", daemon=True).start()
+    return True
+
+
+def load_jobs():
+    global JOBS
+    if JOBS_FILE.exists():
+        try:
+            data = json.loads(JOBS_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, list):
+                JOBS = data
+        except Exception:
+            JOBS = []
+    for j in JOBS:
+        if j.get("status") in ("running", "starting"):
+            j["status"] = "error"
+            j["error"] = "WebUI 重启时任务被中断"
+            j["stage"] = "已中断"
+            j["finished_at"] = now_iso()
+    save_jobs()
+
+
+def save_jobs():
+    with LOCK:
+        tmp = JOBS_FILE.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(JOBS, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, JOBS_FILE)
+
+
+def find_job(job_id):
+    with LOCK:
+        for j in JOBS:
+            if j.get("id") == job_id:
+                return j
+    return None
+
+
+def update_job(job_id, save=False, **fields):
+    with LOCK:
+        j = next((x for x in JOBS if x.get("id") == job_id), None)
+        if not j:
+            return None
+        j.update(fields)
+        if save:
+            tmp = JOBS_FILE.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(JOBS, ensure_ascii=False, indent=1), encoding="utf-8")
+            os.replace(tmp, JOBS_FILE)
+        return j
+
+
+ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+
+
+def append_log(job_id, chunk):
+    chunk = ANSI_RE.sub("", chunk or "")
+    with LOCK:
+        j = next((x for x in JOBS if x.get("id") == job_id), None)
+        if not j:
+            return
+        log = (j.get("log") or "") + chunk
+        if len(log) > MAX_LOG_CHARS:
+            log = log[-MAX_LOG_CHARS:]
+        j["log"] = log
+
+
+# ---------------------------------------------------------------- utilities
+
+def safe_name(name, fallback="file"):
+    name = os.path.basename(str(name or "")).strip()
+    name = re.sub(r"[\x00-\x1f/\\:*?\"<>|]+", "_", name)
+    name = name.strip(" .") or fallback
+    return name[:120]
+
+
+def upload_meta(upload_id):
+    if not re.fullmatch(r"[a-f0-9]{12}", str(upload_id or "")):
+        return None
+    d = UPLOAD_DIR / upload_id
+    meta_file = d / "meta.json"
+    if not meta_file.exists():
+        return None
+    try:
+        meta = json.loads(meta_file.read_text(encoding="utf-8"))
+        meta["path"] = str(d / meta["stored_name"])
+        return meta
+    except Exception:
+        return None
+
+
+def probe_video(path):
+    try:
+        out = subprocess.run(
+            ["ffprobe", "-v", "error", "-print_format", "json", "-show_format", "-show_streams", str(path)],
+            capture_output=True, text=True, check=True, timeout=20,
+        ).stdout
+        d = json.loads(out)
+        v = next((s for s in d.get("streams", []) if s.get("codec_type") == "video"), None)
+        if not v:
+            return None
+        return {
+            "w": int(v.get("width", 0)), "h": int(v.get("height", 0)),
+            "duration": float(d.get("format", {}).get("duration", 0) or 0),
+            "has_audio": any(s.get("codec_type") == "audio" for s in d.get("streams", [])),
+        }
+    except Exception:
+        return None
+
+
+def snap_down_frames(n):
+    cands = [5 + 17 * k for k in range(0, 200) if 5 + 17 * k <= n]
+    return cands[-1] if cands else 5
+
+
+def http_json(url, method="GET", timeout=2.0):
+    req = urllib.request.Request(url, method=method, data=b"" if method == "POST" else None)
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read().decode("utf-8", "replace"))
+
+
+def serve_health():
+    try:
+        return http_json(SERVE_URL + "/health", timeout=1.5)
+    except Exception:
+        return None
+
+
+def free_serve_vram():
+    try:
+        urllib.request.urlopen(urllib.request.Request(SERVE_URL + "/free", method="POST", data=b""), timeout=8).read()
+        return True
+    except Exception:
+        return False
+
+
+def comfyui_up():
+    try:
+        http_json(COMFYUI_URL + "/system_stats", timeout=1.0)
+        return True
+    except Exception:
+        return False
+
+
+def port_open(port):
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=0.4):
+            return True
+    except OSError:
+        return False
+
+
+def run_capture(cmd, timeout=120, job_id=None):
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        if job_id and proc.stdout:
+            append_log(job_id, proc.stdout[-3000:])
+        return proc.returncode == 0, (proc.stdout or "") + (proc.stderr or "")
+    except Exception as e:
+        return False, str(e)
+
+
+def ensure_comfyui(job_id):
+    """Start ComfyUI for pose extraction if needed. Returns True if we started it."""
+    if comfyui_up():
+        return False
+    update_job(job_id, save=True, stage="启动 ComfyUI（提取骨架用）")
+    append_log(job_id, "\n[webui] ComfyUI 未运行，尝试启动 ~/bin/comfyui-h3.sh start ...\n")
+    cmd = [COMFYUI_CTL, "start"] if os.path.exists(COMFYUI_CTL) else ["bash", "-lc", "~/bin/comfyui-h3.sh start"]
+    subprocess.run(cmd, capture_output=True, text=True, timeout=90)
+    for _ in range(60):
+        if comfyui_up():
+            append_log(job_id, "[webui] ComfyUI ready\n")
+            return True
+        time.sleep(1.5)
+    raise RuntimeError("ComfyUI 启动超时（8188/system_stats 不可达）；可手动运行 ~/bin/comfyui-h3.sh start")
+
+
+# ---------------------------------------------------------------- job runner
+
+def build_motion_cmd(job, out_path, pose_video=None):
+    p = job["params"]
+    photos = p["photos"]
+    video = p["video"]
+    mode = p["mode"]
+    cmd = [TELA_MOTION]
+    for ph in photos:
+        cmd += ["--photo", ph["path"]]
+    # multi-person hints only; outfit/background take <= 1 person photo
+    if mode in ("swap", "two-pass") and photos:
+        for ph in photos:
+            cmd += ["--hint", ph.get("hint") or ""]
+    if video and video.get("path"):
+        cmd += ["--video", video["path"]]
+    if mode == "pose":
+        cmd += ["--mode", "pose"]
+        if pose_video:
+            cmd += ["--pose-video", str(pose_video)]
+    elif mode == "two-pass":
+        cmd += ["--two-pass"]
+    elif mode == "outfit":
+        cmd += ["--mode", "outfit"]
+        if p.get("mode_ref"):
+            cmd += ["--outfit-photo", p["mode_ref"]["path"]]
+    elif mode == "background":
+        cmd += ["--mode", "background"]
+        if p.get("mode_ref"):
+            cmd += ["--background-photo", p["mode_ref"]["path"]]
+        if p.get("background_desc"):
+            cmd += ["--background-desc", p["background_desc"]]
+    if p.get("preset"):
+        cmd += ["--preset", p["preset"]]
+    if p.get("look") and p["look"] != "natural":
+        cmd += ["--look", p["look"]]
+    if p.get("size"):
+        cmd += ["--size", p["size"]]
+    if p.get("frames"):
+        cmd += ["--frames", str(int(p["frames"]))]
+    if p.get("seed") is not None:
+        cmd += ["--seed", str(int(p["seed"]))]
+    if p.get("phone"):
+        cmd += ["--phone"]
+    if p.get("prompt"):
+        cmd += ["--prompt", p["prompt"]]
+    modules = p.get("modules") or []
+    for m in modules:
+        cmd += ["--module", f"{m['id']}:{float(m.get('weight', 0.8)):g}"]
+    if any(m.get("nsfw") for m in modules):
+        cmd += ["--allow-nsfw"]
+    if modules and not p.get("module_triggers", True):
+        cmd += ["--no-module-triggers"]
+    if mode == "two-pass" and p.get("refine_size"):
+        cmd += ["--refine-size", p["refine_size"]]
+    cmd += ["--vram-budget", "6gb", "--preview", "off", "--out", str(out_path)]
+    return cmd
+
+
+def build_image_cmd(job, out_path):
+    p = job["params"]
+    cmd = [TELA_IMAGE, "--recipe", p.get("preset") or "free",
+           "--size", p.get("size") or "1024x1024",
+           "--seed", str(int(p.get("seed", 1489))),
+           "--vram-budget", "6gb", "--out", str(out_path)]
+    look = p.get("look") or ("real" if p.get("realism") else "natural")
+    if look != "natural":
+        cmd += ["--look", look]
+    if p.get("prompt"):
+        cmd += ["--prompt", p["prompt"]]
+    for ref in p.get("refs") or []:
+        cmd += ["--ref", ref["path"]]
+    return cmd
+
+
+def stream_process(job_id, cmd, env, stage_map=None):
+    """Run cmd, stream combined stdout to job log, return exit code. Handles cancel."""
+    append_log(job_id, "\n$ " + " ".join(cmd) + "\n")
+    proc = subprocess.Popen(
+        cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+        env=env, start_new_session=True, bufsize=0,
+    )
+    fd = proc.stdout.fileno()
+    buf = ""
+    last_save = 0.0
+    last_stage_line = ""
+    while True:
+        if find_job(job_id).get("cancel_requested"):
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            try:
+                proc.wait(timeout=4)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                proc.wait()
+            append_log(job_id, "\n[webui] 已取消\n")
+            return 130
+        r, _, _ = select.select([fd], [], [], 0.4)
+        if r:
+            chunk = os.read(fd, 1024)
+            if not chunk:
+                break
+            text = chunk.decode("utf-8", "replace")
+            append_log(job_id, text)
+            buf = (buf + text).replace("\r\n", "\n").replace("\r", "\n")
+            while "\n" in buf:
+                line, buf = buf.split("\n", 1)
+                line = line.strip()
+                if not line:
+                    continue
+                stage = None
+                if stage_map:
+                    for prefix, label in stage_map.items():
+                        if line.startswith(prefix):
+                            stage = label
+                            break
+                if line.startswith(("[swap]", "[pass1]", "[pass2]", "[pose]", "[phone]", "[outfit]", "[background]", "[image]")):
+                    stage = stage or line.split("]")[0].strip("[") + " 运行中"
+                if stage:
+                    if stage != last_stage_line:
+                        last_stage_line = stage
+                        update_job(job_id, stage=stage, progress=0, progress_text="")
+                    else:
+                        update_job(job_id, stage=stage)
+                ms = re.search(r"step=(\d+)/(\d+)", line)
+                if ms:
+                    step, total = int(ms.group(1)), int(ms.group(2))
+                    mw = re.search(r"window=(\d+)/(\d+)", line)
+                    detail = f"步骤 {step}/{total}"
+                    if mw:
+                        detail = f"窗口 {mw.group(1)}/{mw.group(2)} · " + detail
+                    elif "phase=joint" in line:
+                        detail += " · 多窗口联合"
+                    pct = max(0, min(99, int(round(step * 100.0 / max(1, total)))))
+                    update_job(job_id, progress=pct, progress_text=detail)
+                # update log tail in UI periodically
+            now = time.time()
+            if now - last_save > 0.8:
+                last_save = now
+                save_jobs()
+        if proc.poll() is not None:
+            # drain remaining
+            while True:
+                r, _, _ = select.select([fd], [], [], 0.05)
+                if not r:
+                    break
+                chunk = os.read(fd, 4096)
+                if not chunk:
+                    break
+                append_log(job_id, chunk.decode("utf-8", "replace"))
+            break
+    rc = proc.wait()
+    save_jobs()
+    return rc
+
+
+def run_job(job_id):
+    job = find_job(job_id)
+    if not job or job.get("status") == "cancelled" or job.get("cancel_requested"):
+        return
+    p = job["params"]
+    kind = p.get("kind") or "video"
+    out_dir = OUT_ROOT / job_id
+    out_dir.mkdir(parents=True, exist_ok=True)
+    if kind == "image":
+        out_path = out_dir / f"image-{p.get('preset') or 'free'}-{int(p.get('seed', 1489))}.png"
+    else:
+        video_stem = safe_name(Path(p["video"]["name"]).stem, "video") if p.get("video") else "photo"
+        mode_tag = {"swap": "swap", "two-pass": "2pass", "pose": "pose",
+                    "outfit": "outfit", "background": "background"}.get(p["mode"], p["mode"])
+        out_path = out_dir / f"{video_stem}-{mode_tag}.mp4"
+
+    update_job(job_id, save=True, status="running", started_at=time.time(), finished_at=None,
+               stage="准备中", error="", log="", outputs=[], cancel_requested=False,
+               progress=0, progress_text="")
+    free_serve_vram()
+
+    env = os.environ.copy()
+    env.update({
+        "HOME": os.path.expanduser("~"),
+        "PATH": os.path.expanduser("~/.local/bin") + os.pathsep + env.get("PATH", "/usr/bin:/bin"),
+        "PYTHONUNBUFFERED": "1",
+        "TELA_OUTPUT_DIR": str(Path(os.environ.get("TELA_OUTPUT_DIR", os.path.expanduser("~/tela-output"))).expanduser()),
+        "TELA_MODELS": os.path.expanduser(os.environ.get("TELA_MODELS", "~/.tela/models")),
+        "COMFYUI_MODELS": os.path.expanduser(os.environ.get("COMFYUI_MODELS", "~/Documents/Github/ComfyUI/models")),
+        "TELA_OVERWRITE": "1",
+    })
+    started_comfy = False
+    try:
+        if kind == "image":
+            update_job(job_id, save=True, stage="生图中")
+            cmd = build_image_cmd(job, out_path)
+            stage_map = {"[image]": "生图中"}
+            rc = stream_process(job_id, cmd, env, stage_map)
+            if rc == 130:
+                update_job(job_id, save=True, status="cancelled", stage="已取消", finished_at=now_iso())
+                return
+            if rc != 0:
+                raise RuntimeError(f"tela-image 退出码 {rc}")
+            if not out_path.exists():
+                raise RuntimeError("任务结束但没有找到输出图片")
+            outputs = [{"name": out_path.name, "label": "图片", "size": out_path.stat().st_size}]
+            update_job(job_id, save=True, status="done", stage="完成", finished_at=now_iso(), outputs=outputs,
+                       progress=100, progress_text="")
+            return
+        pose_video = None
+        if p["mode"] == "pose":
+            vinfo = probe_video(p["video"]["path"])
+            if not vinfo:
+                raise RuntimeError("无法读取视频信息")
+            frames = int(p["frames"]) if p.get("frames") else snap_down_frames(int(round(vinfo["duration"] * 24)))
+            if frames > 651:
+                raise RuntimeError(f"动作迁移单次上限 651 帧（视频约 {vinfo['duration']:.1f} 秒，请填写帧数 ≤651 裁剪）")
+            update_job(job_id, save=True, stage="提取骨架中")
+            started_comfy = ensure_comfyui(job_id)
+            pose_video = out_dir / "pose.mp4"
+            pcmd = [TELA_POSE, p["video"]["path"], "-o", str(pose_video), "--frames", str(frames)]
+            append_log(job_id, "\n[webui] " + " ".join(pcmd) + "\n")
+            prc = subprocess.run(pcmd, env=env, capture_output=True, text=True, timeout=900)
+            append_log(job_id, (prc.stdout or "") + (prc.stderr or ""))
+            if prc.returncode != 0 or not pose_video.exists():
+                raise RuntimeError("骨架提取失败（详见日志）")
+            if find_job(job_id).get("cancel_requested"):
+                raise RuntimeError("__cancelled__")
+            if started_comfy:
+                update_job(job_id, save=True, stage="关闭 ComfyUI 释放显存")
+                run_capture([COMFYUI_CTL, "stop"] if os.path.exists(COMFYUI_CTL) else ["bash", "-lc", "~/bin/comfyui-h3.sh stop"], timeout=45)
+                started_comfy = False
+            job = find_job(job_id)
+            if frames and not p.get("frames"):
+                p["frames"] = frames
+            update_job(job_id, save=True, stage="骨架引导推理中")
+        else:
+            if p["mode"] == "two-pass":
+                update_job(job_id, save=True, stage="一采换人中")
+            elif p["mode"] == "outfit":
+                update_job(job_id, save=True, stage="换装推理中")
+            elif p["mode"] == "background":
+                update_job(job_id, save=True, stage="背景替换中")
+            else:
+                update_job(job_id, save=True, stage="推理中")
+
+        cmd = build_motion_cmd(job, out_path, pose_video=pose_video)
+        stage_map = {
+            "[pass1]": "一采换人中", "[pass2]": "二采精修中",
+            "[swap]": "推理中", "[pose]": "骨架引导推理中", "[phone]": "手机质感后处理中",
+            "[outfit]": "换装推理中", "[background]": "背景替换中", "[source-frame]": "提取人物参考帧",
+        }
+        rc = stream_process(job_id, cmd, env, stage_map)
+        if rc == 130:
+            update_job(job_id, save=True, status="cancelled", stage="已取消", finished_at=now_iso())
+            return
+        if rc != 0:
+            raise RuntimeError(f"tela-motion 退出码 {rc}")
+        if not out_path.exists():
+            raise RuntimeError("任务结束但没有找到输出视频")
+        outputs = []
+        main_size = out_path.stat().st_size
+        outputs.append({"name": out_path.name, "label": "成片", "size": main_size})
+        phone_path = out_path.with_name(out_path.stem + "-phone.mp4")
+        if phone_path.exists():
+            outputs.append({"name": phone_path.name, "label": "手机质感 1080p", "size": phone_path.stat().st_size})
+        update_job(job_id, save=True, status="done", stage="完成", finished_at=now_iso(), outputs=outputs,
+                   progress=100, progress_text="")
+    except Exception as e:
+        if str(e) == "__cancelled__":
+            update_job(job_id, save=True, status="cancelled", stage="已取消", finished_at=now_iso())
+        else:
+            update_job(job_id, save=True, status="error", stage="失败", finished_at=now_iso(), error=str(e))
+    finally:
+        if started_comfy:
+            try:
+                run_capture([COMFYUI_CTL, "stop"], timeout=30)
+            except Exception:
+                pass
+
+
+def worker_loop():
+    while True:
+        job_id = None
+        with LOCK:
+            j = next((x for x in JOBS if x.get("status") == "queued"), None)
+            if j:
+                job_id = j.get("id")
+                j["status"] = "starting"
+                tmp = JOBS_FILE.with_suffix(".json.tmp")
+                tmp.write_text(json.dumps(JOBS, ensure_ascii=False, indent=1), encoding="utf-8")
+                os.replace(tmp, JOBS_FILE)
+        if job_id:
+            run_job(job_id)
+            continue
+        WORKER_WAKE.wait(timeout=1.5)
+        WORKER_WAKE.clear()
+
+
+# ---------------------------------------------------------------- HTTP server
+
+def enqueue_job(p):
+    jid = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
+    job = {
+        "id": jid, "created": now_iso(), "created_ts": time.time(), "status": "queued",
+        "params": p, "stage": "排队中", "log": "", "outputs": [], "error": "",
+        "started_at": None, "finished_at": None, "returncode": None, "cancel_requested": False,
+        "progress": 0, "progress_text": "",
+    }
+    with LOCK:
+        JOBS.insert(0, job)
+    save_jobs()
+    WORKER_WAKE.set()
+    with LOCK:
+        out = json.loads(json.dumps({k: v for k, v in job.items() if k != "params"}))
+        out["params_summary"] = job_summary(job)
+    return out
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "TelaWebUI/1.0"
+
+    def log_message(self, fmt, *args):
+        sys.stderr.write("[webui] %s - %s\n" % (self.address_string(), fmt % args))
+
+    def send_json(self, obj, status=200):
+        body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def send_error_json(self, status, msg):
+        self.send_json({"error": msg}, status)
+
+    def send_file(self, path, download_name=None):
+        path = Path(path)
+        try:
+            st = path.stat()
+        except OSError:
+            self.send_error_json(404, "文件不存在")
+            return
+        size = st.st_size
+        ctype = mimetypes.guess_type(str(path))[0] or "application/octet-stream"
+        if path.suffix.lower() == ".mp4":
+            ctype = "video/mp4"
+        start, end = 0, size - 1
+        status = 200
+        rng = self.headers.get("Range")
+        if rng and rng.startswith("bytes=") and size > 0:
+            try:
+                spec = rng[6:].split(",")[0].strip()
+                a, b = spec.split("-", 1)
+                if a == "":
+                    start = max(0, size - int(b))
+                else:
+                    start = int(a)
+                    if b:
+                        end = min(size - 1, int(b))
+                if start >= size or start > end:
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{size}")
+                    self.end_headers()
+                    return
+                status = 206
+            except Exception:
+                start, end, status = 0, size - 1, 200
+        length = end - start + 1
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(length))
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Cache-Control", "no-store")
+        if status == 206:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        if download_name:
+            quoted = urllib.parse.quote(download_name)
+            self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{quoted}")
+        self.end_headers()
+        if self.command == "HEAD":
+            return
+        try:
+            with path.open("rb") as f:
+                f.seek(start)
+                remain = length
+                while remain > 0:
+                    chunk = f.read(min(256 * 1024, remain))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    remain -= len(chunk)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def read_body(self, max_bytes=2 * 1024 * 1024):
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            length = 0
+        if length > max_bytes:
+            raise ValueError("请求体过大")
+        return self.rfile.read(length) if length > 0 else b""
+
+    # ---------------- GET
+
+    def do_HEAD(self):
+        self.do_GET()
+
+    def do_GET(self):
+        parsed = urllib.parse.urlsplit(self.path)
+        path = parsed.path
+        qs = urllib.parse.parse_qs(parsed.query)
+        try:
+            if path == "/favicon.ico":
+                self.send_response(204)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            if path in ("/", "/index.html"):
+                body = HTML_FILE.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                if self.command != "HEAD":
+                    self.wfile.write(body)
+                return
+            if path == "/api/status":
+                h = serve_health()
+                with LOCK:
+                    summary = {
+                        "queued": sum(1 for j in JOBS if j.get("status") in ("queued", "starting")),
+                        "running": sum(1 for j in JOBS if j.get("status") == "running"),
+                        "done": sum(1 for j in JOBS if j.get("status") == "done"),
+                    }
+                self.send_json({
+                    "serve": h, "serve_url": SERVE_URL, "comfyui": comfyui_up(),
+                    "comfyui_port": 8188, "jobs": summary, "output_dir": str(OUT_ROOT),
+                    "now": time.time(),
+                })
+                return
+            if path == "/api/modules":
+                self.send_json(module_catalog_payload())
+                return
+            if path == "/api/jobs":
+                with LOCK:
+                    jobs = []
+                    for j in JOBS:
+                        item = {k: v for k, v in j.items() if k not in ("params", "log")}
+                        item["params_summary"] = job_summary(j)
+                        item["log_tail"] = (j.get("log") or "")[-3000:]
+                        jobs.append(item)
+                jobs.sort(key=lambda x: x.get("created_ts", 0), reverse=True)
+                self.send_json({"jobs": jobs})
+                return
+            m = re.fullmatch(r"/api/jobs/([a-zA-Z0-9\-]+)", path)
+            if m:
+                j = find_job(m.group(1))
+                if not j:
+                    self.send_error_json(404, "任务不存在")
+                    return
+                with LOCK:
+                    item = json.loads(json.dumps({k: v for k, v in j.items() if k != "params"}))
+                    item["params_summary"] = job_summary(j)
+                self.send_json(item)
+                return
+            m = re.fullmatch(r"/api/jobs/([a-zA-Z0-9\-]+)/file/([^/]+)", path)
+            if m:
+                j = find_job(m.group(1))
+                name = urllib.parse.unquote(m.group(2))
+                if not j or name not in {o["name"] for o in j.get("outputs", [])}:
+                    self.send_error_json(404, "成片不存在")
+                    return
+                p = OUT_ROOT / j["id"] / safe_name(name)
+                self.send_file(p, download_name=name if "download" in qs else None)
+                return
+            m = re.fullmatch(r"/api/uploads/([a-f0-9]{12})/content", path)
+            if m:
+                meta = upload_meta(m.group(1))
+                if not meta:
+                    self.send_error_json(404, "上传文件不存在")
+                    return
+                self.send_file(meta["path"])
+                return
+            self.send_error_json(404, "not found")
+        except Exception as e:
+            self.send_error_json(500, str(e))
+
+    # ---------------- POST
+
+    def do_POST(self):
+        parsed = urllib.parse.urlsplit(self.path)
+        path = parsed.path
+        qs = urllib.parse.parse_qs(parsed.query)
+        try:
+            if path == "/api/upload":
+                self.handle_upload(qs)
+                return
+            if path == "/api/jobs":
+                self.handle_create_job()
+                return
+            if path == "/api/modules/download":
+                raw = self.read_body()
+                try:
+                    body = json.loads(raw.decode("utf-8"))
+                except Exception:
+                    self.send_error_json(400, "JSON 格式错误")
+                    return
+                ident = str((body or {}).get("id") or "")
+                try:
+                    mod = tela_modules.find_module(ident)
+                except KeyError as e:
+                    self.send_error_json(404, str(e).strip("'"))
+                    return
+                if mod.get("nsfw") and not (body or {}).get("accept_nsfw"):
+                    self.send_error_json(400, "成人向模块：需要先确认才能下载")
+                    return
+                if not tela_modules.is_downloaded(mod):
+                    try:
+                        tela_modules.check_disk(mod)
+                    except Exception as e:  # noqa: BLE001
+                        self.send_error_json(400, str(e))
+                        return
+                    start_module_download(mod)
+                self.send_json({"ok": True, "module": module_public(mod)})
+                return
+            if path == "/api/modules/remove":
+                raw = self.read_body()
+                try:
+                    body = json.loads(raw.decode("utf-8"))
+                except Exception:
+                    self.send_error_json(400, "JSON 格式错误")
+                    return
+                ident = str((body or {}).get("id") or "")
+                try:
+                    mod = tela_modules.find_module(ident)
+                except KeyError as e:
+                    self.send_error_json(404, str(e).strip("'"))
+                    return
+                with MODULE_DL_LOCK:
+                    cur = MODULE_DL.get(mod["id"])
+                    if cur and cur.get("state") == "downloading":
+                        self.send_error_json(400, "模块正在下载中，请稍候")
+                        return
+                    MODULE_DL.pop(mod["id"], None)
+                removed = tela_modules.remove(mod)
+                self.send_json({"ok": True, "removed": removed, "module": module_public(mod)})
+                return
+            if path == "/api/free":
+                ok = free_serve_vram()
+                self.send_json({"ok": ok})
+                return
+            m = re.fullmatch(r"/api/jobs/([a-zA-Z0-9\-]+)/cancel", path)
+            if m:
+                jid = m.group(1)
+                found = False
+                with LOCK:
+                    j = next((x for x in JOBS if x.get("id") == jid), None)
+                    if j:
+                        found = True
+                        if j.get("status") in ("queued", "starting"):
+                            j["status"] = "cancelled"
+                            j["stage"] = "已取消"
+                            j["finished_at"] = now_iso()
+                        elif j.get("status") == "running":
+                            j["cancel_requested"] = True
+                            j["stage"] = "正在取消…"
+                if not found:
+                    self.send_error_json(404, "任务不存在")
+                    return
+                save_jobs()
+                self.send_json({"ok": True})
+                return
+            self.send_error_json(404, "not found")
+        except Exception as e:
+            self.send_error_json(500, str(e))
+
+    def handle_upload(self, qs):
+        kind = (qs.get("kind") or ["photo"])[0]
+        if kind not in ("photo", "video"):
+            self.send_error_json(400, "kind 必须是 photo 或 video")
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            length = 0
+        if length <= 0:
+            self.send_error_json(400, "空文件")
+            return
+        if length > MAX_UPLOAD_BYTES:
+            self.send_error_json(413, "文件过大")
+            return
+        raw_name = self.headers.get("X-Filename", "upload")
+        try:
+            name = urllib.parse.unquote(raw_name)
+        except Exception:
+            name = raw_name
+        name = safe_name(name, "photo.jpg" if kind == "photo" else "video.mp4")
+        uid = uuid.uuid4().hex[:12]
+        d = UPLOAD_DIR / uid
+        d.mkdir(parents=True, exist_ok=True)
+        stored = safe_name(name, "file")
+        dest = d / stored
+        remain = length
+        with dest.open("wb") as f:
+            while remain > 0:
+                chunk = self.rfile.read(min(256 * 1024, remain))
+                if not chunk:
+                    break
+                f.write(chunk)
+                remain -= len(chunk)
+        if remain != 0:
+            self.send_error_json(400, "上传未完成")
+            return
+        mime = self.headers.get("Content-Type", "application/octet-stream")
+        meta = {"id": uid, "kind": kind, "name": name, "stored_name": stored, "size": length,
+                "mime": mime, "created": now_iso()}
+        if kind == "video":
+            info = probe_video(dest)
+            if info:
+                meta["video"] = info
+        (d / "meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+        self.send_json({"id": uid, "kind": kind, "name": name, "size": length,
+                        "url": f"/api/uploads/{uid}/content", **(meta.get("video") and {"video": meta["video"]} or {})})
+
+    def handle_create_job(self):
+        raw = self.read_body()
+        try:
+            body = json.loads(raw.decode("utf-8"))
+        except Exception:
+            self.send_error_json(400, "JSON 格式错误")
+            return
+        if not isinstance(body, dict):
+            self.send_error_json(400, "请求体必须是对象")
+            return
+        if (body.get("kind") or "video") == "image":
+            self.handle_create_image_job(body)
+            return
+        mode = body.get("mode", "swap")
+        if mode not in ("swap", "two-pass", "pose", "outfit", "background"):
+            self.send_error_json(400, "mode 必须是 swap / two-pass / pose / outfit / background")
+            return
+        raw_photos = body.get("photos") or []
+        if not isinstance(raw_photos, list):
+            self.send_error_json(400, "photos 必须是数组")
+            return
+        if mode == "background":
+            if raw_photos:
+                self.send_error_json(400, "背景替换会保留视频原人物，不需要人物照片（要用照片换人请用角色迁移/换人）")
+                return
+        elif mode == "outfit":
+            if raw_photos:
+                self.send_error_json(400, "人物换装只换衣服并保留视频原人物，不需要人物照片（要换人请用角色迁移/换人）")
+                return
+        else:
+            if not (1 <= len(raw_photos) <= 4):
+                self.send_error_json(400, "需要 1–4 张人物照片")
+                return
+        if mode == "pose" and len(raw_photos) > 1:
+            self.send_error_json(400, "动作迁移（骨架）模式目前只支持 1 张人物照片")
+            return
+        photos = []
+        for ph in raw_photos:
+            meta = upload_meta((ph or {}).get("upload_id"))
+            if not meta or meta.get("kind") != "photo":
+                self.send_error_json(400, "人物照片上传无效")
+                return
+            hint = str((ph or {}).get("hint") or "").strip()[:300]
+            photos.append({"upload_id": meta["id"], "name": meta["name"], "path": meta["path"], "hint": hint})
+        mode_ref = None
+        if mode in ("outfit", "background"):
+            ref_key = "outfit_upload_id" if mode == "outfit" else "background_upload_id"
+            ref_meta = upload_meta(body.get(ref_key))
+            if not ref_meta or ref_meta.get("kind") != "photo":
+                self.send_error_json(400, "请上传服装参考图" if mode == "outfit" else "请上传背景参考图")
+                return
+            mode_ref = {"upload_id": ref_meta["id"], "name": ref_meta["name"], "path": ref_meta["path"]}
+        vid_meta = upload_meta(body.get("video_upload_id"))
+        if not vid_meta or vid_meta.get("kind") != "video":
+            self.send_error_json(400, "请上传视频")
+            return
+        video = {"upload_id": vid_meta["id"], "name": vid_meta["name"], "path": vid_meta["path"]}
+        preset = body.get("preset") or ""
+        if preset not in ("", "pika", "pika8", "anyflow"):
+            self.send_error_json(400, "preset 无效")
+            return
+        look = body.get("look") or "natural"
+        if look not in ("natural", "real", "tiktok"):
+            self.send_error_json(400, "look 无效")
+            return
+        size = str(body.get("size") or "").strip()
+        if size and not re.fullmatch(r"(\d+(\.\d+)?mp|\d{2,4}x\d{2,4})", size):
+            self.send_error_json(400, "size 格式应为 0.70mp 或 720x1280")
+            return
+        refine_size = str(body.get("refine_size") or "").strip()
+        if refine_size and not re.fullmatch(r"(\d+(\.\d+)?mp|\d{2,4}x\d{2,4})", refine_size):
+            self.send_error_json(400, "refine_size 格式无效")
+            return
+        frames = body.get("frames")
+        if frames in ("", None):
+            frames = None
+        else:
+            try:
+                frames = int(frames)
+            except Exception:
+                self.send_error_json(400, "帧数必须是整数")
+                return
+            if frames < 5 or frames > 2000:
+                self.send_error_json(400, "帧数需在 5–2000 之间")
+                return
+            if mode == "pose" and frames > 651:
+                self.send_error_json(400, "骨架模式单次最多 651 帧（约 27 秒）")
+                return
+        try:
+            seed = int(body.get("seed", 1489))
+        except Exception:
+            self.send_error_json(400, "seed 必须是整数")
+            return
+        prompt = str(body.get("prompt") or "").strip()[:8000]
+        background_desc = str(body.get("background_desc") or "").strip()[:600] if mode == "background" else ""
+        phone = bool(body.get("phone", False))
+        raw_modules = body.get("modules") or []
+        if not isinstance(raw_modules, list) or len(raw_modules) > 8:
+            self.send_error_json(400, "模块最多选 8 个")
+            return
+        accept_nsfw = bool(body.get("accept_nsfw_modules", False))
+        modules = []
+        seen_mods = set()
+        for item in raw_modules:
+            if isinstance(item, str):
+                item = {"id": item}
+            if not isinstance(item, dict):
+                self.send_error_json(400, "模块参数格式错误")
+                return
+            try:
+                mod = tela_modules.find_module(str(item.get("id") or ""))
+            except KeyError as e:
+                self.send_error_json(400, str(e).strip("'"))
+                return
+            if mod["id"] in seen_mods:
+                self.send_error_json(400, f"模块重复：{mod['label']}")
+                return
+            seen_mods.add(mod["id"])
+            if mod.get("nsfw") and not accept_nsfw:
+                self.send_error_json(400, f"成人向模块「{mod['label']}」需要先勾选确认")
+                return
+            if not tela_modules.is_downloaded(mod):
+                self.send_error_json(400, f"模块「{mod['label']}」尚未下载完成")
+                return
+            try:
+                mw = float(item.get("weight", mod.get("weight", 0.8)))
+            except Exception:
+                self.send_error_json(400, "模块权重必须是数字")
+                return
+            if not (0.05 <= mw <= 1.5):
+                self.send_error_json(400, "模块权重需在 0.05–1.5 之间")
+                return
+            modules.append({
+                "id": mod["id"], "label": mod["label"], "name": mod["name"],
+                "weight": round(mw, 3), "nsfw": bool(mod.get("nsfw")),
+            })
+        module_triggers = bool(body.get("module_triggers", True))
+        p = {
+            "kind": "video",
+            "photos": photos, "video": video, "mode": mode, "preset": preset, "look": look,
+            "size": size, "frames": frames, "seed": seed, "phone": phone, "prompt": prompt,
+            "refine_size": refine_size, "modules": modules, "module_triggers": module_triggers,
+            "mode_ref": mode_ref, "background_desc": background_desc,
+        }
+        self.send_json(enqueue_job(p))
+
+    def handle_create_image_job(self, body):
+        mode = body.get("mode") or "t2i"
+        if mode not in ("t2i", "ref"):
+            self.send_error_json(400, "图片 mode 必须是 t2i 或 ref")
+            return
+        preset = body.get("preset") or ("t2i" if mode == "t2i" else "free")
+        if mode == "t2i":
+            preset = "t2i"
+        elif preset not in ("portrait", "outfit", "background", "free"):
+            self.send_error_json(400, "图片 preset 无效")
+            return
+        raw_refs = body.get("refs") or []
+        if not isinstance(raw_refs, list):
+            self.send_error_json(400, "refs 必须是数组")
+            return
+        refs = []
+        for rid in raw_refs:
+            meta = upload_meta(rid)
+            if not meta or meta.get("kind") != "photo":
+                self.send_error_json(400, "参考图上传无效")
+                return
+            refs.append({"upload_id": meta["id"], "name": meta["name"], "path": meta["path"]})
+        if mode == "t2i":
+            if refs:
+                self.send_error_json(400, "文生图不需要参考图")
+                return
+        else:
+            need = {"portrait": (1, 1), "outfit": (2, 2), "background": (2, 2), "free": (1, 4)}[preset]
+            if not (need[0] <= len(refs) <= need[1]):
+                msg = {"portrait": "角色写真/迁移需要 1 张人物照",
+                       "outfit": "人物换装需要 2 张参考图：人物照 + 服装参考",
+                       "background": "背景替换需要 2 张参考图：主体/人物照 + 背景参考",
+                       "free": "自由多图需要 1–4 张参考图"}[preset]
+                self.send_error_json(400, msg)
+                return
+        prompt = str(body.get("prompt") or "").strip()[:8000]
+        if not prompt:
+            self.send_error_json(400, "请填写提示词")
+            return
+        size = str(body.get("size") or "1024x1024").strip().lower()
+        m = re.fullmatch(r"(\d{3,4})x(\d{3,4})", size)
+        if not m:
+            self.send_error_json(400, "size 格式应为 WxH，例如 1024x1536")
+            return
+        w, h = int(m.group(1)), int(m.group(2))
+        if w % 32 or h % 32 or not (256 <= w <= 4736 and 256 <= h <= 4736) or w * h > 17_000_000:
+            self.send_error_json(400, "尺寸需为 32 的倍数，256–4736 且不超过约 16MP")
+            return
+        try:
+            seed = int(body.get("seed", 1489))
+        except Exception:
+            self.send_error_json(400, "seed 必须是整数")
+            return
+        look = str(body.get("look") or "").strip()
+        if not look:
+            look = "real" if body.get("realism", False) else "natural"
+        if look not in ("natural", "real", "tiktok"):
+            self.send_error_json(400, "图片质感 look 必须是 natural / real / tiktok")
+            return
+        p = {
+            "kind": "image", "mode": mode, "preset": preset, "refs": refs,
+            "prompt": prompt, "size": f"{w}x{h}", "seed": seed,
+            "look": look, "realism": look != "natural",
+        }
+        self.send_json(enqueue_job(p))
+
+
+def job_summary(job):
+    p = job.get("params") or {}
+    if (p.get("kind") or "video") == "image":
+        mode_txt = "文生图" if p.get("mode") == "t2i" else "参考图"
+        preset_txt = {"t2i": "T2I", "portrait": "角色写真/迁移", "outfit": "人物换装",
+                      "background": "背景替换", "free": "自由多图"}.get(p.get("preset"), p.get("preset") or "")
+        bits = [f"图片 · {preset_txt or mode_txt}"]
+        if p.get("refs"):
+            bits.append("参考图: " + " + ".join(r.get("name", "?") for r in p["refs"]))
+        if p.get("size"):
+            bits.append(f"尺寸: {p['size']}")
+        if p.get("seed") is not None:
+            bits.append(f"种子: {p['seed']}")
+        look = p.get("look") or ("real" if p.get("realism") else "natural")
+        if look != "natural":
+            bits.append({"real": "质感: 真人实拍", "tiktok": "质感: 手机随手拍"}.get(look, f"质感: {look}"))
+        return " · ".join(bits)
+    photo_names = [ph.get("name", "?") for ph in p.get("photos", [])]
+    photos_txt = " + ".join(photo_names) if len(photo_names) <= 2 else f"{len(photo_names)} 张人物照"
+    mode_txt = {"swap": "角色迁移/换人", "two-pass": "两阶段锁脸", "pose": "骨架动作迁移",
+                "outfit": "人物换装", "background": "背景替换"}.get(p.get("mode"), p.get("mode"))
+    if not photo_names:
+        photos_txt = "保留视频原人物（自动取帧）"
+    bits = [mode_txt, f"视频: {p.get('video', {}).get('name', '?')}", f"人物: {photos_txt}"]
+    if p.get("mode_ref"):
+        label = "服装参考" if p.get("mode") == "outfit" else "背景参考"
+        bits.append(f"{label}: {p['mode_ref'].get('name', '?')}")
+    if p.get("background_desc"):
+        bits.append("背景描述: " + p["background_desc"][:30])
+    if p.get("preset"):
+        bits.append(f"预设: {p['preset']}")
+    if p.get("look") and p["look"] != "natural":
+        bits.append(f"质感: {p['look']}")
+    if p.get("size"):
+        bits.append(f"尺寸: {p['size']}")
+    if p.get("frames"):
+        bits.append(f"帧数: {p['frames']}")
+    if p.get("phone"):
+        bits.append("手机1080p")
+    mods = p.get("modules") or []
+    if mods:
+        bits.append("模块: " + ", ".join(f"{m.get('label') or m.get('id')}×{float(m.get('weight', 0.8)):g}" for m in mods))
+    return " · ".join(bits)
+
+
+def main():
+    ensure_dirs()
+    load_jobs()
+    t = threading.Thread(target=worker_loop, name="tela-webui-worker", daemon=True)
+    t.start()
+    srv = ThreadingHTTPServer((HOST, PORT), Handler)
+    srv.daemon_threads = True
+    print(f"[webui] Tela WebUI listening on http://{HOST}:{PORT}  (output: {OUT_ROOT})", flush=True)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        srv.server_close()
+
+
+if __name__ == "__main__":
+    main()

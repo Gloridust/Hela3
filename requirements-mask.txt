@@ -1,0 +1,7 @@
+# Python deps for Hela3 mask / cutout helpers (outfit_mask.py, garment_cutout.py, bg_mask.py)
+# Install with: python3 -m venv ~/.local/share/hela3/venv && ~/.local/share/hela3/venv/bin/pip install -r requirements-mask.txt
+mediapipe>=0.10
+opencv-python-headless>=4.8
+numpy>=1.24
+pillow>=10
+scipy>=1.10
