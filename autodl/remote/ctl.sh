@@ -252,7 +252,8 @@ mp.Image(image_format=mp.ImageFormat.SRGB, data=np.zeros((8, 8, 3), np.uint8))'
   say "安装完成"
 }
 
-engine_version() { # pinned in manifest.json, without the leading v
+engine_version() { # manifest.json pin, or HELA3_TELA_VERSION from config/local.env; no leading v
+  if [ -n "${HELA3_TELA_VERSION:-}" ]; then echo "${HELA3_TELA_VERSION#v}"; return; fi
   "$HELA3_PYTHON" -c 'import json, sys; print(json.load(open(sys.argv[1]))["tela"]["version"].lstrip("v"))' \
     "$HELA3_RELEASE/manifest.json"
 }
