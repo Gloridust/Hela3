@@ -28,7 +28,8 @@
     "optional": "AnyFlow2、latent upscaler、ComfyUI turbo LoRA 等可选项（约 10 GB）",
     "motion": "动作迁移：INT8 DiT + ControlNet + ComfyUI SDPose/RT-DETR 模型（约 24 GB，需要本机 ComfyUI）",
     "all": "上面所有组（含动作迁移，约 99 GB）",
-    "engine": "Tela 0.5.26 可执行文件（官方 GitHub release，cu128/cu134 自动选择）"
+    "engine": "Tela 0.5.26 可执行文件（官方 GitHub release，cu128/cu134 自动选择）",
+    "lab": "对照测试用：Motion Transfer / BFS 换人 v1.1 / Viggle Remake / CodecOPSD（不在 all 里；约 27 GB，Viggle 按显卡二选一）"
   },
   "models": [
     {
@@ -364,6 +365,86 @@
       "size": 1956193000,
       "sha256": "2339acdf19bfe123f46b971ea35d367a84adb85de43627e1eceafa5a5b2b111e",
       "license": "MiniMax-H3 Community License"
+    },
+    {
+      "id": "motion-transfer-lora",
+      "title": "BFS Motion Transfer v1.0 LoRA (guide latents)",
+      "groups": [
+        "lab"
+      ],
+      "root": "tela",
+      "dest": "loras/minimax_h3_motion_transfer_v1.0_ref2va.safetensors",
+      "repo": "Alissonerdx/Minimax-H3-ComfyUI",
+      "rev": "5da7d6851a8f333e045f11ef6664cac3a544a82d",
+      "path": "loras/minimax_h3_motion_transfer_v1.0_ref2va.safetensors",
+      "size": 184840504,
+      "sha256": "7512973749c3658e0fa2b398b5810dfc8666a32aba6262cf689d407e297076da",
+      "license": "BFS Motion Transfer License: free incl. commercial videos; no hosted API/SaaS; credit required above US$1M revenue",
+      "note": "--mode motion --motion-engine lora"
+    },
+    {
+      "id": "bfs-character-swap-v11",
+      "title": "BFS Character Swap v1.1 LoRA (guide latents)",
+      "groups": [
+        "lab"
+      ],
+      "root": "tela",
+      "dest": "loras/minimax_h3_character_swap_v1.1_ref2va_fro.safetensors",
+      "repo": "Alissonerdx/Minimax-H3-ComfyUI",
+      "rev": "5da7d6851a8f333e045f11ef6664cac3a544a82d",
+      "path": "loras/minimax_h3_character_swap_v1.1_ref2va_fro.safetensors",
+      "size": 80673112,
+      "sha256": "ab21167bed71db99ac09527ad1f26f5f3517687ebf2e1f1bd5e91cc0bdf9b9c3",
+      "license": "BFS Character Swap License: free incl. commercial videos; no hosted API/SaaS; credit required above US$1M revenue",
+      "note": "--mode swap --swap-engine bfs"
+    },
+    {
+      "id": "viggle-swap-int4",
+      "title": "Viggle Remake Swap INT4",
+      "groups": [
+        "lab"
+      ],
+      "root": "tela",
+      "dest": "diffusion_models/viggle-remake-swap-int4.safetensors",
+      "repo": "sfumato-ai/Viggle-Remake-INT4",
+      "rev": "f243076c4718e2727f52c31f5774845d789235ea",
+      "path": "dit/viggle-remake-swap-int4.safetensors",
+      "size": 11773627872,
+      "sha256": "b1a22f70f03cfa7f8f5337f7c1eba2e3d8431f0994aef27c4d0aa9eba35090de",
+      "license": "MiniMax-H3 Community License",
+      "note": "--mode swap --swap-engine viggle"
+    },
+    {
+      "id": "viggle-swap-nvfp4",
+      "title": "Viggle Remake Swap NVFP4 (Blackwell only)",
+      "groups": [
+        "lab"
+      ],
+      "root": "tela",
+      "dest": "diffusion_models/viggle-remake-swap-nvfp4.safetensors",
+      "repo": "sfumato-ai/Viggle-Remake-NVFP4",
+      "rev": "f6f4f5960da764d347d7a375b40409e9b01ce611",
+      "path": "dit/viggle-remake-swap-nvfp4.safetensors",
+      "size": 12827373888,
+      "sha256": "a936d9914a042acb66fa246ed184fa66605655ab300e110f4b27e49e3f1b60fe",
+      "license": "MiniMax-H3 Community License",
+      "note": "--swap-engine viggle with HELA3_VIGGLE_DIT=nvfp4 (RTX 50 series)"
+    },
+    {
+      "id": "codecopsd-lora",
+      "title": "CodecOPSD H3 Ref2VA LoRA",
+      "groups": [
+        "lab"
+      ],
+      "root": "tela",
+      "dest": "loras/codecopsd_minimax_h3_ref2va.safetensors",
+      "repo": "HikariDawn/CodecOPSD-H3-Ref2VA",
+      "rev": "df3e4c2acc66046f035e621c7152416fe36d07ff",
+      "path": "codecopsd_minimax_h3_ref2va.safetensors",
+      "size": 2620463888,
+      "sha256": "6836d3496613f806e2c3bd69b81e267c9f8741a0bb9ef24ad1ea3692ed1b79c8",
+      "license": "MiniMax-H3 Community License",
+      "note": "--codec-prune"
     }
   ],
   "bundled": [

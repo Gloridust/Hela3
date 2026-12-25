@@ -155,6 +155,33 @@ tela-motion --mode swap --photo person.png --video dance.mp4 --two-pass --out ~/
 - 多人替换默认**逐个替换**（多张照片按顺序一轮替换一张，上一轮结果作为下一轮视频）：每张照片只绑定一个 `--hint` 目标，避免一次多图时只换到一个/身份混合；耗时按人数线性增加。`--single-pass-swap` 可改回一次生成（更快，人类双人画面通常也可用）。未写 `--hint` 时 2 人默认左/右，3 人左/中/右，4 人按 #1–#4。
 - **WebUI 视频页**只保留两个大按钮：**动作迁移**（1 张参考图 + 1 段动作视频）和**角色替换**（1–4 张角色照片 + 1 段参考视频，支持猫等非人角色；单人也可填位置/替换对象，多人默认勾选「多人逐个替换」）；默认「真人实拍 · 手机质感」（`--look real` + `--phone` 1080×1920），输出 `0.70mp`、默认约 3 秒；高级设置里默认勾选「人脸精修」（动作迁移二次重绘脸部），预设、精确帧数、种子、自定义 Prompt 和扩展模块也都在高级设置里。
 
+### 3.2.1 候选方案与对照测试（实验，默认不启用）
+
+下面这些还没有实测结论，WebUI 里也没有入口；默认命令不受影响。模型在 `lab` 组里，不包含在 `all` 中（`python3 download_models.py --list` 查看，Viggle 的 INT4 / NVFP4 二选一，NVFP4 只支持 RTX 50 系）。
+
+| 用法 | 做法 | 需要 |
+|---|---|---|
+| `--mode motion --motion-engine ref` | 人物图 + 动作视频直接作参考，不提骨架、不用 ControlNet 和 ComfyUI，没有 39 帧上限；`--scene-photo` 换场景，`--pin-first-frame` 把人物图钉成首帧 | 无 |
+| `--mode motion --motion-engine lora` | BFS Motion Transfer v1.0；动作视频按输出尺寸逐帧对齐后作引导 latent（`--extend …:soft`） | `motion-transfer-lora` |
+| `--mode swap --swap-engine viggle` | Viggle Remake Swap，默认叠换人 LoRA 0.6 | `viggle-swap-int4`，或 `viggle-swap-nvfp4` + `HELA3_VIGGLE_DIT=nvfp4` |
+| `--mode swap --swap-engine bfs` | BFS 换人 v1.1，按作者的 `body_swap:` 模板和引导 latent 用法 | `bfs-character-swap-v11` |
+| `--codec-prune` | CodecOPSD 剪掉参考视频的冗余 token 来提速（默认换人、`ref` 引擎可用） | `codecopsd-lora` |
+| `--two-pass --look-stage refine` | 风格 LoRA 只放在第二遍（写实默认 0.35），配合 `--refine-denoise 0.18`–`0.25` | 无 |
+| `--two-pass --stage1-video x.mp4` | 跳过第一遍，直接精修现成的片子（也可以用来精修 `ref` / `lora` 的结果） | 无 |
+
+`--subject-details "young woman, slim build, long black hair, white tank top"` 给人物一段从头到脚的描述，`bfs` 尤其依赖它。以上引擎目前只接受一张 `--photo`。
+
+BFS 两个 LoRA 可以商用出片，但不允许做成在线 API / SaaS；年收入超过 100 万美元的组织商用需要署名。
+
+同一段素材跑多个方案，记录耗时、峰值显存，并拼成带标注的对比视频：
+
+```bash
+python3 scripts/ab_compare.py motion --photo person.png --video dance.mp4 --frames 124 --out ~/tela-output/ab
+python3 scripts/ab_compare.py swap   --photo person.png --video dance.mp4 --details "..." --out ~/tela-output/ab
+python3 scripts/ab_compare.py refine --photo person.png --stage1 ~/tela-output/ab/swap/natural.mp4 --out ~/tela-output/ab
+# --list 只看命令；--only pose,ref 只跑部分；已完成的会跳过
+```
+
 ### 3.3 常驻服务、WebUI 与输出
 
 - `tela-serve.service`：`http://127.0.0.1:8770`，常驻服务，`--start-free --vram-budget 6gb --idle-unload-seconds 300`；任务前 CLI/WebUI 会请求 `/free` 让出显存。
@@ -177,6 +204,8 @@ Hela3/
 ├── hela3.py / ~/.local/bin/hela3  # 统一入口（install/download/start/status/doctor/webui/update）
 ├── scripts/
 │   ├── tela_motion.py       # 视频 motion/swap（并保留 legacy two-pass/outfit/background）
+│   ├── tela_engines.py      # 候选引擎（ref / Motion Transfer / Viggle / BFS），由 tela_motion.py 调用
+│   ├── ab_compare.py        # 同一素材跑多个方案，出对比视频和耗时/显存表
 │   ├── extract_pose.py      # ComfyUI SDPose/RT-DETR 动作骨架提取（motion 模式用）
 │   ├── face_mask.py         # 人脸遮罩生成（OpenCV Haar，供 motion --face-fix 的 Tela --facefix 使用）
 │   ├── setup_comfyui_motion.sh # 给已有 ComfyUI 装 h3_tools / user_h3 / VHS 与动作模型

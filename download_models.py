@@ -272,7 +272,7 @@ def select_entries(manifest, args, groups):
         selected_groups = set(groups)
         if "all" in selected_groups:
             selected_groups |= {"core", "image", "styles", "optional", "video", "motion"}
-        valid_models = {"core", "image", "styles", "optional", "video", "motion", "all"}
+        valid_models = {"core", "image", "styles", "optional", "video", "motion", "lab", "all"}
         unknown = [g for g in selected_groups if g not in valid_models and g != "engine"]
         if unknown:
             sys.exit(f"unknown group(s): {', '.join(unknown)}\nuse --list to see groups")
@@ -320,7 +320,7 @@ def main():
         description="Hela3 one-click model downloader (Hugging Face / mirror).",
         epilog="Model weights are NOT in git. Use --list to see groups and destinations.",
     )
-    ap.add_argument("groups", nargs="*", help="groups: core image styles motion optional all engine (default: core)")
+    ap.add_argument("groups", nargs="*", help="groups: core image styles motion optional lab all engine (default: core)")
     ap.add_argument("--group", action="append", default=[], help="same as positional group (repeatable; comma allowed)")
     ap.add_argument("--id", action="append", default=[], help="download only specific model id(s) (repeatable; comma allowed)")
     ap.add_argument("--list", action="store_true", help="list groups / models / destinations and exit")

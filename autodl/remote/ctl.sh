@@ -290,7 +290,8 @@ model_ids() { # sets... -> comma separated manifest ids
       image) ids+=" $HELA3_MODELS_IMAGE" ;;
       motion) ids+=" $HELA3_MODELS_MOTION" ;;
       twopass) ids+=" $HELA3_MODELS_TWOPASS" ;;
-      *) die "未知模型组 $set（可选 video image motion twopass）" ;;
+      lab) ids+=" $HELA3_MODELS_LAB" ;;
+      *) die "未知模型组 $set（可选 video image motion twopass lab）" ;;
     esac
   done
   # shellcheck disable=SC2086
