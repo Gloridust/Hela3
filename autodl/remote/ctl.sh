@@ -224,17 +224,19 @@ setup() {
   fi
 
   say "[3/4] 遮罩用的 Python 环境"
-  if "$TELA_MASK_PYTHON" -c 'import cv2, mediapipe' >/dev/null 2>&1; then say "  已安装"
+  local mask_check='import cv2, mediapipe, scipy, PIL; cv2.CascadeClassifier'
+  if "$TELA_MASK_PYTHON" -c "$mask_check" >/dev/null 2>&1; then say "  已安装"
   else
     "$HELA3_PYTHON" -m venv "$HELA3_BASE/venv-mask"
     "$TELA_MASK_PYTHON" -m pip install -q --disable-pip-version-check -i "$pip_index" \
       -r "$HELA3_RELEASE/requirements-mask.txt"
     # mediapipe pulls in the desktop OpenCV, which needs libGL; server images do not have it. The
-    # variants share one cv2 directory, so remove all of them and put the headless one back.
-    "$TELA_MASK_PYTHON" -m pip uninstall -q -y opencv-contrib-python opencv-python opencv-python-headless
+    # variants share one cv2 directory, so remove all of them and install the headless contrib build
+    # (face_mask.py needs CascadeClassifier, which OpenCV 5 moved to contrib).
+    "$TELA_MASK_PYTHON" -m pip uninstall -q -y opencv-contrib-python opencv-python opencv-python-headless 2>/dev/null
     "$TELA_MASK_PYTHON" -m pip install -q --disable-pip-version-check -i "$pip_index" \
-      "$(grep '^opencv-python-headless' "$HELA3_RELEASE/requirements-mask.txt")"
-    "$TELA_MASK_PYTHON" -c 'import cv2, mediapipe' || die "mediapipe / opencv 装好后导入失败"
+      'opencv-contrib-python-headless>=4.8'
+    "$TELA_MASK_PYTHON" -c "$mask_check" || die "mediapipe / opencv 装好后导入失败"
   fi
 
   say "[4/4] 动作迁移用的 ComfyUI"
