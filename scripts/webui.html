@@ -322,7 +322,7 @@
         <div class="inner">
           <div class="field">
             <label for="prompt">自定义提示词（留空即可，会自动使用内置模板）</label>
-            <textarea id="prompt" placeholder="留空即可：动作迁移会保留原图人物、服装和场景；角色替换会保留视频场景并把人物换成参考图人物。"></textarea>
+            <textarea id="prompt" placeholder="留空即可：动作迁移会保留原图人物、服装和场景；角色替换会保留视频场景并把角色换成参考图角色（猫等非人角色也可，留空会自动按位置说明生成 Prompt）。"></textarea>
           </div>
           <div class="grid2">
             <div class="field">
@@ -356,6 +356,7 @@
               </select>
             </div>
           </div>
+          <label class="check" id="seqSwapField" title="多人角色替换时按照片顺序逐个单独生成（每次只替换一个人，上一轮结果作为下一轮视频），角色与参考图的对应关系更准，也能替换猫/动物等非人角色；耗时按人数线性增加。取消勾选则所有照片一次生成（更快，但多人/非人角色容易只换到一个或混脸）。"><input id="seqSwap" type="checkbox" checked> 多人逐个替换（角色替换）：更准、支持猫/动物等非人角色，耗时按人数增加</label>
           <label class="check" title="动作迁移渲染完成后再对脸部做一次高细节裁剪重绘（Tela --facefix）；约多花 1–2 分钟，可明显改善小脸/五官糊。"><input id="faceFix" type="checkbox" checked> 人脸精修（动作迁移）：二次重绘脸部，更清晰，约多 1–2 分钟</label>
           <details class="adv" style="margin-top:2px;border-top:1px solid var(--line);">
             <summary>扩展模块（可选，默认不选）<span class="badge" id="modSelectedCount" style="margin-left:8px">已选 0 个</span></summary>
@@ -526,7 +527,7 @@ function snapDownFrames(n) {
 }
 const MODE_DESC = {
   motion: '动作迁移：上传 1 张图片 + 1 段动作视频。成片完整保留图片里的场景、人物、服装、光线和构图，只把视频里的动作和节奏迁移过来（有原声会自动保留）。',
-  swap: '角色替换：上传参考人物照片 + 1 段视频。成片沿用视频里的场景、构图、镜头、动作和原声，只把视频里的人物换成参考图里的人（支持最多 4 人，多人时填写位置说明）。',
+  swap: '角色替换：上传参考角色照片 + 1 段视频。成片沿用视频里的场景、构图、镜头、动作和原声，只把视频里的角色换成参考图里的角色（支持人类、猫/动物、动画角色，最多 4 个；单人可在高级设置/照片下填写替换对象，多人默认逐个替换保证对应关系）。',
 };
 const QUALITY_PRESETS = {
   real_phone: { look: 'real', phone: true },
@@ -593,8 +594,8 @@ function renderPhotos() {
     let hintHtml;
     if (state.mode === 'motion') {
       hintHtml = `<div class="muted">成片只保留这张图片的人物、服装和场景</div>`;
-    } else if (state.mode === 'swap' && state.photos.length > 1) {
-      hintHtml = `<input class="hint-input" data-i="${i}" value="${esc(p.hint || '')}" placeholder="${i === 0 ? '位置说明，如：左边穿黑衣服的男生' : (i === 1 ? '位置说明，如：右边穿白裙子的女生' : '位置说明')}">`;
+    } else if (state.mode === 'swap' || state.mode === 'two-pass') {
+      hintHtml = `<input class="hint-input" data-i="${i}" value="${esc(p.hint || '')}" placeholder="${i === 0 ? '替换对象/位置（可选），如：左边戴帽子的猫 / 左边穿黑衣服的男生' : (i === 1 ? '第 2 个替换对象，如：右边拿香肠的猫 / 右边穿白裙子的女生' : '第 ' + (i + 1) + ' 个替换对象/位置')}">`;
     } else if (state.mode === 'outfit' || state.mode === 'background') {
       hintHtml = `<div class="muted">人物照会成为 &lt;Picture 1&gt;（可留空，自动取视频帧）</div>`;
     } else {
@@ -620,20 +621,20 @@ function renderPhotos() {
     } else if (state.mode === 'background') {
       title.textContent = '人物照片（背景替换保持视频原人物）';
     } else {
-      title.textContent = '上传替换人物照片（可多人，最多 4 张）';
+      title.textContent = '上传替换角色照片（人 / 猫 / 动物 / 动画角色，可多人，最多 4 张）';
     }
   }
   let help;
   if (state.mode === 'motion') {
     help = '上传想让画面动起来的图片（建议全身/半身，景别与动作视频接近；大头特写会补画看不到的身体和背景）。原图的场景、人物、服装、光线都会保留，只借用视频里的动作。换装/换场景请先用「图片」页生成新图。';
   } else if (state.mode === 'swap' && state.photos.length > 1) {
-    help = '多人替换：每张照片下方的位置/特征说明会写进 Prompt，用来绑定「照片 ↔ 视频里的哪个人」，建议用英文写得更明确。';
+    help = '多人替换：每张照片下方的位置/特征说明会写进 Prompt，用来绑定「照片 ↔ 视频里的角色」（建议用英文写得更明确，如 the cat on the left wearing a straw hat）。默认逐个替换，每张照片单独一轮，保证对应关系和替换效果。';
   } else if (state.mode === 'outfit') {
     help = '逐帧衣服遮罩只重绘衣服：保留原人物脸/动作/背景/原声；要换人请用「角色替换」。';
   } else if (state.mode === 'background') {
     help = '背景替换始终保留视频里的原人物（人物照槽不使用）。';
   } else {
-    help = '上传要替换进视频的人物照片（竖构图半身/全身更稳）；视频的场景、构图、动作和原声保持不变。多人替换按顺序添加，并写清照片对应视频里的哪个人。';
+    help = '上传要替换进视频的角色照片（人、猫/动物、动画角色都可以；竖构图半身/全身更稳）；视频的场景、构图、动作和原声保持不变。若视频里不止一个角色，可在照片下方填写替换对象说明（如 the cat on the left wearing a straw hat）。多人替换按顺序添加；默认逐个替换。';
   }
   $('photoHelp').textContent = help;
 }
@@ -716,6 +717,7 @@ function setMode(mode) {
   document.querySelectorAll('#modeSeg button').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
   $('modeDesc').textContent = MODE_DESC[mode] || '';
   const rf = $('refineSizeField'); if (rf) rf.style.display = mode === 'two-pass' ? '' : 'none';
+  const seqF = $('seqSwapField'); if (seqF) seqF.style.display = mode === 'swap' ? '' : 'none';
   $('videoStepTitle').textContent = mode === 'motion' ? '上传动作视频（只借用动作）' : '上传参考视频（保留场景、构图和动作）';
   $('videoHelp').textContent = mode === 'motion'
     ? '视频只提供动作和节奏（有原声会自动保留到成片）；视频里的场景、人物和服装不会进入成片。参考图尽量与动作视频景别接近；长动作会自动分段并拼接，最多约 27 秒（651 帧）。'
@@ -817,6 +819,7 @@ async function submitJob() {
     seed: $('seed').value ? Number($('seed').value) : 1489,
     phone: quality.phone,
     face_fix: $('faceFix').checked,
+    sequential_swap: $('seqSwap').checked,
     prompt: videoPrompt,
     refine_size: '',
     modules: Array.from(state.selectedModules.entries()).map(([id, v]) => ({ id, weight: Number(v.weight) })),

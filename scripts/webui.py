@@ -350,6 +350,11 @@ def build_motion_cmd(job, out_path, pose_video=None):
             cmd += ["--face-fix"]
     elif mode == "two-pass":
         cmd += ["--two-pass"]
+    if mode == "swap" and len(photos) > 1:
+        if p.get("sequential_swap", True):
+            cmd += ["--sequential-swap"]
+        else:
+            cmd += ["--single-pass-swap"]
     elif mode == "outfit":
         cmd += ["--mode", "outfit"]
         if p.get("mode_ref"):
@@ -1053,6 +1058,7 @@ class Handler(BaseHTTPRequestHandler):
         background_desc = str(body.get("background_desc") or "").strip()[:600] if mode == "background" else ""
         phone = bool(body.get("phone", True))
         face_fix = bool(body.get("face_fix", True))
+        sequential_swap = bool(body.get("sequential_swap", len(photos) > 1))
         raw_modules = body.get("modules") or []
         if not isinstance(raw_modules, list) or len(raw_modules) > 8:
             self.send_error_json(400, "模块最多选 8 个")
@@ -1100,6 +1106,7 @@ class Handler(BaseHTTPRequestHandler):
             "size": size, "frames": frames, "seed": seed, "phone": phone, "prompt": prompt,
             "refine_size": refine_size, "modules": modules, "module_triggers": module_triggers,
             "mode_ref": mode_ref, "background_desc": background_desc, "face_fix": face_fix,
+            "sequential_swap": sequential_swap,
         }
         self.send_json(enqueue_job(p))
 
@@ -1212,6 +1219,8 @@ def job_summary(job):
         bits.append(f"帧数: {p['frames']}")
     if p.get("mode") == "motion" and p.get("face_fix", True):
         bits.append("人脸精修")
+    if p.get("mode") == "swap" and len(p.get("photos", [])) > 1 and p.get("sequential_swap", True):
+        bits.append("逐个替换")
     if p.get("phone"):
         bits.append("手机质感 1080p")
     mods = p.get("modules") or []

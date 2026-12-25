@@ -115,17 +115,22 @@ tela-image --recipe free --ref a.png --ref b.png --prompt "..." --size portrait 
 ### 3.2 视频（`tela-motion`）
 
 ```bash
-# 角色替换（沿用视频场景/构图/动作/原声，把人物换成参考图人物）
+# 角色替换（沿用视频场景/构图/动作/原声，把角色换成参考图角色；也可替换猫/动物等）
 tela-motion --mode swap --photo person.png --video dance.mp4 --out ~/tela-output/swap.mp4
+# 指定替换对象（猫/动物/动画或画面里有多人时建议写 --hint；单人也可用）
+tela-motion --mode swap --photo person.png --hint "the cat on the left wearing a straw hat" \
+  --video twocats.mp4 --out ~/tela-output/cat-to-person.mp4
 
 # 动作迁移（保留图片人物/服装/场景，只借用视频动作与原声；需要 ComfyUI + motion 模型）
 tela-motion --mode motion --photo image.png --video dance.mp4 --out ~/tela-output/motion.mp4
 # 动作迁移 + 人脸精修（二次裁剪重绘脸部，约多 1–2 分钟；WebUI 默认开启）
 tela-motion --mode motion --photo image.png --video dance.mp4 --face-fix --out ~/tela-output/motion-facefix.mp4
 
-# 多人替换（--photo 重复，--hint 说明各自替换谁）
+# 多人替换（--photo 重复，--hint 说明各自替换谁；默认逐个替换，对应关系更准）
 tela-motion --mode swap --photo man.png --hint "the man on the left in black" \
   --photo woman.png --hint "the woman on the right" --video duo.mp4 --out ~/tela-output/duo-swap.mp4
+# 更快的一次性多人替换（可能只换到一个/混脸，适合人类清晰双人画面）
+# 在命令末尾加 --single-pass-swap
 
 # 两段锁脸（0.70MP 换人 + 1.5MP 低重绘精修；更慢，脸更稳）
 tela-motion --mode swap --photo person.png --video dance.mp4 --two-pass --out ~/tela-output/swap-2p.mp4
@@ -137,7 +142,7 @@ tela-motion --mode swap --photo person.png --video dance.mp4 --two-pass --out ~/
 ```
 
 通用选项：
-- `--look natural|real|tiktok`：视频风格（real=Realism People 0.6；tiktok=Realism 0.5 + IG/TikTok 0.6 + Handheld 1.2）；也可 `--realism/--tiktok/--handheld/--character-swap` 单独调强度。
+- `--look natural|real|tiktok`：视频风格（real=Realism People 0.6；tiktok=Realism 0.5 + IG/TikTok 0.6 + Handheld 1.2）；也可 `--realism/--tiktok/--handheld/--character-swap` 单独调强度。角色替换默认带 `h3_character_swap_v1.5` 0.65 LoRA（`--character-swap 0` 可关闭）。
 - `--preset pika|pika8|anyflow`、`--sampler/--steps/--knots`、`--size 0.92mp`、`--frames N`、`--seed`、`--prompt/--prompt-file`。
 - `--phone`：额外输出 1080p 手机感版本。
 - `--face-fix`（仅 `motion`）：动作迁移成片后再跑一遍 Tela `--facefix` 裁剪重绘（OpenCV 自动生成逐帧人脸遮罩，跳过首帧保留原图；INT4 Ref2VA + `--denoise 0.80`，强调保留参考图身份/眼镜并保持成片表情口型），明显改善默认 0.70mp 全身小脸的五官糊/嘴部变形，约多花 1–2 分钟（73 帧实测约 2 分钟）；`--face-fix-denoise` 可调（默认 0.80）。
@@ -146,8 +151,9 @@ tela-motion --mode swap --photo person.png --video dance.mp4 --two-pass --out ~/
 - `--two-pass` 只支持 `swap`；`outfit/background` 不接受 `--photo`。
 - `motion` 上限 651 帧（约 27 秒）：先由内置/本机 ComfyUI 提取 SDPose 骨架视频，再用 INT8 Ref2VA + Fun ControlNet 渲染，图片同时作为 `--ref` 和 `--first-frame` 锁定人物/服装/原场景；Tela 的 ControlNet 不支持上下文窗口，超过 39 帧的动作会自动拆成带 5 帧重叠的 39/22 帧分段分别渲染再无缝拼接（每段最多约 1.6 秒，总时长按目标帧数）。WebUI 默认在成片后再跑一遍 Tela `--facefix`（自动生成脸部遮罩、裁剪高细节重绘，可关闭）：全身画面里脸只有几十像素时能显著改善五官和嘴部；若参考图是特写自拍但成片是全身，建议同时换成同景别的半身/全身参考图。WebUI 会自动启停 `~/bin/comfyui-h3.sh`（已开着则复用并释放模型显存）。
 - **动作迁移的参考图要选全身/半身、景别与动作视频接近的图**（实测 `colgirl.png` 全身图 + 全身舞：房间/床/窗帘、人物、衣服全程保持不变，动作跟随视频）；如果拿大头自拍特写配全身舞，图片里本来就没有完整身体和场景，模型只能自己补画看不到的部分，无法保证原背景原服装完全不变。
-- 内置提示词不限定性别，兼容单人、多人和男女混合：多人替换按 `--photo` / `--hint` 一一对应，保留每个人的脸、发型、胡须（如有）、体型和服装，避免身份混合。
-- **WebUI 视频页**只保留两个大按钮：**动作迁移**（1 张参考图 + 1 段动作视频）和**角色替换**（1–4 张人物照片 + 1 段参考视频）；默认「真人实拍 · 手机质感」（`--look real` + `--phone` 1080×1920），输出 `0.70mp`、默认约 3 秒；高级设置里默认勾选「人脸精修」（动作迁移二次重绘脸部），预设、精确帧数、种子、自定义 Prompt 和扩展模块也都在高级设置里。
+- 角色替换支持人类、猫/动物、动画/装扮角色：内置提示词不再限定「人」，而是按 `--hint` 找到要替换的角色并完整换成参考图角色；`--hint` 单人也可使用（例如 `the cat on the left wearing a straw hat`），背景保持视频原场景，不会复制参考图的房间。实测 `twocats.mp4` 两只猫可分别换成两个人物。
+- 多人替换默认**逐个替换**（多张照片按顺序一轮替换一张，上一轮结果作为下一轮视频）：每张照片只绑定一个 `--hint` 目标，避免一次多图时只换到一个/身份混合；耗时按人数线性增加。`--single-pass-swap` 可改回一次生成（更快，人类双人画面通常也可用）。未写 `--hint` 时 2 人默认左/右，3 人左/中/右，4 人按 #1–#4。
+- **WebUI 视频页**只保留两个大按钮：**动作迁移**（1 张参考图 + 1 段动作视频）和**角色替换**（1–4 张角色照片 + 1 段参考视频，支持猫等非人角色；单人也可填位置/替换对象，多人默认勾选「多人逐个替换」）；默认「真人实拍 · 手机质感」（`--look real` + `--phone` 1080×1920），输出 `0.70mp`、默认约 3 秒；高级设置里默认勾选「人脸精修」（动作迁移二次重绘脸部），预设、精确帧数、种子、自定义 Prompt 和扩展模块也都在高级设置里。
 
 ### 3.3 常驻服务、WebUI 与输出
 

@@ -119,22 +119,21 @@ def default_hints(n):
     if n <= 1:
         return [""]
     if n == 2:
-        return ["the performer on the left side of the frame",
-                "the performer on the right side of the frame"]
+        return ["the character on the left side of the frame",
+                "the character on the right side of the frame"]
     if n == 3:
-        return ["the performer on the left side of the frame",
-                "the performer in the center of the frame",
-                "the performer on the right side of the frame"]
-    return [f"performer #{i + 1} in the frame" for i in range(n)]
+        return ["the character on the left side of the frame",
+                "the character in the center of the frame",
+                "the character on the right side of the frame"]
+    return [f"character #{i + 1} in the frame" for i in range(n)]
 
 
 def person_ref_line(i, hint=""):
     hint = (hint or "").strip()
-    match = f" Matched performer: {hint}." if hint else ""
+    match = f" Matched character: {hint}." if hint else ""
     return (
-        f"<Subject {i}>: The person from <Picture {i}>.{match} "
-        f"Keep this person's exact face, eyes, eyebrows, nose, lips, skin tone, hair, facial hair if present, "
-        f"body build, and outfit from <Picture {i}>."
+        f"<Subject {i}>: The character from <Picture {i}>.{match} "
+        f"Keep this character's exact face, hair, skin tone, body shape, hands, and outfit from <Picture {i}>."
     )
 
 
@@ -163,34 +162,43 @@ def default_swap_prompt(has_audio, hints=None):
     )
     if n == 1:
         hint = hints[0]
-        pairs = f"<Subject 1> replaces {hint}" if hint else "<Subject 1> replaces the matched performer"
+        pairs = f"<Subject 1> replaces {hint}" if hint else "<Subject 1> replaces the matched character"
         target = f" Match the subject to {hint}." if hint else ""
-        summary_action = f"Replace the matched performer in <Video 1> with <Subject 1>.{target}"
+        summary_action = f"Replace the matched character in <Video 1> with <Subject 1>.{target}"
         detailed_action = (
-            f"Replace only the matched performer in <Video 1> with <Subject 1>"
+            f"Replace only the matched character in <Video 1> with <Subject 1>"
             + (f" ({hint})" if hint else "")
-            + "; keep all other people in the frame unchanged."
+            + "; keep all other characters in the frame unchanged."
         )
         ref_range = "<Picture 1>"
-        people_clause = ("The person in the video or reference photo may be any gender; keep this person's own "
-                         "gender presentation, face, hairstyle, facial hair if present, body build, and outfit "
-                         "strictly from <Picture 1>.")
+        people_clause = (
+            "The characters in the source video and reference picture may be humans, animals, animated, or "
+            "costumed characters. Replace the matched character completely with <Subject 1> from <Picture 1>, "
+            "keeping <Subject 1>'s exact face, hair, skin tone, body shape, hands, and outfit as shown in <Picture 1>."
+        )
     else:
         parts = []
         for i, hint in enumerate(hints, 1):
-            parts.append(f"<Subject {i}> replaces {hint}" if hint else f"<Subject {i}> replaces performer #{i}")
+            parts.append(f"<Subject {i}> replaces {hint}" if hint else f"<Subject {i}> replaces character #{i}")
         pairs = "; ".join(parts)
-        summary_action = f"Replace each matched performer in <Video 1> with the matching subject: {pairs}."
+        summary_action = (
+            f"Replace every matched character in <Video 1> with the matching subject: {pairs}. "
+            "All matched characters are replaced simultaneously in every frame."
+        )
         detailed_action = (
-            f"Replace only the matched performers in <Video 1> with the corresponding subjects from "
-            f"<Picture 1..{n}>: {pairs}. Keep all unmatched people in the frame unchanged."
+            f"Replace the matched characters in <Video 1> with their corresponding subjects from "
+            f"<Picture 1..{n}>: {pairs}. Keep all unmatched characters in the frame unchanged."
         )
         ref_range = f"<Picture 1..{n}>"
-        people_clause = ("The people in the video and reference photos may be any mix of genders; keep each subject's own "
-                         "gender presentation, face, hairstyle, facial hair if present, body build, and outfit strictly "
-                         f"from their own matching picture in {ref_range}, with no identity or feature blending between any two people.")
+        people_clause = (
+            "The characters in the source video and reference photos may be any mix of humans, animals, animated, "
+            "or costumed characters. Replace each matched character completely with its matching subject from its "
+            f"own picture in {ref_range}: keep that subject's exact face, hair, skin tone, body shape, hands, and "
+            "outfit from its own matching picture, with no identity, body, or feature blending between any two "
+            "subjects. Each subject stays in the place and matches the movements of its corresponding character in <Video 1>."
+        )
     retention_subjects = "\n".join(
-        f"<Subject {i}> (throughout [Shot 1]): face, identity, natural skin texture, hair (including facial hair if present), body build, and clothing fully_preserved from <Picture {i}>."
+        f"<Subject {i}> (throughout [Shot 1]): face, identity, natural skin texture, hair, body shape, and clothing fully_preserved from <Picture {i}>."
         for i in range(1, n + 1)
     )
     return f"""subject_definitions:
@@ -201,10 +209,10 @@ summary:
 
 retention_analysis:
 {retention_subjects}
-<Video 1> (throughout [Shot 1]): scene layout, lighting direction, camera movement, posture shifts, hand gestures, and facial timing attribute_transfer from <Video 1>.{audio_ret}
+<Video 1> (throughout [Shot 1]): scene layout, lighting direction, camera movement, posture shifts, hand gestures, and facial timing attribute_transfer from <Video 1>. The location, background surfaces, lighting, and camera framing come exclusively from <Video 1> and stay unchanged throughout the shot.{audio_ret}
 
 detailed_description:
-[Shot 1] Live-action handheld smartphone shot matching the exact lens perspective, framing, and camera movement of <Video 1>. {detailed_action} {people_clause} Each subject performs the exact head turns, eye gaze shifts, body moves, arm gestures, and hand movements of their matched performer in <Video 1>. Hair and clothing react naturally to each motion while each face stays clearly visible and consistent with its own reference image. Background surfaces, shadows, and depth remain consistent with <Video 1> throughout the shot.
+[Shot 1] Live-action handheld smartphone shot matching the exact lens perspective, framing, and camera movement of <Video 1>. {detailed_action} {people_clause} The location, background surfaces, lighting, and camera framing come exclusively from <Video 1>. Each subject performs the exact head turns, eye gaze shifts, body moves, arm gestures, and hand movements of their matched character in <Video 1>. Hair and clothing react naturally to each motion while each face stays clearly visible and consistent with its own reference image. Background surfaces, shadows, and depth remain consistent with <Video 1> throughout the shot.
 
 overall_soundscape: {audio_section}
 
@@ -389,6 +397,12 @@ def main():
     ap.add_argument("--background-desc", default=None, help="optional textual description of the target background scene (--mode background)")
     ap.add_argument("--two-pass", action="store_true",
                     help="two-stage lock-face: 0.70MP swap then 1.5MP low-denoise refine with HD LoRA")
+    ap.add_argument("--sequential-swap", dest="sequential_swap", action="store_true", default=None,
+                    help="multi-photo swap: replace each photo in a separate pass on the previous result "
+                         "(default for >1 photos; reliable character-to-photo mapping and non-human sources, slower)")
+    ap.add_argument("--single-pass-swap", dest="sequential_swap", action="store_false",
+                    help="multi-photo swap: put all photos into one render (faster; mapping can blur for "
+                         "non-human or multi-character videos)")
     ap.add_argument("--preset", choices=["pika", "pika8", "anyflow"], default=None,
                     help="base LoRA/sampler preset (default: pika 6-step; two-pass stage1: pika8)")
     ap.add_argument("--sampler", default=None)
@@ -409,7 +423,7 @@ def main():
     ap.add_argument("--tiktok", type=float, default=None, help="IG/TikTok aesthetic LoRA strength")
     ap.add_argument("--handheld", type=float, default=None, help="handheld camera shake LoRA strength")
     ap.add_argument("--character-swap", type=float, default=None,
-                    help="h3_character_swap_v1.5 strength (default 0 single-pass, 0.65 with --two-pass)")
+                    help="h3_character_swap_v1.5 strength (default 0.65 for swap and two-pass; pass 0 to disable)")
     ap.add_argument("--extra-lora", action="append", default=[], metavar="SPEC",
                     help="raw Tela --lora spec, e.g. my.safetensors:0.7:branch (repeatable)")
     ap.add_argument("--module", action="append", default=[], metavar="ID[:WEIGHT[:SCOPE]]",
@@ -966,6 +980,78 @@ def main():
             stage1.unlink()
         final_out = out
 
+    # ---------------- sequential multi-person swap ----------------
+    elif (args.mode == "swap" and n_photos > 1 and
+          (True if args.sequential_swap is None else args.sequential_swap)):
+        preset = args.preset or "pika"
+        if args.prompt or args.prompt_file:
+            print("[swap] note: sequential swap uses built-in per-photo prompts; custom prompt is ignored "
+                  "(use --single-pass-swap to keep your prompt)", flush=True)
+        guide = video
+        temp_outputs = []
+        try:
+            for i, p in enumerate(ref_photos):
+                pass_no = i + 1
+                if pass_no < n_photos:
+                    pass_out = out.with_name(out.stem + f".pass{pass_no}.mp4")
+                    temp_outputs.append(pass_out)
+                else:
+                    pass_out = out
+                pfile = out.with_name(out.stem + f".pass{pass_no}.prompt.txt")
+                pfile.write_text(with_trigger(default_swap_prompt(has_audio, [hints[i]])), encoding="utf-8")
+                cmd = [TELA, "render", "--checkpoint", CKPT_INT4, "--spark", "on",
+                       "--vram-budget", args.vram_budget, "--preview", args.preview]
+                if args.ram_budget:
+                    cmd += ["--ram-budget", args.ram_budget]
+                if args.ref_cache:
+                    cmd += ["--ref-cache", args.ref_cache]
+                elif preset != "anyflow":
+                    cmd += ["--ref-cache", "auto"]
+                if preset == "anyflow":
+                    cmd += ["--lora", "none", "--lora", f"{LORA_ANYFLOW}:1.0:branch",
+                            "--sampler", "euler", "--cfg", "1.0", "--shift", "12/3", "--steps", "4"]
+                elif preset == "pika8":
+                    cmd += ["--lora", f"{LORA_PIKA6}:1.0:branch", "--sampler", "lcm",
+                            "--steps", "8", "--shift", "12/3", "--cfg", "1.0"]
+                else:
+                    cmd += ["--lora", f"{LORA_PIKA6}:1.0:branch", "--sampler", "lcm",
+                            "--knots", PIKA_KNOTS, "--cfg", "1.0"]
+                normalize_schedule(cmd, args)
+                for spec in style_loras():
+                    add_lora(cmd, spec)
+                char_swap = 0.65 if args.character_swap is None else args.character_swap
+                if char_swap > 0:
+                    add_lora(cmd, f"{LORA_CHAR_SWAP}:{char_swap}:branch")
+                cmd += ["--ref", f"{p}:0.92mp", "--ref", str(guide)]
+                if args.audio == "auto":
+                    cmd += ["--audio", "forced" if has_audio else "none"]
+                elif args.audio == "path":
+                    if not args.audio_file:
+                        sys.exit("--audio path needs --audio-file")
+                    cmd += ["--audio", str(Path(args.audio_file).expanduser().resolve())]
+                else:
+                    cmd += ["--audio", args.audio]
+                cmd += ["--size", args.size or "0.92mp", "--seed", str(args.seed)]
+                if args.frames:
+                    cmd += ["--frames", str(args.frames)]
+                cmd += ["--prompt", "@" + str(pfile), "-o", str(pass_out)]
+                if args.crf is not None:
+                    cmd += ["--crf", str(args.crf)]
+                print(f"[swap] sequential pass {pass_no}/{n_photos}: photo={p.name} hint={hints[i] or '-'}",
+                      flush=True)
+                rc = run(cmd, env=base_env(), stage="swap")
+                if rc != 0:
+                    sys.exit(rc)
+                guide = pass_out
+        finally:
+            for tmp_out in temp_outputs:
+                if not args.dry_run and tmp_out.exists():
+                    try:
+                        tmp_out.unlink()
+                    except OSError:
+                        pass
+        final_out = out
+
     # ---------------- single-pass swap / outfit / background ----------------
     else:
         preset = args.preset or "pika"
@@ -1057,8 +1143,9 @@ def main():
         normalize_schedule(cmd, args)
         for spec in style_loras():
             add_lora(cmd, spec)
-        if args.character_swap:
-            add_lora(cmd, f"{LORA_CHAR_SWAP}:{args.character_swap}:branch")
+        char_swap = (0.65 if args.mode == "swap" else 0.0) if args.character_swap is None else args.character_swap
+        if char_swap > 0:
+            add_lora(cmd, f"{LORA_CHAR_SWAP}:{char_swap}:branch")
         garment_ref = prepare_garment_ref() if args.mode == "outfit" else None
         if args.mode == "background":
             cmd += ["--ref", f"{edit_ref}:0.92mp",
