@@ -717,7 +717,7 @@ function setMode(mode) {
   const rf = $('refineSizeField'); if (rf) rf.style.display = mode === 'two-pass' ? '' : 'none';
   $('videoStepTitle').textContent = mode === 'motion' ? '上传动作视频（只借用动作）' : '上传参考视频（保留场景、构图和动作）';
   $('videoHelp').textContent = mode === 'motion'
-    ? '视频只提供动作和节奏（有原声会自动保留到成片）；视频里的场景、人物和服装不会进入成片。参考图尽量与动作视频景别接近；单段最多约 27 秒（651 帧）。'
+    ? '视频只提供动作和节奏（有原声会自动保留到成片）；视频里的场景、人物和服装不会进入成片。参考图尽量与动作视频景别接近；长动作会自动分段并拼接，最多约 27 秒（651 帧）。'
     : '成片沿用视频的场景、构图、镜头、动作和原声，只把人物换成上面的参考图人物。';
   $('videoZone').querySelector('.big').textContent = videoDropLabel(!!state.video);
   const hidePhotos = mode === 'background' || mode === 'outfit';

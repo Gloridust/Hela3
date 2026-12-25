@@ -577,6 +577,7 @@ def run_job(job_id):
         stage_map = {
             "[pass1]": "一采换人中", "[pass2]": "二采精修中",
             "[motion]": "动作迁移推理中", "[motion-pose]": "提取动作骨架中",
+            "[motion-split]": "动作迁移推理中", "[motion-stitch]": "动作迁移推理中",
             "[swap]": "推理中", "[phone]": "手机质感后处理中",
             "[outfit]": "换装推理中", "[background]": "背景替换中", "[source-frame]": "提取人物参考帧",
         }

@@ -7,6 +7,8 @@
   - motion (动作迁移): one image + a motion video. Extracts a pose skeleton (ComfyUI
     SDPose/RT-DETR), then renders INT8 Ref2VA + Fun ControlNet with the image as --ref and
     --first-frame so the image's person/clothing/scene stay fixed while only motion transfers.
+    ControlNet cannot context-window, so clips above 39 frames are rendered as overlapping
+    39/22-frame chunks and stitched automatically.
   - outfit / background: legacy CLI modes (hidden from the WebUI; use the image tab instead for outfits).
   - --two-pass: legacy X/Twitter two-stage lock-face workflow (swap only).
 """
@@ -42,6 +44,9 @@ LATENT_UPSCALER = "minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors"
 CONTROLNET = "minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors"
 
 PIKA_KNOTS = "1.0,0.972973,0.923077,0.8,0.571429,0.333333,0.0"
+
+# ControlNet cannot use context windowing; keep each single-pass chunk <= 39 frames (5+17k)
+MOTION_MAX_FRAMES = 39
 
 
 def default_mask_python():
@@ -85,6 +90,28 @@ def pixels_for(mp, w, h):
 def snap_down_frames(n):
     cands = [5 + 17 * k for k in range(0, 200) if 5 + 17 * k <= n]
     return cands[-1] if cands else 0
+
+
+def motion_chunk_spans(frames):
+    """Return (start, length) spans for ControlNet motion rendering.
+
+    Tela's ControlNet path is single-pass only and rejects renders above ~39 frames on
+    the 6 GB VRAM budget. Longer valid frame counts (5 + 17k) are split into 39/22-frame
+    chunks with 5-frame overlaps, then stitched with the overlapping frames dropped.
+    """
+    if frames <= MOTION_MAX_FRAMES or frames < 5 or (frames - 5) % 17 != 0:
+        return [(0, frames)]
+    n = (frames - 5) // 17
+    if n % 2 == 0:
+        lengths = [39] * (n // 2)
+    else:
+        lengths = [39] * ((n - 1) // 2) + [22]
+    spans = []
+    start = 0
+    for length in lengths:
+        spans.append((start, length))
+        start += length - 5
+    return spans
 
 
 def default_hints(n):
@@ -601,7 +628,7 @@ def main():
             if frames < 5:
                 frames = 5
         if frames > 651:
-            sys.exit(f"motion mode is single-pass ControlNet (max 651 frames / 27.1s); video is {vinfo['duration']:.1f}s. "
+            sys.exit(f"motion mode supports up to 651 frames (27.1s); video is {vinfo['duration']:.1f}s. "
                      f"Pass --frames 243 etc. to choose a shorter segment.")
         if args.pose_video:
             pose_video = Path(args.pose_video).expanduser().resolve()
@@ -619,51 +646,158 @@ def main():
                 if subprocess.run(pcmd, env=base_env()).returncode != 0 or not pose_video.exists():
                     sys.exit("pose extraction failed (start ComfyUI first: ~/bin/comfyui-h3.sh start; needs SDPose/RT-DETR models)")
         preset = args.preset or "pika"
-        cmd = [TELA, "render", "--checkpoint", CKPT_INT8, "--quant", "dit=int8", "--quant", "text=w4a8",
-               "--spark", "on", "--vram-budget", args.vram_budget]
+        common_cmd = [TELA, "render", "--checkpoint", CKPT_INT8, "--quant", "dit=int8", "--quant", "text=w4a8",
+                      "--spark", "on", "--vram-budget", args.vram_budget]
         if args.ram_budget:
-            cmd += ["--ram-budget", args.ram_budget]
-        cmd += ["--preview", args.preview]
+            common_cmd += ["--ram-budget", args.ram_budget]
+        common_cmd += ["--preview", args.preview]
         if preset == "anyflow":
-            cmd += ["--lora", "none", "--lora", f"{LORA_ANYFLOW}:1.0:branch",
-                    "--sampler", "euler", "--cfg", "1.0", "--shift", "12/3", "--steps", "4"]
+            common_cmd += ["--lora", "none", "--lora", f"{LORA_ANYFLOW}:1.0:branch",
+                           "--sampler", "euler", "--cfg", "1.0", "--shift", "12/3", "--steps", "4"]
         elif preset == "pika8":
-            cmd += ["--lora", f"{LORA_PIKA6}:1.0:branch", "--sampler", "lcm",
-                    "--steps", "8", "--shift", "12/3", "--cfg", "1.0"]
+            common_cmd += ["--lora", f"{LORA_PIKA6}:1.0:branch", "--sampler", "lcm",
+                           "--steps", "8", "--shift", "12/3", "--cfg", "1.0"]
         else:
-            cmd += ["--lora", f"{LORA_PIKA6}:1.0:branch", "--sampler", "lcm",
-                    "--knots", PIKA_KNOTS, "--cfg", "1.0"]
-        normalize_schedule(cmd, args)
+            common_cmd += ["--lora", f"{LORA_PIKA6}:1.0:branch", "--sampler", "lcm",
+                           "--knots", PIKA_KNOTS, "--cfg", "1.0"]
+        normalize_schedule(common_cmd, args)
         for spec in style_loras():
-            add_lora(cmd, spec)
+            add_lora(common_cmd, spec)
         if args.character_swap:
-            add_lora(cmd, f"{LORA_CHAR_SWAP}:{args.character_swap}:branch")
-        cmd += ["--ref", f"{photo}:0.92mp", "--ref-tokens", "full"]
-        cmd += ["--first-frame", str(photo)]
-        cmd += ["--controlnet", f"{CONTROLNET}:{args.controlnet_strength}", "--control", str(pose_video)]
+            add_lora(common_cmd, f"{LORA_CHAR_SWAP}:{args.character_swap}:branch")
+        common_cmd += ["--ref", f"{photo}:0.92mp", "--ref-tokens", "full"]
         mp = float(args.size[:-2]) if (args.size and args.size.endswith("mp")) else 0.70
         if args.size and not args.size.endswith("mp"):
             ww, hh = args.size.lower().split("x")
             W, H = int(ww), int(hh)
         else:
             W, H = pixels_for(mp, photo_info["w"], photo_info["h"])
-        cmd += ["--size", f"{W}x{H}", "--frames", str(frames)]
+        common_cmd += ["--size", f"{W}x{H}"]
+        prompt_file = get_prompt(args.prompt, args.prompt_file, default_motion_prompt(has_audio), ".prompt.txt")
+        common_cmd += ["--prompt", "@" + str(prompt_file), "--seed", str(args.seed)]
+        if args.crf is not None:
+            common_cmd += ["--crf", str(args.crf)]
+
+        seg_audio_src = None
         if args.audio == "auto":
-            cmd += ["--audio", str(video)] if has_audio else ["--audio", "none"]
+            seg_audio_src = Path(video) if has_audio else None
         elif args.audio == "path":
             if not args.audio_file:
                 sys.exit("--audio path needs --audio-file")
-            cmd += ["--audio", str(Path(args.audio_file).expanduser().resolve())]
-        else:
-            cmd += ["--audio", args.audio]
-        prompt_file = get_prompt(args.prompt, args.prompt_file, default_motion_prompt(has_audio), ".prompt.txt")
-        cmd += ["--prompt", "@" + str(prompt_file), "--seed", str(args.seed), "-o", str(out)]
-        if args.crf is not None:
-            cmd += ["--crf", str(args.crf)]
-        rc = run(cmd, env=base_env(), stage="motion")
-        if rc != 0:
-            sys.exit(rc)
-        final_out = out
+            seg_audio_src = Path(args.audio_file).expanduser().resolve()
+
+        spans = motion_chunk_spans(frames)
+        tmpd = None
+        try:
+            if len(spans) == 1:
+                cmd = common_cmd + ["--first-frame", str(photo),
+                                    "--controlnet", f"{CONTROLNET}:{args.controlnet_strength}",
+                                    "--control", str(pose_video), "--frames", str(frames)]
+                if args.audio == "auto":
+                    cmd += ["--audio", str(video)] if has_audio else ["--audio", "none"]
+                elif args.audio == "path":
+                    cmd += ["--audio", str(seg_audio_src)]
+                else:
+                    cmd += ["--audio", args.audio]
+                cmd += ["-o", str(out)]
+                rc = run(cmd, env=base_env(), stage="motion")
+                if rc != 0:
+                    sys.exit(rc)
+            else:
+                print(f"[motion] {frames} 帧超过单次 ControlNet 上限 {MOTION_MAX_FRAMES} 帧，"
+                      f"分 {len(spans)} 段渲染并拼接（每段重叠 5 帧）", flush=True)
+                if not args.dry_run:
+                    tmpd = Path(tempfile.mkdtemp(prefix=".motion-split-", dir=str(out.parent)))
+                chunk_files = []
+                prev_out = None
+                for idx, (start, length) in enumerate(spans):
+                    if idx == 0:
+                        control = pose_video
+                        first_frame = photo
+                    else:
+                        control = (tmpd or out.parent / ".motion-split-dry") / f"pose-{idx:02d}.mp4"
+                        first_frame = (tmpd or out.parent / ".motion-split-dry") / f"first-{idx:02d}.png"
+                        prev_start, prev_len = spans[idx - 1]
+                        frame_index = start - prev_start
+                        if args.dry_run:
+                            print(f"[motion-split] trim pose frames {start}..{start + length} -> {control}; "
+                                  f"extract frame {frame_index} from {prev_out} -> {first_frame}", flush=True)
+                        else:
+                            ex_cmd = ["ffmpeg", "-v", "error", "-hide_banner", "-y", "-i", str(pose_video),
+                                      "-vf", f"trim=start_frame={start}:end_frame={start + length},setpts=PTS-STARTPTS",
+                                      "-an", "-c:v", "libx264", "-preset", "fast", "-crf", "12",
+                                      "-pix_fmt", "yuv420p", "-r", "24", str(control)]
+                            if run(ex_cmd, env=base_env(), stage="motion-split") != 0:
+                                sys.exit("pose chunk trim failed")
+                            ff_cmd = ["ffmpeg", "-v", "error", "-hide_banner", "-y", "-i", str(prev_out),
+                                      "-vf", f"select=eq(n\\,{frame_index})", "-frames:v", "1",
+                                      "-fps_mode", "vfr", str(first_frame)]
+                            if run(ff_cmd, env=base_env(), stage="motion-split") != 0:
+                                sys.exit("motion chunk frame extract failed")
+                    if seg_audio_src is not None:
+                        audio_path = (tmpd or out.parent / ".motion-split-dry") / f"audio-{idx:02d}.wav"
+                        if not args.dry_run:
+                            af_cmd = ["ffmpeg", "-v", "error", "-hide_banner", "-y", "-i", str(seg_audio_src), "-vn",
+                                      "-af", f"atrim=start={start / 24.0:.6f}:duration={length / 24.0:.6f},asetpts=PTS-STARTPTS",
+                                      "-ac", "2", "-ar", "44100", "-c:a", "pcm_s16le", str(audio_path)]
+                            if run(af_cmd, env=base_env(), stage="motion-split") != 0:
+                                sys.exit("audio chunk trim failed")
+                        audio_args = ["--audio", str(audio_path)]
+                    elif args.audio == "auto":
+                        audio_args = ["--audio", "none"]
+                    elif args.audio == "path":
+                        sys.exit("--audio path needs --audio-file")
+                    else:
+                        audio_args = ["--audio", args.audio]
+                    chunk_out = (tmpd or out.parent / ".motion-split-dry") / f"chunk-{idx:02d}.mp4"
+                    cmd = common_cmd + ["--first-frame", str(first_frame),
+                                        "--controlnet", f"{CONTROLNET}:{args.controlnet_strength}",
+                                        "--control", str(control), "--frames", str(length)]
+                    cmd += audio_args + ["-o", str(chunk_out)]
+                    rc = run(cmd, env=base_env(), stage="motion")
+                    if rc != 0:
+                        sys.exit(rc)
+                    if not args.dry_run and not chunk_out.exists():
+                        sys.exit(f"motion chunk {idx + 1} missing output: {chunk_out}")
+                    chunk_files.append(chunk_out)
+                    prev_out = chunk_out
+
+                if args.dry_run:
+                    print(f"[motion-stitch] would concat {len(chunk_files)} chunks -> {out}", flush=True)
+                else:
+                    has_audio_out = all(probe(f)["has_audio"] for f in chunk_files)
+                    inputs, filters, concat_in = [], [], []
+                    last_idx = len(chunk_files) - 1
+                    for i, (f, (_start, length)) in enumerate(zip(chunk_files, spans)):
+                        inputs += ["-i", str(f)]
+                        # Keep the next chunk's overlapping head (its frame 0 is pinned to the
+                        # previous chunk's overlap frame), so drop the previous chunk's tail.
+                        keep = length if i == last_idx else length - 5
+                        if keep < length:
+                            filters.append(f"[{i}:v]trim=end_frame={keep},setpts=PTS-STARTPTS[v{i}]")
+                        else:
+                            filters.append(f"[{i}:v]setpts=PTS-STARTPTS[v{i}]")
+                        concat_in.append(f"[v{i}]")
+                        if has_audio_out:
+                            filters.append(f"[{i}:a]atrim=start=0:end={keep / 24.0:.9f},"
+                                           f"asetpts=PTS-STARTPTS[a{i}]")
+                            concat_in.append(f"[a{i}]")
+                    if has_audio_out:
+                        filters.append("".join(concat_in) + f"concat=n={len(chunk_files)}:v=1:a=1[vout][aout]")
+                        maps = ["-map", "[vout]", "-map", "[aout]", "-c:a", "aac", "-b:a", "192k"]
+                    else:
+                        filters.append("".join(concat_in) + f"concat=n={len(chunk_files)}:v=1:a=0[vout]")
+                        maps = ["-map", "[vout]"]
+                    scmd = (["ffmpeg", "-v", "error", "-hide_banner", "-y"] + inputs +
+                            ["-filter_complex", ";".join(filters)] + maps +
+                            ["-r", "24", "-c:v", "libx264", "-crf", "18", "-preset", "medium",
+                             "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(out)])
+                    if run(scmd, env=base_env(), stage="motion-stitch") != 0:
+                        sys.exit("motion chunk stitch failed")
+            final_out = out
+        finally:
+            if tmpd is not None:
+                shutil.rmtree(tmpd, ignore_errors=True)
 
     # ---------------- two-pass swap ----------------
     elif args.two_pass:

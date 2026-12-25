@@ -141,7 +141,7 @@ tela-motion --mode swap --photo person.png --video dance.mp4 --two-pass --out ~/
 - `--module <id[:权重[:scope]]>`：叠 Sentinel7 模块（见 §7）。
 - 精度说明：普通视频速度优先用 INT4 Ref2VA（w4a8）；`--two-pass --refine-mode latent` 需要 `optional` 里的 3D latent upscaler，默认的 canvas refine 不需要。
 - `--two-pass` 只支持 `swap`；`outfit/background` 不接受 `--photo`。
-- `motion` 单段上限 651 帧（约 27 秒）：先由内置/本机 ComfyUI 提取 SDPose 骨架视频，再用 INT8 Ref2VA + Fun ControlNet 渲染，图片同时作为 `--ref` 和 `--first-frame` 锁定人物/服装/原场景；WebUI 会自动启停 `~/bin/comfyui-h3.sh`（已开着则复用并释放模型显存）。
+- `motion` 上限 651 帧（约 27 秒）：先由内置/本机 ComfyUI 提取 SDPose 骨架视频，再用 INT8 Ref2VA + Fun ControlNet 渲染，图片同时作为 `--ref` 和 `--first-frame` 锁定人物/服装/原场景；Tela 的 ControlNet 不支持上下文窗口，超过 39 帧的动作会自动拆成带 5 帧重叠的 39/22 帧分段分别渲染再无缝拼接（每段最多约 1.6 秒，总时长按目标帧数）。WebUI 会自动启停 `~/bin/comfyui-h3.sh`（已开着则复用并释放模型显存）。
 - **动作迁移的参考图要选全身/半身、景别与动作视频接近的图**（实测 `colgirl.png` 全身图 + 全身舞：房间/床/窗帘、人物、衣服全程保持不变，动作跟随视频）；如果拿大头自拍特写配全身舞，图片里本来就没有完整身体和场景，模型只能自己补画看不到的部分，无法保证原背景原服装完全不变。
 - 内置提示词不限定性别，兼容单人、多人和男女混合：多人替换按 `--photo` / `--hint` 一一对应，保留每个人的脸、发型、胡须（如有）、体型和服装，避免身份混合。
 - **WebUI 视频页**只保留两个大按钮：**动作迁移**（1 张参考图 + 1 段动作视频）和**角色替换**（1–4 张人物照片 + 1 段参考视频）；默认「真人实拍 · 手机质感」（`--look real` + `--phone` 1080×1920），输出 `0.70mp`、默认约 3 秒；预设、精确帧数、种子、自定义 Prompt 和扩展模块都折叠在高级设置里。
