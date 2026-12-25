@@ -356,6 +356,7 @@
               </select>
             </div>
           </div>
+          <label class="check" title="动作迁移渲染完成后再对脸部做一次高细节裁剪重绘（Tela --facefix）；约多花 1–2 分钟，可明显改善小脸/五官糊。"><input id="faceFix" type="checkbox" checked> 人脸精修（动作迁移）：二次重绘脸部，更清晰，约多 1–2 分钟</label>
           <details class="adv" style="margin-top:2px;border-top:1px solid var(--line);">
             <summary>扩展模块（可选，默认不选）<span class="badge" id="modSelectedCount" style="margin-left:8px">已选 0 个</span></summary>
             <div class="inner">
@@ -815,6 +816,7 @@ async function submitJob() {
     frames: $('frames').value ? Number($('frames').value) : null,
     seed: $('seed').value ? Number($('seed').value) : 1489,
     phone: quality.phone,
+    face_fix: $('faceFix').checked,
     prompt: videoPrompt,
     refine_size: '',
     modules: Array.from(state.selectedModules.entries()).map(([id, v]) => ({ id, weight: Number(v.weight) })),

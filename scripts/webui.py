@@ -346,6 +346,8 @@ def build_motion_cmd(job, out_path, pose_video=None):
         cmd += ["--mode", "motion"]
         if pose_video:
             cmd += ["--pose-video", str(pose_video)]
+        if p.get("face_fix", True):
+            cmd += ["--face-fix"]
     elif mode == "two-pass":
         cmd += ["--two-pass"]
     elif mode == "outfit":
@@ -578,6 +580,7 @@ def run_job(job_id):
             "[pass1]": "一采换人中", "[pass2]": "二采精修中",
             "[motion]": "动作迁移推理中", "[motion-pose]": "提取动作骨架中",
             "[motion-split]": "动作迁移推理中", "[motion-stitch]": "动作迁移推理中",
+            "[motion-face]": "人脸精修中",
             "[swap]": "推理中", "[phone]": "手机质感后处理中",
             "[outfit]": "换装推理中", "[background]": "背景替换中", "[source-frame]": "提取人物参考帧",
         }
@@ -1049,6 +1052,7 @@ class Handler(BaseHTTPRequestHandler):
         prompt = str(body.get("prompt") or "").strip()[:8000]
         background_desc = str(body.get("background_desc") or "").strip()[:600] if mode == "background" else ""
         phone = bool(body.get("phone", True))
+        face_fix = bool(body.get("face_fix", True))
         raw_modules = body.get("modules") or []
         if not isinstance(raw_modules, list) or len(raw_modules) > 8:
             self.send_error_json(400, "模块最多选 8 个")
@@ -1095,7 +1099,7 @@ class Handler(BaseHTTPRequestHandler):
             "photos": photos, "video": video, "mode": mode, "preset": preset, "look": look,
             "size": size, "frames": frames, "seed": seed, "phone": phone, "prompt": prompt,
             "refine_size": refine_size, "modules": modules, "module_triggers": module_triggers,
-            "mode_ref": mode_ref, "background_desc": background_desc,
+            "mode_ref": mode_ref, "background_desc": background_desc, "face_fix": face_fix,
         }
         self.send_json(enqueue_job(p))
 
@@ -1206,6 +1210,8 @@ def job_summary(job):
         bits.append(f"尺寸: {p['size']}")
     if p.get("frames"):
         bits.append(f"帧数: {p['frames']}")
+    if p.get("mode") == "motion" and p.get("face_fix", True):
+        bits.append("人脸精修")
     if p.get("phone"):
         bits.append("手机质感 1080p")
     mods = p.get("modules") or []

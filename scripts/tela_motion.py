@@ -8,7 +8,8 @@
     SDPose/RT-DETR), then renders INT8 Ref2VA + Fun ControlNet with the image as --ref and
     --first-frame so the image's person/clothing/scene stay fixed while only motion transfers.
     ControlNet cannot context-window, so clips above 39 frames are rendered as overlapping
-    39/22-frame chunks and stitched automatically.
+    39/22-frame chunks and stitched automatically. Optional --face-fix adds a Tela --facefix
+    crop-and-paste pass to restore a clear, coherent face.
   - outfit / background: legacy CLI modes (hidden from the WebUI; use the image tab instead for outfits).
   - --two-pass: legacy X/Twitter two-stage lock-face workflow (swap only).
 """
@@ -231,6 +232,12 @@ overall_soundscape: {audio_line}
 non_diegetic_music: N/A"""
 
 
+def default_face_fix_prompt():
+    return ("Sharp natural eyes, lips, glasses or accessories if worn, and unretouched skin texture "
+            "matching <Picture 1>, clear face with same identity, hair and expression, soft lighting "
+            "matching the canvas, preserve camera framing and motion of the canvas.")
+
+
 def default_outfit_prompt(has_audio):
     audio_ret = ("\n<Audio 1> (throughout [Shot 1]): original voice, music and ambient audio fully_copy from <Audio 1>."
                  if has_audio else "")
@@ -414,6 +421,10 @@ def main():
     ap.add_argument("--pose-video", default=None, help="pre-extracted pose skeleton video (skips extract_pose.py)")
     ap.add_argument("--pose-script", default=None, help="path to extract_pose.py")
     ap.add_argument("--controlnet-strength", default="1.0:0.0:1.0")
+    ap.add_argument("--face-fix", action="store_true",
+                    help="motion: second-pass Tela --facefix on the rendered video for a clearer, more coherent face")
+    ap.add_argument("--face-fix-denoise", type=float, default=0.65,
+                    help="motion --face-fix denoise strength (default 0.65)")
     ap.add_argument("--vram-budget", default="6gb", help="Tela --vram-budget (default 6gb for shared 12GB card)")
     ap.add_argument("--ram-budget", default=None)
     ap.add_argument("--ref-cache", choices=["auto", "off", "dna"], default=None)
@@ -798,6 +809,68 @@ def main():
         finally:
             if tmpd is not None:
                 shutil.rmtree(tmpd, ignore_errors=True)
+
+        if args.face_fix:
+            if args.dry_run:
+                print(f"[motion-face] would run facefix pass: canvas={out} size={W}x{H} frames={frames} "
+                      f"denoise={args.face_fix_denoise} (mask from scripts/face_mask.py)", flush=True)
+            else:
+                mask_py = os.environ.get("TELA_MASK_PYTHON") or default_mask_python()
+                mask_script = Path(__file__).with_name("face_mask.py")
+                if not Path(mask_py).exists() or not mask_script.exists():
+                    print(f"[motion-face] skipped: mask python/script missing ({mask_py}, {mask_script})",
+                          file=sys.stderr, flush=True)
+                else:
+                    face_tmpd = Path(tempfile.mkdtemp(prefix=".motion-face-", dir=str(out.parent)))
+                    try:
+                        mask_video = face_tmpd / "face_mask.mp4"
+                        mcmd = [mask_py, str(mask_script), str(out), "-o", str(mask_video),
+                                "--skip-frames", "0"]
+                        mrc = run(mcmd, env=base_env(), stage="motion-face")
+                        if mrc == 2:
+                            print("[motion-face] skipped: no face detected", flush=True)
+                        elif mrc != 0 or not mask_video.exists():
+                            print(f"[motion-face] skipped: face mask generation failed (rc={mrc})",
+                                  file=sys.stderr, flush=True)
+                        else:
+                            face_prompt_path = face_tmpd / "facefix.prompt.txt"
+                            face_prompt_path.write_text(with_trigger(default_face_fix_prompt()), encoding="utf-8")
+                            face_cmd = [TELA, "render", "--checkpoint", CKPT_INT4,
+                                        "--quant", "dit=w4a8", "--quant", "text=w4a8",
+                                        "--spark", "on", "--vram-budget", args.vram_budget,
+                                        "--preview", args.preview]
+                            if args.ram_budget:
+                                face_cmd += ["--ram-budget", args.ram_budget]
+                            face_cmd += ["--lora", f"{LORA_PIKA6}:1.0:branch", "--sampler", "lcm",
+                                         "--knots", PIKA_KNOTS, "--cfg", "1.0"]
+                            for spec in style_loras():
+                                add_lora(face_cmd, spec)
+                            face_out = face_tmpd / "facefixed.mp4"
+                            # Tela only supersamples the facefix crop when --size is given in mp
+                            # (a WxH string sets the canvas but leaves the crop at native size).
+                            # Use the exact output pixel area so full dimensions stay WxH while
+                            # the crop is rendered at the same pixel budget as the full frame.
+                            face_size = f"{(W * H) / (1024.0 * 1024.0):.6f}mp"
+                            face_cmd += ["--ref", f"{photo}:0.92mp", "--ref-tokens", "full",
+                                         "--canvas", str(out), "--mask", f"{mask_video}:feather=12",
+                                         "--facefix", "--denoise", str(args.face_fix_denoise),
+                                         "--size", face_size, "--frames", str(frames), "--seed", str(args.seed),
+                                         "--prompt", "@" + str(face_prompt_path)]
+                            if probe(out)["has_audio"]:
+                                face_cmd += ["--audio", str(out)]
+                            else:
+                                face_cmd += ["--audio", "none"]
+                            face_cmd += ["-o", str(face_out)]
+                            if args.crf is not None:
+                                face_cmd += ["--crf", str(args.crf)]
+                            rc = run(face_cmd, env=base_env(), stage="motion-face")
+                            if rc == 0 and face_out.exists():
+                                os.replace(face_out, out)
+                            else:
+                                print(f"[motion-face] warning: facefix failed (rc={rc}); keeping raw motion output",
+                                      file=sys.stderr, flush=True)
+                    finally:
+                        shutil.rmtree(face_tmpd, ignore_errors=True)
 
     # ---------------- two-pass swap ----------------
     elif args.two_pass:
