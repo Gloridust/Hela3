@@ -23,7 +23,7 @@ lock() { # one deploy / setup / download at a time; idle_shutdown.py treats it a
   flock -n 9 || die "另一个部署 / 安装 / 下载正在进行"
 }
 
-release_name() { basename "$(readlink -f "$HELA3_BASE/current" 2>/dev/null || echo none)"; }
+release_name() { basename "$(readlink -e "$HELA3_BASE/current" || echo none)"; }
 
 # ---------------------------------------------------------------- processes
 pid_alive() { [ -f "$RUN/$1.pid" ] && kill -0 "$(cat "$RUN/$1.pid")" 2>/dev/null; }
