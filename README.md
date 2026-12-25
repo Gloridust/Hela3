@@ -133,6 +133,8 @@ tela-motion --mode background --background-photo scene.png --background-desc "co
 - `--module <id[:权重[:scope]]>`：叠 Sentinel7 模块（见 §7）。
 - 精度说明：普通视频速度优先用 INT4 Ref2VA（w4a8）；`--two-pass --refine-mode latent` 需要 `optional` 里的 3D latent upscaler，默认的 canvas refine 不需要。
 - `--two-pass` 只支持 `swap`；`outfit/background` 不接受 `--photo`。
+- 内置提示词不限定性别，兼容单人、多人和男女混合：多人替换按 `--photo` / `--hint` 一一对应，保留每个人的脸、发型、胡须（如有）、体型和服装，避免身份混合。
+- **WebUI 默认**：画面质感默认「真人实拍 · 手机质感」（`--look real` Realism People 写实 LoRA + `--phone` 额外导出 1080×1920 手机质感版），输出分辨率默认 `0.70mp`；可在页面直接切换「自然 / 真人实拍 / TikTok 手持胶片」，预设、帧数、种子、自定义 Prompt 收在高级选项里。
 
 ### 3.3 常驻服务、WebUI 与输出
 

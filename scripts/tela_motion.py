@@ -98,73 +98,85 @@ def default_hints(n):
     return [f"performer #{i + 1} in the frame" for i in range(n)]
 
 
-def multi_subject_lines(hints):
-    return "\n".join(
-        f"<Subject {i}>: The person from <Picture {i}>, {hint}. Keep their exact face, eyes, eyebrows, "
-        f"nose, lips, skin tone, hair, build, and outfit."
-        for i, hint in enumerate(hints, 1)
+def person_ref_line(i, hint=""):
+    hint = (hint or "").strip()
+    match = f" Matched performer: {hint}." if hint else ""
+    return (
+        f"<Subject {i}>: The person from <Picture {i}>.{match} "
+        f"Keep this person's exact face, eyes, eyebrows, nose, lips, skin tone, hair, facial hair if present, "
+        f"body build, and outfit from <Picture {i}>."
     )
 
 
+def multi_subject_lines(hints):
+    return "\n".join(person_ref_line(i, hint) for i, hint in enumerate(hints, 1))
+
+
 def default_swap_prompt(has_audio, hints=None):
-    if hints and len(hints) > 1:
-        n = len(hints)
-        subs = multi_subject_lines(hints)
-        pairs = "; ".join(f"<Subject {i}> replaces {hint}" for i, hint in enumerate(hints, 1))
-        summary_tags = "[video editing + reference generation" + (" + audio reuse" if has_audio else "") + "]"
-        audio_ret = ("\n<Audio 1> (throughout [Shot 1]): original voice, music and ambient audio fully_copy from <Audio 1>."
-                     if has_audio else "")
-        audio_desc = (" while keeping the original soundtrack from <Audio 1>" if has_audio
-                      else " with quiet natural ambient sound, no music")
-        audio_section = "Matches <Audio 1> verbatim with synchronized movement." if has_audio else "Quiet natural ambient sound matching the scene, no music."
-        return f"""subject_definitions:
+    hints = [str(h or "").strip() for h in (hints or [])]
+    if not hints:
+        hints = [""]
+    n = len(hints)
+    subs = multi_subject_lines(hints)
+    summary_tags = "[video editing + reference generation" + (" + audio reuse" if has_audio else "") + "]"
+    audio_ret = (
+        "\n<Audio 1> (throughout [Shot 1]): original voice, music and ambient audio fully_copy from <Audio 1>."
+        if has_audio else ""
+    )
+    audio_desc = (
+        " while keeping the original soundtrack from <Audio 1>" if has_audio
+        else " with quiet natural ambient sound, no music"
+    )
+    audio_section = (
+        "Matches <Audio 1> verbatim with synchronized movement." if has_audio
+        else "Quiet natural ambient sound matching the scene, no music."
+    )
+    if n == 1:
+        hint = hints[0]
+        pairs = f"<Subject 1> replaces {hint}" if hint else "<Subject 1> replaces the matched performer"
+        target = f" Match the subject to {hint}." if hint else ""
+        summary_action = f"Replace the matched performer in <Video 1> with <Subject 1>.{target}"
+        detailed_action = (
+            f"Replace only the matched performer in <Video 1> with <Subject 1>"
+            + (f" ({hint})" if hint else "")
+            + "; keep all other people in the frame unchanged."
+        )
+        ref_range = "<Picture 1>"
+        people_clause = ("The person in the video or reference photo may be any gender; keep this person's own "
+                         "gender presentation, face, hairstyle, facial hair if present, body build, and outfit "
+                         "strictly from <Picture 1>.")
+    else:
+        parts = []
+        for i, hint in enumerate(hints, 1):
+            parts.append(f"<Subject {i}> replaces {hint}" if hint else f"<Subject {i}> replaces performer #{i}")
+        pairs = "; ".join(parts)
+        summary_action = f"Replace each matched performer in <Video 1> with the matching subject: {pairs}."
+        detailed_action = (
+            f"Replace only the matched performers in <Video 1> with the corresponding subjects from "
+            f"<Picture 1..{n}>: {pairs}. Keep all unmatched people in the frame unchanged."
+        )
+        ref_range = f"<Picture 1..{n}>"
+        people_clause = ("The people in the video and reference photos may be any mix of genders; keep each subject's own "
+                         "gender presentation, face, hairstyle, facial hair if present, body build, and outfit strictly "
+                         f"from their own matching picture in {ref_range}, with no identity or feature blending between any two people.")
+    retention_subjects = "\n".join(
+        f"<Subject {i}> (throughout [Shot 1]): face, identity, natural skin texture, hair (including facial hair if present), body build, and clothing fully_preserved from <Picture {i}>."
+        for i in range(1, n + 1)
+    )
+    return f"""subject_definitions:
 {subs}
 
 summary:
-{summary_tags} Replace each corresponding performer in <Video 1> with the matching subject: {pairs}. Preserve the exact body choreography, facial timing, camera trajectory, environment, and lighting from <Video 1>{audio_desc}.
+{summary_tags} {summary_action} Preserve the exact body choreography, facial timing, camera trajectory, environment, and lighting from <Video 1>{audio_desc}.
 
 retention_analysis:
-{chr(10).join(f'<Subject {i}> (throughout [Shot 1]): face, identity, natural skin texture, hair, and clothing fully_preserved from <Picture {i}>.' for i in range(1, n + 1))}
+{retention_subjects}
 <Video 1> (throughout [Shot 1]): scene layout, lighting direction, camera movement, posture shifts, hand gestures, and facial timing attribute_transfer from <Video 1>.{audio_ret}
 
 detailed_description:
-[Shot 1] Live-action handheld smartphone shot matching the exact lens perspective, framing, and camera movement of <Video 1>. Each subject in <Picture 1..{n}> replaces only their matched performer in <Video 1>: {pairs}. Keep every subject's face, hair, build, and outfit distinct from the other subjects, with no identity blending. They perform the exact head turns, eye gaze shifts, body moves, arm gestures, and hand movements of their corresponding performers in <Video 1>. Hair and clothing react naturally to each motion while each face stays clearly visible and consistent with its own <Picture K>. Background surfaces, shadows, and depth remain consistent with <Video 1> throughout the shot.
+[Shot 1] Live-action handheld smartphone shot matching the exact lens perspective, framing, and camera movement of <Video 1>. {detailed_action} {people_clause} Each subject performs the exact head turns, eye gaze shifts, body moves, arm gestures, and hand movements of their matched performer in <Video 1>. Hair and clothing react naturally to each motion while each face stays clearly visible and consistent with its own reference image. Background surfaces, shadows, and depth remain consistent with <Video 1> throughout the shot.
 
 overall_soundscape: {audio_section}
-
-non_diegetic_music: N/A"""
-    if has_audio:
-        return """subject_definitions:
-<Subject 1>: The person from <Picture 1>, keeping their exact face, eyes, eyebrows, nose, lips, skin tone, hair, build, and outfit.
-
-summary:
-[video editing + reference generation + audio reuse] Replace the performer in <Video 1> with <Subject 1>, preserving the exact body choreography, facial timing, camera trajectory, environment, and lighting from <Video 1> while keeping the original soundtrack from <Audio 1>.
-
-retention_analysis:
-<Subject 1> (throughout [Shot 1]): face, identity, natural skin texture, hair, and clothing fully_preserved from <Picture 1>.
-<Video 1> (throughout [Shot 1]): scene layout, lighting direction, camera movement, posture shifts, hand gestures, and lip-sync timing attribute_transfer from <Video 1>.
-<Audio 1> (throughout [Shot 1]): original voice, music and ambient audio fully_copy from <Audio 1>.
-
-detailed_description:
-[Shot 1] Live-action handheld smartphone shot matching the exact lens perspective, framing, and camera movement of <Video 1>. <Subject 1> stands in the same environment under the same natural lighting, performing the exact head turns, eye gaze shifts, body moves, arm gestures, and hand movements of the performer in <Video 1>. Their hair and clothing react naturally to each motion while their face stays clearly visible and consistent with <Picture 1>. Background surfaces, shadows, and depth remain consistent with <Video 1> throughout the shot.
-
-overall_soundscape: Matches <Audio 1> verbatim with synchronized movement.
-
-non_diegetic_music: N/A"""
-    return """subject_definitions:
-<Subject 1>: The person from <Picture 1>, keeping their exact face, eyes, eyebrows, nose, lips, skin tone, hair, build, and outfit.
-
-summary:
-[video editing + reference generation] Replace the performer in <Video 1> with <Subject 1>, preserving the exact body choreography, facial timing, camera trajectory, environment, and lighting from <Video 1>.
-
-retention_analysis:
-<Subject 1> (throughout [Shot 1]): face, identity, natural skin texture, hair, and clothing fully_preserved from <Picture 1>.
-<Video 1> (throughout [Shot 1]): scene layout, lighting direction, camera movement, posture shifts, hand gestures, and facial timing attribute_transfer from <Video 1>.
-
-detailed_description:
-[Shot 1] Live-action handheld smartphone shot matching the exact lens perspective, framing, and camera movement of <Video 1>. <Subject 1> stands in the same environment under the same natural lighting, performing the exact head turns, eye gaze shifts, body moves, arm gestures, and hand movements of the performer in <Video 1>. Their hair and clothing react naturally to each motion while their face stays clearly visible and consistent with <Picture 1>. Background surfaces, shadows, and depth remain consistent with <Video 1> throughout the shot.
-
-overall_soundscape: Quiet natural ambient sound matching the scene, no music.
 
 non_diegetic_music: N/A"""
 
@@ -176,11 +188,11 @@ def default_outfit_prompt(has_audio):
     audio_desc = (" while keeping the original soundtrack from <Audio 1>" if has_audio
                   else " with quiet natural ambient sound, no music")
     return f"""subject_definitions:
-<Subject 1>: The person from <Picture 1>, keeping their exact face, eyes, eyebrows, nose, lips, skin tone, hair, build, and body shape.
+<Subject 1>: The person from <Picture 1> (any gender or appearance), keeping their exact face, eyes, eyebrows, nose, lips, skin tone, hair, facial hair if present, build, and body shape.
 <Subject 2>: The garment/outfit from <Picture 2>, keeping its exact clothing type, color, fabric, pattern, cut, neckline, sleeves, and accessories.
 
 summary:
-[video editing + reference generation{" + audio reuse" if has_audio else ""}] Replace the performer in <Video 1> with <Subject 1> from <Picture 1>, preserving the exact choreography, camera framing, lighting, and environment of <Video 1>, and dress <Subject 1> in the outfit <Subject 2> from <Picture 2>{audio_desc}.
+[video editing + reference generation{" + audio reuse" if has_audio else ""}] Replace the matched person in <Video 1> with <Subject 1> from <Picture 1>, preserving the exact choreography, camera framing, lighting, environment, and other people of <Video 1>, and dress <Subject 1> in the outfit <Subject 2> from <Picture 2>{audio_desc}.
 
 retention_analysis:
 <Subject 1> (throughout [Shot 1]): face, identity, natural skin texture, hair, body shape, and body proportions fully_preserved from <Picture 1>.
@@ -188,7 +200,7 @@ retention_analysis:
 <Video 1> (throughout [Shot 1]): scene layout, camera movement, posture shifts, hand gestures, and timing attribute_transfer from <Video 1>.{audio_ret}
 
 detailed_description:
-[Shot 1] Live-action handheld smartphone shot matching the exact lens perspective, framing, and camera movement of <Video 1>. <Subject 1> takes the exact place of the performer in <Video 1> and performs the exact head turns, eye gaze shifts, body moves, arm gestures, and hand movements of that performer, wearing the outfit from <Picture 2>: the same garment type, color, fabric, pattern, cut, neckline, sleeves, and accessories. The clothing fits naturally on <Subject 1> body and its fabric folds, drape, and motion follow each movement without changing outfit or flickering. <Subject 1> face, hair, skin tone, and body proportions remain identical to <Picture 1> throughout; the performer in every frame is <Subject 1> from <Picture 1>. Background surfaces, shadows, and depth remain consistent with <Video 1>.
+[Shot 1] Live-action handheld smartphone shot matching the exact lens perspective, framing, and camera movement of <Video 1>. <Subject 1> takes the exact place of the matched person in <Video 1> and performs the exact head turns, eye gaze shifts, body moves, arm gestures, and hand movements of that person, wearing the outfit from <Picture 2> (for any gender or appearance): the same garment type, color, fabric, pattern, cut, neckline, sleeves, and accessories, tailored to <Subject 1> body shape. The clothing fits naturally on <Subject 1> body and its fabric folds, drape, and motion follow each movement without changing outfit or flickering. <Subject 1> face, hair, skin tone, and body proportions remain identical to <Picture 1> throughout; the matched person in every frame is <Subject 1> from <Picture 1>, and all other people in the frame remain unchanged. Background surfaces, shadows, and depth remain consistent with <Video 1>.
 
 overall_soundscape: {audio_section}
 
@@ -198,7 +210,7 @@ non_diegetic_music: N/A"""
 def default_outfit_masked_prompt(has_audio):
     audio_line = ("The original soundtrack from the source clip plays unchanged with all motion synchronized to its beat."
                   if has_audio else "Quiet natural ambient sound matching the scene, no music.")
-    return f"""[Shot 1] Live-action handheld smartphone shot. Replace only the clothing on the performer inside the masked region with the outfit from <Picture 1>: reproduce its exact garment type, color, fabric, pattern, cut, neckline, sleeves, and accessories from <Picture 1>. <Picture 1> is a clothing reference ONLY: do not copy the face, hair, body, room, or background from <Picture 1>. Keep the performer's exact face, glasses or accessories if worn, hair, hands, body shape, pose, body motion, timing, camera framing, original background, and lighting from the canvas video completely unchanged. The new clothing fits naturally and its fabric folds, drape, and motion follow each movement without changing outfit or flickering. Clean natural edges around shoulders, arms and neck. 35mm documentary, deep focus, honest fabric texture.
+    return f"""[Shot 1] Live-action handheld smartphone shot. Replace only the clothing inside the masked region with the outfit from <Picture 1>: reproduce its exact garment type, color, fabric, pattern, cut, neckline, sleeves, and accessories from <Picture 1>. <Picture 1> is a clothing reference ONLY: do not copy the face, hair, body, room, or background from <Picture 1>. Keep every person's exact face, glasses or accessories if worn, hair, hands, body shape, gender presentation, skin tone, pose, body motion, timing, camera framing, original background, and lighting from the canvas video completely unchanged. Do not add, remove, or swap people. The new clothing fits naturally and its fabric folds, drape, and motion follow each movement without changing outfit or flickering. Clean natural edges around shoulders, arms and neck. 35mm documentary, deep focus, honest fabric texture.
 
 overall_soundscape: {audio_line}
 
@@ -209,39 +221,42 @@ def default_background_prompt(has_audio, desc=""):
     desc = (desc or "").strip()
     if desc:
         scene = (f"The entire setting is the environment from <Picture 1>: {desc}. "
-                 f"Reproduce the location layout, colors, surfaces, depth, and lighting direction of <Picture 1> around the performer.")
+                 f"Reproduce the location layout, colors, surfaces, depth, and lighting direction of <Picture 1> around the person or people.")
     else:
         scene = ("The entire setting is the environment from <Picture 1>: the same location layout, architecture, "
-                 "surfaces, colors, depth, and soft ambient light fill the frame behind and around the performer, "
+                 "surfaces, colors, depth, and soft ambient light fill the frame behind and around the person or people, "
                  "matching the lighting direction and atmosphere of <Picture 1>.")
     return (f"[Shot 1] Live-action handheld smartphone shot. {scene} "
-            "The performer dances in this setting with natural face, hair, clothing, body motion, timing, and framing. "
-            "Light falls naturally across the performer with matching shadows and reflections, clean realistic edges "
+            "The person or people in the video move naturally in this setting, keeping each person's own "
+            "natural face, hair, clothing, body motion, timing, and framing unchanged, regardless of gender. "
+            "Light falls naturally across each person with matching shadows and reflections, clean realistic edges "
             "around hair and body, no flicker. 35mm documentary, deep focus.")
 
 
 def default_refine_prompt(hints=None):
-    if hints and len(hints) > 1:
-        n = len(hints)
-        subs = multi_subject_lines(hints)
-        pairs = "; ".join(f"<Subject {i}> replaces {hint}" for i, hint in enumerate(hints, 1))
-        ids = " and ".join(f"<Subject {i}> from <Picture {i}>" for i in range(1, n + 1))
-        return f"""subject_definitions:
+    hints = [str(h or "").strip() for h in (hints or [])]
+    if not hints:
+        hints = [""]
+    n = len(hints)
+    subs = multi_subject_lines(hints)
+    if n == 1:
+        ids = "<Subject 1> from <Picture 1>"
+        extra = ""
+    else:
+        ids = f"<Subject 1..{n}> from <Picture 1..{n}>"
+        pairs = "; ".join(
+            f"<Subject {i}> replaces {hint}" if hint else f"<Subject {i}> replaces performer #{i}"
+            for i, hint in enumerate(hints, 1)
+        )
+        extra = f" Matching order: {pairs}; keep each person's identity and gender presentation from their own reference only."
+    return f"""subject_definitions:
 {subs}
 
 summary:
 [video editing + reference generation] Refine the existing clip for photorealistic natural skin, hair and fabric detail while keeping the identity of each subject ({ids}) and the motion, framing, lighting and audio unchanged.
 
 detailed_description:
-[Shot 1] Live-action handheld smartphone footage with natural skin texture, visible pores and subtle skin unevenness, individual hair strands, honest fabric weave, matte natural phone exposure and deep focus. Keep each subject clearly distinct and matched to their own reference ({pairs}). Remove any plastic sheen, over-smoothed skin or synthetic polish while preserving the exact performance, timing, camera movement and background continuity of the source clip and the exact likeness of {ids}."""
-    return """subject_definitions:
-<Subject 1>: The person from <Picture 1>, keeping their exact face, eyes, eyebrows, nose, lips, skin tone, hair, build, and outfit.
-
-summary:
-[video editing + reference generation] Refine the existing clip for photorealistic natural skin, hair and fabric detail while keeping <Subject 1> identity, motion, framing, lighting and audio unchanged.
-
-detailed_description:
-[Shot 1] Live-action handheld smartphone footage with natural skin texture, visible pores and subtle skin unevenness, individual hair strands, honest fabric weave, matte natural phone exposure and deep focus. Remove any plastic sheen, over-smoothed skin or synthetic polish while preserving the exact performance, timing, camera movement and background continuity of the source clip and the exact likeness of <Subject 1> from <Picture 1>."""
+[Shot 1] Live-action handheld smartphone footage with natural skin texture, visible pores and subtle skin unevenness, individual hair strands, honest fabric weave, matte natural phone exposure and deep focus. The people may be any mix of genders; keep every subject clearly distinct and matched to their own reference picture ({ids}), preserving each person's own gender presentation, face, facial hair if present, hairstyle, body build, and likeness.{extra} Remove any plastic sheen, over-smoothed skin or synthetic polish while preserving the exact performance, timing, camera movement and background continuity of the source clip and the exact likeness of {ids}."""
 
 
 

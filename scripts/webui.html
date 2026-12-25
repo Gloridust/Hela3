@@ -286,7 +286,7 @@
         </div>
       </div>
 
-      <div class="step" style="margin-top:16px"><span class="num">3</span> 生成方式 / 常用功能</div>
+      <div class="step" style="margin-top:16px"><span class="num">3</span> 生成方式</div>
       <div class="segmented wrap" id="modeSeg">
         <button data-mode="swap" class="active">角色迁移 / 换人</button>
         <button data-mode="outfit">人物换装</button>
@@ -297,53 +297,26 @@
 
       <div class="grid2" style="margin-top:12px">
         <div class="field">
-          <label for="preset">LoRA 预设</label>
-          <select id="preset">
-            <option value="">默认（Pika 6 步）</option>
-            <option value="pika">Pika 6 步</option>
-            <option value="pika8">Pika 8 步</option>
-            <option value="anyflow">AnyFlow 4 步</option>
+          <label for="qualityPreset">画面质感</label>
+          <select id="qualityPreset">
+            <option value="real_phone" selected>真人实拍 · 手机质感（推荐）</option>
+            <option value="real">真人实拍 · 仅原始 MP4</option>
+            <option value="natural">自然 · 无写实 LoRA</option>
+            <option value="tiktok_phone">TikTok 手持胶片 · 手机质感</option>
           </select>
         </div>
         <div class="field">
-          <label for="look">真实质感</label>
-          <select id="look">
-            <option value="natural">自然</option>
-            <option value="real">Real · 真人肤质</option>
-            <option value="tiktok">TikTok · 手持胶片感</option>
+          <label for="durationPreset">视频时长</label>
+          <select id="durationPreset">
+            <option value="" selected>跟原视频（自动）</option>
+            <option value="73">约 3 秒（更快）</option>
+            <option value="141">约 6 秒</option>
+            <option value="260">约 10.8 秒</option>
+            <option value="custom">自定义帧数…</option>
           </select>
-        </div>
-        <div class="field">
-          <label for="size">输出尺寸</label>
-          <select id="size">
-            <option value="">自动（单采 0.92mp / 两阶段 0.70mp）</option>
-            <option value="0.70mp">0.70mp 较快</option>
-            <option value="0.92mp">0.92mp 标准</option>
-            <option value="1.0mp">1.0mp 较清晰</option>
-          </select>
-        </div>
-        <div class="field">
-          <label for="frames">帧数（留空自动）</label>
-          <input id="frames" type="number" min="5" max="2000" placeholder="自动" list="frameOptions">
-          <datalist id="frameOptions">
-            <option value="73">73 ≈ 3.0s</option>
-            <option value="107">107 ≈ 4.5s</option>
-            <option value="141">141 ≈ 5.9s</option>
-            <option value="260">260 ≈ 10.8s</option>
-            <option value="328">328 ≈ 13.7s</option>
-            <option value="362">362 ≈ 15.1s</option>
-          </datalist>
-        </div>
-        <div class="field">
-          <label for="seed">随机种子</label>
-          <input id="seed" type="number" value="1489">
-        </div>
-        <div class="field" id="refineSizeField" style="display:none">
-          <label for="refineSize">二采尺寸（默认 1.5mp）</label>
-          <input id="refineSize" type="text" placeholder="1.5mp 或 1080x1920">
         </div>
       </div>
-      <label class="check"><input id="phone" type="checkbox"> 额外导出手机质感版（1080×1920，CAS + 胶片颗粒）</label>
+      <div class="muted" id="qualityDesc" style="margin-top:6px"></div>
 
       <div class="step" style="margin-top:16px"><span class="num">4</span> 扩展模块（可选）<span class="badge" id="modSelectedCount" style="margin-left:auto">已选 0 个</span></div>
       <div class="muted">来自 <a href="https://huggingface.co/Sentinel7/h3" target="_blank" rel="noreferrer" style="color:var(--accent)">Sentinel7/h3</a> 的第三方 LoRA：按需下载到本机，选中后叠加到<b>视频</b>渲染。<b>不建议同时选很多个</b>；换人优先试「BFS 角色替换 v1.1」。图片真实感用图片页的「质感」下拉（Realism People / TikTok LoRA）；Sentinel7/h3 没有通用的非成人写实模块。</div>
@@ -355,14 +328,55 @@
       <div class="mod-list" id="modList"><div class="mod-empty">加载模块目录中…</div></div>
       <label class="check"><input id="modTriggers" type="checkbox" checked> 自动加入模块的短触发词（如 dynv2 / doing the zero-two dance）</label>
 
-      <details class="adv">
-        <summary>高级选项 · 自定义 Prompt / 二采</summary>
+      <details class="adv" id="advBox">
+        <summary>高级选项 · 提示词 / 分辨率 / 种子</summary>
         <div class="inner">
           <div class="field">
-            <label for="prompt">自定义 Prompt（留空使用内置模板；填了会替换内置模板，多人提示词建议英文）</label>
-            <textarea id="prompt" placeholder="留空即可。多人替换时内置模板会按每张照片的位置说明自动生成六段式 Prompt。"></textarea>
+            <label for="prompt">自定义 Prompt（留空使用内置通用模板；填了会替换内置模板）</label>
+            <textarea id="prompt" placeholder="留空即可。内置模板自动兼容单人、多人和男女混合，按每张照片的对应关系替换人物并保留各自特征。"></textarea>
           </div>
-          <div class="muted">多人替换提示：每张照片下面的位置说明越明确越好，例如 “the man on the left in black / the woman on the right in white dress”。</div>
+          <div class="muted">内置提示词不限定性别：多人时请把每张照片下面的人物说明写清楚（如“左边穿黑衣的人 / 右边穿白裙的人”），模型会按照片与说明一一对应替换，避免身份混合。所有人物都保留自己的脸、发型、胡须（如有）、肤色、体型和服装。</div>
+          <div class="grid2">
+            <div class="field">
+              <label for="preset">LoRA 预设</label>
+              <select id="preset">
+                <option value="" selected>默认（Pika 6 步）</option>
+                <option value="pika">Pika 6 步</option>
+                <option value="pika8">Pika 8 步</option>
+                <option value="anyflow">AnyFlow 4 步</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="size">输出分辨率</label>
+              <select id="size">
+                <option value="0.70mp" selected>0.70mp（推荐，更快省显存）</option>
+                <option value="0.92mp">0.92mp 标准</option>
+                <option value="1.0mp">1.0mp 较清晰</option>
+                <option value="">自动（单采 0.92mp / 两阶段 0.70mp）</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="frames">精确帧数（留空 = 跟原视频；5–2000）</label>
+              <input id="frames" type="number" min="5" max="2000" placeholder="自动" list="frameOptions">
+              <datalist id="frameOptions">
+                <option value="73">73 ≈ 3.0s</option>
+                <option value="107">107 ≈ 4.5s</option>
+                <option value="141">141 ≈ 5.9s</option>
+                <option value="260">260 ≈ 10.8s</option>
+                <option value="328">328 ≈ 13.7s</option>
+                <option value="362">362 ≈ 15.1s</option>
+              </datalist>
+            </div>
+            <div class="field">
+              <label for="seed">随机种子</label>
+              <input id="seed" type="number" value="1489">
+            </div>
+            <div class="field" id="refineSizeField" style="display:none">
+              <label for="refineSize">二采尺寸（默认 1.5mp）</label>
+              <input id="refineSize" type="text" placeholder="1.5mp 或 1080x1920">
+            </div>
+          </div>
+          <div class="muted">分辨率选 0.70mp 时，手机质感版仍会放大到 1080×1920；时长超过 10 秒会分段处理，耗时明显更久。</div>
         </div>
       </details>
 
@@ -518,6 +532,24 @@ const MODE_DESC = {
   background: '背景替换（遮罩重绘）：保留视频原人物与动作，用人物蒙版锁住人物、只把背景重绘成「背景参考图」里的场景。建议填背景描述写清场景/光线，效果更稳。',
   'two-pass': '两阶段锁脸：一采 0.70mp 换人（Pika + character_swap），二采 1.5mp 低去噪精修（Pika 8-step HD）。更稳但更慢。'
 };
+const QUALITY_PRESETS = {
+  real_phone: { look: 'real', phone: true },
+  real: { look: 'real', phone: false },
+  natural: { look: 'natural', phone: false },
+  tiktok_phone: { look: 'tiktok', phone: true },
+};
+const QUALITY_DESC = {
+  real_phone: '默认开启 Realism People 写实 LoRA，并额外导出 1080×1920 手机质感版（CAS 锐化 + 胶片颗粒）。',
+  real: '开启 Realism People 写实 LoRA，只输出模型原始分辨率的 MP4。',
+  natural: '不加写实 LoRA，保留模型原始观感，不导出手机版。',
+  tiktok_phone: '开启 TikTok 手持胶片感 LoRA，并额外导出 1080×1920 手机质感版（CAS 锐化 + 胶片颗粒）。',
+};
+function currentQuality() {
+  return QUALITY_PRESETS[$('qualityPreset').value] || QUALITY_PRESETS.real_phone;
+}
+function updateQualityDesc() {
+  $('qualityDesc').textContent = QUALITY_DESC[$('qualityPreset').value] || QUALITY_DESC.real_phone;
+}
 function maxPhotosForMode(mode = state.mode) {
   if (mode === 'background' || mode === 'outfit') return 0;
   return 4;
@@ -755,14 +787,8 @@ async function submitJob() {
     toast(state.mode === 'outfit' ? '请上传服装参考图' : '请上传背景参考图', true); return;
   }
   if (state.uploading) { toast('还在上传，请稍候', true); return; }
-  let videoPrompt = $('prompt').value;
-  if (state.mode === 'background' && !videoPrompt.trim()) {
-    const desc = $('bgDesc').value.trim();
-    const scene = desc
-      ? `The entire setting is the environment from <Picture 1>: ${desc}. Reproduce the location layout, colors, surfaces, depth, and lighting direction of <Picture 1> around the performer.`
-      : 'The entire setting is the environment from <Picture 1>: the same location layout, architecture, surfaces, colors, depth, and soft ambient light fill the frame behind and around the performer, matching the lighting direction and atmosphere of <Picture 1>.';
-    videoPrompt = `[Shot 1] Live-action handheld smartphone shot. ${scene} The performer dances in this setting with natural face, hair, clothing, body motion, timing, and framing. Light falls naturally across the performer with matching shadows and reflections, clean realistic edges around hair and body, no flicker. 35mm documentary, deep focus.`;
-  }
+  const videoPrompt = $('prompt').value;
+  const quality = currentQuality();
   const payload = {
     kind: 'video',
     photos: state.photos.map(p => ({ upload_id: p.id, hint: p.hint || '' })),
@@ -772,11 +798,11 @@ async function submitJob() {
     background_upload_id: state.mode === 'background' && currentModeRef() ? currentModeRef().id : null,
     background_desc: state.mode === 'background' ? $('bgDesc').value : '',
     preset: $('preset').value,
-    look: $('look').value,
+    look: quality.look,
     size: $('size').value,
     frames: $('frames').value ? Number($('frames').value) : null,
     seed: $('seed').value ? Number($('seed').value) : 1489,
-    phone: $('phone').checked,
+    phone: quality.phone,
     prompt: videoPrompt,
     refine_size: $('refineSize').value,
     modules: Array.from(state.selectedModules.entries()).map(([id, v]) => ({ id, weight: Number(v.weight) })),
@@ -1318,6 +1344,24 @@ $('photoInput').onchange = (e) => { const files = Array.from(e.target.files || [
 
 document.querySelectorAll('#modeSeg button').forEach(b => b.onclick = () => setMode(b.dataset.mode));
 
+$('qualityPreset').onchange = updateQualityDesc;
+$('durationPreset').onchange = () => {
+  const v = $('durationPreset').value;
+  if (v === 'custom') {
+    $('advBox').open = true;
+    $('frames').focus();
+    return;
+  }
+  $('frames').value = v;
+};
+$('frames').oninput = () => {
+  const v = $('frames').value.trim();
+  if (!v) { $('durationPreset').value = ''; return; }
+  if (['73', '141', '260'].includes(v)) { $('durationPreset').value = v; return; }
+  $('durationPreset').value = 'custom';
+  $('advBox').open = true;
+};
+$('qualityDesc').textContent = (QUALITY_DESC[$('qualityPreset').value] || QUALITY_DESC.real_phone);
 $('submitBtn').onclick = submitJob;
 $('refreshBtn').onclick = refreshJobs;
 $('freeBtn').onclick = async () => {

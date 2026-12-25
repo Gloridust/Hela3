@@ -912,11 +912,12 @@ class Handler(BaseHTTPRequestHandler):
         if preset not in ("", "pika", "pika8", "anyflow"):
             self.send_error_json(400, "preset 无效")
             return
-        look = body.get("look") or "natural"
+        look = body.get("look") or "real"
         if look not in ("natural", "real", "tiktok"):
             self.send_error_json(400, "look 无效")
             return
-        size = str(body.get("size") or "").strip()
+        raw_size = body.get("size", "0.70mp")
+        size = str("0.70mp" if raw_size is None else raw_size).strip()
         if size and not re.fullmatch(r"(\d+(\.\d+)?mp|\d{2,4}x\d{2,4})", size):
             self.send_error_json(400, "size 格式应为 0.70mp 或 720x1280")
             return
@@ -943,7 +944,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         prompt = str(body.get("prompt") or "").strip()[:8000]
         background_desc = str(body.get("background_desc") or "").strip()[:600] if mode == "background" else ""
-        phone = bool(body.get("phone", False))
+        phone = bool(body.get("phone", True))
         raw_modules = body.get("modules") or []
         if not isinstance(raw_modules, list) or len(raw_modules) > 8:
             self.send_error_json(400, "模块最多选 8 个")
@@ -1092,14 +1093,15 @@ def job_summary(job):
         bits.append("背景描述: " + p["background_desc"][:30])
     if p.get("preset"):
         bits.append(f"预设: {p['preset']}")
-    if p.get("look") and p["look"] != "natural":
-        bits.append(f"质感: {p['look']}")
+    if p.get("look"):
+        look_label = {"real": "真人实拍", "tiktok": "TikTok 手持胶片", "natural": "自然"}.get(p["look"], p["look"])
+        bits.append(f"质感: {look_label}")
     if p.get("size"):
         bits.append(f"尺寸: {p['size']}")
     if p.get("frames"):
         bits.append(f"帧数: {p['frames']}")
     if p.get("phone"):
-        bits.append("手机1080p")
+        bits.append("手机质感 1080p")
     mods = p.get("modules") or []
     if mods:
         bits.append("模块: " + ", ".join(f"{m.get('label') or m.get('id')}×{float(m.get('weight', 0.8)):g}" for m in mods))
