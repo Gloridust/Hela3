@@ -125,7 +125,7 @@ def cmd_webui(args):
 def group_counts(manifest, roots):
     entries = manifest["models"]
     out = {}
-    for g in ("core", "image", "styles", "pose", "optional"):
+    for g in ("core", "image", "styles", "optional"):
         es = [e for e in entries if g in e["groups"]]
         if g == "image":
             es = [e for e in entries if "image" in e["groups"]]
@@ -148,16 +148,11 @@ def cmd_doctor(args):
     manifest = dm.load_manifest()
     roots = {
         "tela": Path(os.environ.get("TELA_MODELS") or "~/.tela/models").expanduser(),
-        "comfyui": Path(
-            os.environ.get("COMFYUI_MODELS")
-            or ((Path(os.environ["COMFYUI_DIR"]).expanduser() / "models") if os.environ.get("COMFYUI_DIR") else "~/Documents/Github/ComfyUI/models")
-        ).expanduser(),
     }
     issues = []
     print("== Hela3 doctor ==")
     print(f"repo: {REPO}")
     print(f"tela models: {roots['tela']}")
-    print(f"comfyui models: {roots['comfyui']}")
     free = shutil.disk_usage(Path.home()).free
     print(f"disk free: {dm.human(free)}")
 
@@ -180,7 +175,7 @@ def cmd_doctor(args):
             print(r.stderr.rstrip(), file=sys.stderr)
 
     # wrappers
-    for name in ("tela-motion", "tela-image", "tela-pose", "tela-module", "hela3"):
+    for name in ("tela-motion", "tela-image", "tela-module", "hela3"):
         p = Path.home() / ".local/bin" / name
         if not p.exists():
             issues.append(f"wrapper missing: {p} (run bash install.sh)")
@@ -217,7 +212,7 @@ def cmd_doctor(args):
     # model summaries
     counts = group_counts(manifest, roots)
     print("models:")
-    for g in ("core", "image", "styles", "pose", "optional"):
+    for g in ("core", "image", "styles", "optional"):
         present, total, bytes_ = counts[g]
         print(f"  {g:8s}: {present}/{total} present  ({dm.human(bytes_)})")
     core_present, core_total, core_bytes = counts["core"]

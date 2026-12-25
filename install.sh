@@ -13,7 +13,6 @@ NO_DESKTOP=0
 DO_RESTART=0
 DO_START=0
 DO_DRY_RUN=0
-COMFYUI_HELPERS=0
 
 usage() {
   cat <<'EOF'
@@ -25,13 +24,11 @@ Usage: bash install.sh [options]
   --no-desktop          do not install the desktop entry
   --start               start services after install (default: only start if inactive)
   --restart             restart services after install (only when no GPU job is running)
-  --comfyui-helpers     copy bundled h3_tools + user_h3 helpers into COMFYUI_DIR if missing
   --dry-run             print what would change without writing anything
   -h, --help
 
 Env overrides:
   TELA_MODELS (default ~/.tela/models), TELA_OUTPUT_DIR (default ~/tela-output),
-  COMFYUI_DIR (default ~/Documents/Github/ComfyUI), COMFYUI_MODELS,
   TELA_BIN, TELA_MASK_PYTHON, PYTHON_BIN
 EOF
 }
@@ -45,7 +42,6 @@ while [ $# -gt 0 ]; do
     --no-desktop) NO_DESKTOP=1; shift ;;
     --start) DO_START=1; shift ;;
     --restart) DO_RESTART=1; shift ;;
-    --comfyui-helpers) COMFYUI_HELPERS=1; shift ;;
     --dry-run) DO_DRY_RUN=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "install.sh: unknown option '$1'" >&2; usage >&2; exit 2 ;;
@@ -66,8 +62,6 @@ APPS_DIR="$HOME_DIR/.local/share/applications"
 
 TELA_MODELS="${TELA_MODELS:-$HOME_DIR/.tela/models}"
 TELA_OUTPUT_DIR="${TELA_OUTPUT_DIR:-$HOME_DIR/tela-output}"
-COMFYUI_DIR="${COMFYUI_DIR:-$HOME_DIR/Documents/Github/ComfyUI}"
-COMFYUI_MODELS="${COMFYUI_MODELS:-$COMFYUI_DIR/models}"
 TELA_BIN="${TELA_BIN:-$HOME_DIR/.local/bin/tela}"
 TELA_RECIPES="$PRESET_DIR/recipes.json"
 MASK_PYTHON="${TELA_MASK_PYTHON:-$VENV_DIR/bin/python}"
@@ -106,13 +100,13 @@ install_file() { # src dst mode
 
 render_template() { # template out
   local src="$1" out="$2"
-  "$PYTHON_BIN" - "$src" "$out" "$HOME_DIR" "$REPO" "$PYTHON_BIN" "$MASK_PYTHON" "$TELA_MODELS" "$COMFYUI_MODELS" "$TELA_OUTPUT_DIR" "$TELA_RECIPES" "$TELA_BIN" <<'PY'
+  "$PYTHON_BIN" - "$src" "$out" "$HOME_DIR" "$REPO" "$PYTHON_BIN" "$MASK_PYTHON" "$TELA_MODELS" "$TELA_OUTPUT_DIR" "$TELA_RECIPES" "$TELA_BIN" <<'PY'
 import sys
-src, dst, home, repo, py, mask, tmodels, cmodels, outdir, recipes, telabin = sys.argv[1:12]
+src, dst, home, repo, py, mask, tmodels, outdir, recipes, telabin = sys.argv[1:11]
 text = open(src, encoding="utf-8").read()
 for key, val in {
     "HOME": home, "REPO": repo, "PYTHON": py, "MASK_PYTHON": mask,
-    "TELA_MODELS": tmodels, "COMFYUI_MODELS": cmodels,
+    "TELA_MODELS": tmodels,
     "TELA_OUTPUT_DIR": outdir, "TELA_RECIPES": recipes, "TELA_BIN": telabin,
 }.items():
     text = text.replace("@" + key + "@", val)
@@ -134,13 +128,12 @@ EOF
 say "Hela3 installer"
 say "  repo:           $REPO"
 say "  Tela models:    $TELA_MODELS"
-say "  ComfyUI models: $COMFYUI_MODELS"
 say "  outputs:        $TELA_OUTPUT_DIR"
 [ "$DO_DRY_RUN" -eq 1 ] && say "  (dry-run mode: no changes will be written)"
 
 # 1. Tela engine
 if [ "$WITH_TELA" -eq 1 ]; then
-  say "\n[1/6] Tela engine"
+  say "\n[1/5] Tela engine"
   if [ "$DO_DRY_RUN" -eq 1 ]; then
     run_step bash "$REPO/scripts/install_tela.sh" --dry-run
   else
@@ -148,14 +141,14 @@ if [ "$WITH_TELA" -eq 1 ]; then
   fi
 else
   if [ -x "$TELA_BIN" ]; then
-    say "\n[1/6] Tela engine: $("$TELA_BIN" --version 2>/dev/null | head -1 || echo present)"
+    say "\n[1/5] Tela engine: $("$TELA_BIN" --version 2>/dev/null | head -1 || echo present)"
   else
-    say "\n[1/6] Tela engine: missing (re-run with --with-tela or run scripts/install_tela.sh)"
+    say "\n[1/5] Tela engine: missing (re-run with --with-tela or run scripts/install_tela.sh)"
   fi
 fi
 
 # 2. Mask python venv
-say "\n[2/6] Mask Python environment"
+say "\n[2/5] Mask Python environment"
 if [ "$NO_VENV" -eq 1 ]; then
   say "  skipped (--no-venv); TELA_MASK_PYTHON=$MASK_PYTHON"
 elif [ -x "$VENV_DIR/bin/python" ]; then
@@ -182,7 +175,7 @@ if [ -x "$MASK_PYTHON" ]; then
 fi
 
 # 3. Presets & wrappers
-say "\n[3/6] Presets and CLI wrappers"
+say "\n[3/5] Presets and CLI wrappers"
 mkdir -p "$TMPD/presets"
 for f in "$REPO"/presets/*; do
   [ -f "$f" ] || continue
@@ -191,7 +184,6 @@ done
 write_wrapper tela-image scripts/tela_image.py
 write_wrapper tela-module scripts/tela_modules.py
 write_wrapper tela-motion scripts/tela_motion.py
-write_wrapper tela-pose scripts/extract_pose.py
 write_wrapper hela3 hela3.py
 install_file "$REPO/scripts/open_webui.sh" "$BIN_DIR/tela-open-webui" 755
 # ensure scripts themselves are executable (for symlink/direct invocation)
@@ -200,7 +192,7 @@ if [ "$DO_DRY_RUN" -eq 0 ]; then
 fi
 
 # 4. Environment + desktop entry
-say "\n[4/6] Environment config and desktop entry"
+say "\n[4/5] Environment config and desktop entry"
 render_template "$REPO/config/90-tela.conf.in" "$TMPD/90-tela.conf"
 install_file "$TMPD/90-tela.conf" "$ENV_DIR/90-tela.conf" 644
 if [ "$NO_DESKTOP" -eq 0 ]; then
@@ -215,7 +207,7 @@ fi
 say "  note: ~/.config/environment.d applies after next graphical login"
 
 # 5. systemd user services
-say "\n[5/6] systemd user services"
+say "\n[5/5] systemd user services"
 if [ "$NO_SERVICES" -eq 1 ]; then
   say "  skipped (--no-services)"
 else
@@ -249,31 +241,6 @@ else
       say "  systemd user session not available; units written but not enabled"
     fi
   fi
-fi
-
-# 6. Optional ComfyUI helpers for pose mode
-say "\n[6/6] ComfyUI pose helpers"
-if [ "$COMFYUI_HELPERS" -eq 1 ]; then
-  if [ ! -d "$COMFYUI_DIR" ]; then
-    say "  COMFYUI_DIR does not exist: $COMFYUI_DIR (clone ComfyUI first)"
-  else
-    if [ ! -d "$COMFYUI_DIR/custom_nodes/h3_tools" ]; then
-      run_step cp -a "$REPO/comfyui/h3_tools" "$COMFYUI_DIR/custom_nodes/h3_tools"
-      say "  installed h3_tools -> $COMFYUI_DIR/custom_nodes/h3_tools"
-    else
-      say "  h3_tools already exists (left untouched)"
-    fi
-    if [ ! -f "$COMFYUI_DIR/user/h3/build.py" ]; then
-      run_step mkdir -p "$COMFYUI_DIR/user"
-      run_step cp -a "$REPO/comfyui/user_h3" "$COMFYUI_DIR/user/h3"
-      say "  installed user/h3 helpers -> $COMFYUI_DIR/user/h3"
-    else
-      say "  user/h3/build.py already exists (left untouched)"
-    fi
-    say "  note: pose mode also needs VideoHelperSuite (VHS_VideoCombine) and the 'pose' model group"
-  fi
-else
-  say "  skipped (use --comfyui-helpers to copy bundled h3_tools/user_h3 into an existing ComfyUI)"
 fi
 
 say "\nInstalled. Next steps:"

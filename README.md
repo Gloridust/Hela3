@@ -3,7 +3,7 @@
 Hela3 把本机跑 **Tela MiniMax-H3**（`sfumato-ai/tela` v0.5.26）所需的自研脚本、WebUI、遮罩工具、预设、systemd 服务模板和**模型清单 / 一键下载器**收拢到一个仓库里；以后都维护这个仓库。
 
 - 输入：参考人物照、参考视频、人物换装图、背景图、服装图；也支持纯文字/多图参考生图。
-- 能力：视频换人（单人 / 多人 / 两段锁脸）、动作迁移（姿态骨架）、人物换装（只换衣服）、背景替换、图片 T2I / 写真 / 换装 / 背景替换 / 自由多图；按需下载的 Sentinel7/h3 LoRA 模块。
+- 能力：视频换人（单人 / 多人 / 两段锁脸）、人物换装（只换衣服）、背景替换；图片 T2I / 写真 / 换装 / 背景替换 / 自由多图；按需下载的 Sentinel7/h3 LoRA 模块。
 - 目标机器：Linux x86_64 + NVIDIA GPU，默认按 **RTX 3060 12 GB / 30 GB 内存** 调优（`--vram-budget 6gb`，同一时间只跑一个 GPU 任务）。
 - **大模型不进 git**：仓库只带小脚本与 ~24 MB 的 MediaPipe 遮罩模型；视频/图片大模型通过 `download_models.py` 一键下载，支持断点续传、SHA-256 校验、`HF_ENDPOINT` 镜像、分组下载。
 - 本仓库是后续维护的唯一源头（旧 `~/tools/tela` 仅作为历史备份，install.sh 之后命令行与 WebUI 都使用本仓库代码）。
@@ -30,7 +30,7 @@ hela3 webui
 # 或 systemctl --user start tela-serve tela-webui
 ```
 
-已经装过本机旧环境时：运行 `bash install.sh` 会把 `~/.local/bin/tela-*`、`~/.local/presets`、systemd 单元和桌面入口接到本仓库（旧文件自动留 `.bak-<时间>` 备份，**不会**动 `~/.tela/models`、ComfyUI 模型和 `~/tela-output`）。如果复用旧 `~/tools/replica-eval/.venv`，install.sh 只建软链，不复制 855 MB 环境。
+已经装过本机旧环境时：运行 `bash install.sh` 会把 `~/.local/bin/tela-*`、`~/.local/presets`、systemd 单元和桌面入口接到本仓库（旧文件自动留 `.bak-<时间>` 备份，**不会**动 `~/.tela/models` 和 `~/tela-output`）。如果复用旧 `~/tools/replica-eval/.venv`，install.sh 只建软链，不复制 855 MB 环境。
 
 检查安装 / 模型是否齐全：
 
@@ -53,9 +53,8 @@ python3 download_models.py --list                 # 查看分组、模型 id、�
 | `core` | Ref2VA INT4 DiT、FL2VA INT4 DiT、Qwen3-VL 32B INT4 文本编码器、Video/Audio VAE、Pika Ref2VA LoRA、Pika 8-step HD LoRA、H3-Image INT4 DiT、Ostris Image VAE（图片/视频共用） | ~60 GB |
 | `image` | 仅图片相关：H3-Image DiT + Ostris VAE + 共用文本编码器 + 两条图片可用 LoRA（与 `core` 有重叠） | ~27 GB |
 | `styles` | Realism People、IG/TikTok Aesthetic、Handheld、Character Swap v1.5 LoRA | ~0.5 GB |
-| `pose` | 动作迁移：Ref2VA INT8 DiT + Fun ControlNet INT8（放 `~/.tela/models`）+ SDPose Wholebody + RT-DETR（放 ComfyUI models） | ~24 GB |
-| `optional` | AnyFlow2 Ref2VA/T2VA LoRA、3D Latent Upscaler、ComfyUI Turbo LoRA | ~7 GB |
-| `all` | 以上全部 + Tela 引擎（已装则跳过） | ~99 GB |
+| `optional` | AnyFlow2 Ref2VA/T2VA LoRA、3D Latent Upscaler、Turbo LoRA（可选） | ~7 GB |
+| `all` | 以上全部 + Tela 引擎（已装则跳过） | ~72 GB |
 | `engine` | Tela v0.5.26 可执行文件（官方 GitHub release；按驱动自动选 cu134/cu128，SHA-256 校验） | ~0.5–0.6 GB |
 
 常用命令：
@@ -64,16 +63,15 @@ python3 download_models.py --list                 # 查看分组、模型 id、�
 python3 download_models.py --dry-run core styles     # 只看会下什么
 python3 download_models.py core --yes                # 只下核心
 python3 download_models.py styles --yes
-python3 download_models.py pose --yes                # 动作迁移（还需要 ComfyUI，见 §5）
 python3 download_models.py --id realism-people-lora --verify
 python3 download_models.py all --yes                 # 一键全部（含引擎）
 HF_ENDPOINT=https://hf-mirror.com python3 download_models.py core --yes
 HF_TOKEN=hf_xxx python3 download_models.py --id image-int4   # gated 仓库需要 token
-python3 download_models.py --dest-tela /data/tela-models --dest-comfyui /data/ComfyUI/models core --yes
+python3 download_models.py --dest-tela /data/tela-models core --yes
 ```
 
 行为：
-- 默认 Tela 模型目录 `$TELA_MODELS`（`~/.tela/models`），ComfyUI 目录 `$COMFYUI_MODELS` 或 `$COMFYUI_DIR/models`（`~/Documents/Github/ComfyUI/models`）。
+- 默认模型目录 `$TELA_MODELS`（`~/.tela/models`）。
 - 目标文件存在且大小一致则跳过；`.part` 断点续传；下载完校验大小与 SHA-256 后原子改名；校验失败自动重试 3 次。
 - 非交互环境需要 `--yes` 才会真正下载；`--check` 在缺文件时退出码 1（适合脚本/CI）。
 - **Sentinel7/h3 模块不进 `all`**：它们是第三方按需 LoRA（部分 NSFW），用 `tela-module list/download` 单独管理，默认拒绝 NSFW；详见 §7。
@@ -82,7 +80,7 @@ python3 download_models.py --dest-tela /data/tela-models --dest-comfyui /data/Co
 
 ## 3. 命令速查
 
-安装后 `~/.local/bin/` 下会有：`tela`（引擎二进制）、`tela-image`、`tela-motion`、`tela-pose`、`tela-module`、`hela3`、`tela-open-webui`。
+安装后 `~/.local/bin/` 下会有：`tela`（引擎二进制）、`tela-image`、`tela-motion`、`tela-module`、`hela3`、`tela-open-webui`。
 
 ### 3.1 图片（`tela-image`，MiniMax-H3-Image，RTX 3060 约 20–45 秒/张）
 
@@ -126,9 +124,6 @@ tela-motion --mode outfit --outfit-photo garment.png --video dance.mp4 --out ~/t
 # 背景替换（保留原人物；可加文字描述目标场景）
 tela-motion --mode background --background-photo scene.png --background-desc "cozy sunlit bedroom" \
   --video dance.mp4 --out ~/tela-output/bg.mp4
-
-# 动作迁移（姿态骨架 ControlNet；需 pose 模型组 + ComfyUI 8188，见 §5）
-tela-motion --mode pose --photo person.png --video dance.mp4 --out ~/tela-output/pose.mp4
 ```
 
 通用选项：
@@ -136,21 +131,10 @@ tela-motion --mode pose --photo person.png --video dance.mp4 --out ~/tela-output
 - `--preset pika|pika8|anyflow`、`--sampler/--steps/--knots`、`--size 0.92mp`、`--frames N`、`--seed`、`--prompt/--prompt-file`。
 - `--phone`：额外输出 1080p 手机感版本。
 - `--module <id[:权重[:scope]]>`：叠 Sentinel7 模块（见 §7）。
-- 精度说明：普通视频速度优先用 INT4 Ref2VA（w4a8）；`--mode pose` 自动切 INT8 Ref2VA + ControlNet；`--two-pass --refine-mode latent` 需要 `optional` 里的 3D latent upscaler，默认的 canvas refine 不需要。
-- 骨架模式单次最多 651 帧（27.1 秒），`pose` 只支持单张 `--photo`；`--two-pass` 只支持 `swap`；`outfit/background` 不接受 `--photo`。
+- 精度说明：普通视频速度优先用 INT4 Ref2VA（w4a8）；`--two-pass --refine-mode latent` 需要 `optional` 里的 3D latent upscaler，默认的 canvas refine 不需要。
+- `--two-pass` 只支持 `swap`；`outfit/background` 不接受 `--photo`。
 
-### 3.3 动作迁移（pose）额外组件
-
-`tela-motion --mode pose` / `tela-pose` 依赖 **ComfyUI**（不是 Tela 自带）做骨架提取：
-1. 已有 ComfyUI（默认 `~/Documents/Github/ComfyUI`）时，运行：
-   ```bash
-   python3 download_models.py pose --yes
-   bash scripts/setup_comfyui_pose.sh --yes   # 补 h3_tools / user/h3 / VideoHelperSuite（缺的才装）
-   ```
-2. 启动 ComfyUI（监听 `127.0.0.1:8188`，例如本机 `~/bin/comfyui-h3.sh start`）。Hela3 不重打包 ComfyUI 和 PyTorch；全新机器需自行 clone ComfyUI 并按 CUDA 装 requirements。
-3. `pose` 组会下载：`~/.tela/models` 里的 INT8 DiT + ControlNet，以及 ComfyUI models 里的 `checkpoints/sdpose_wholebody_fp16.safetensors`（1.8 GB）和 `diffusion_models/rt_detr_v4-x-hgnet_fp16.safetensors`（118 MB）。仓库 `comfyui/` 里带 h3_tools、`user_h3/build.py` 与工作流以便安装；不包含 ComfyUI 本体。
-
-### 3.4 常驻服务、WebUI 与输出
+### 3.3 常驻服务、WebUI 与输出
 
 - `tela-serve.service`：`http://127.0.0.1:8770`，常驻服务，`--start-free --vram-budget 6gb --idle-unload-seconds 300`；任务前 CLI/WebUI 会请求 `/free` 让出显存。
 - `tela-webui.service`：`http://127.0.0.1:8771/`，队列串行执行 GPU 任务（上传、表单、模块管理、下载结果）。
@@ -171,31 +155,29 @@ Hela3/
 ├── install.sh / uninstall.sh # 写入用户级 wrappers、presets、systemd、desktop、venv
 ├── hela3.py / ~/.local/bin/hela3  # 统一入口（install/download/start/status/doctor/webui/update）
 ├── scripts/
-│   ├── tela_motion.py       # 视频 swap/two-pass/pose/outfit/background
+│   ├── tela_motion.py       # 视频 swap/two-pass/outfit/background
 │   ├── tela_image.py        # 图片 t2i/portrait/outfit/background/free
-│   ├── extract_pose.py      # 调 ComfyUI SDPose+RT-DETR 出骨架视频
 │   ├── webui.py / webui.html # 本地 WebUI 后端与页面
 │   ├── outfit_mask.py / outfit_mask_frames.py / garment_cutout.py
 │   ├── bg_mask.py           # 背景替换逐帧人物遮罩
 │   ├── tela_modules.py / extended_modules.json / sync_modules.py
-│   ├── open_webui.sh / install_tela.sh / setup_comfyui_pose.sh
+│   ├── open_webui.sh / install_tela.sh
 │   └── models/              # 随仓库携带的小模型：selfie_multi.tflite、hand_landmarker.task、selfie_segmenter.tflite（~24 MB）
 ├── presets/                 # Tela recipes.json 与示例预设（install.sh 复制到 ~/.local/presets）
 ├── systemd/                 # tela-serve.service.in / tela-webui.service.in
 ├── desktop/                 # tela-webui.desktop.in
 ├── config/                  # 90-tela.conf.in
-├── comfyui/                 # 可选：h3_tools、user_h3 辅助文件（pose 模式用）
 ├── docs/tela-reference.md   # 旧版详细参考文档
 └── requirements-mask.txt    # mediapipe / opencv / numpy / pillow / scipy（遮罩 venv）
 ```
 
 安装后的路径：
-- `~/.local/bin/{tela,tela-image,tela-motion,tela-pose,tela-module,hela3,tela-open-webui}`
+- `~/.local/bin/{tela,tela-image,tela-motion,tela-module,hela3,tela-open-webui}`
 - `~/.local/presets/`（`recipes.json` 供 `tela pull`；其他为 Tela 预设示例）
 - `~/.local/share/hela3/venv` → 遮罩 Python 环境（复用旧 venv 时为软链）
 - `~/.config/systemd/user/tela-{serve,webui}.service`
-- `~/.config/environment.d/90-tela.conf`（`HELA3_HOME`、`TELA_MODELS`、`TELA_OUTPUT_DIR`、`COMFYUI_MODELS`、`TELA_RECIPES`、`TELA_MASK_PYTHON`；**下次图形登录生效**）
-- `~/.tela/models/` 与 ComfyUI models 目录保持原样（大模型不搬动，脚本直接读取）
+- `~/.config/environment.d/90-tela.conf`（`HELA3_HOME`、`TELA_MODELS`、`TELA_OUTPUT_DIR`、`TELA_RECIPES`、`TELA_MASK_PYTHON`；**下次图形登录生效**）
+- `~/.tela/models/` 保持原样（大模型不搬动，脚本直接读取）
 
 ---
 
@@ -208,8 +190,6 @@ Hela3/
 | `TELA_OUTPUT_DIR` | `~/tela-output` | 输出根目录；WebUI 输出在其下 `webui/` |
 | `TELA_RECIPES` | `~/.local/presets/recipes.json` | `tela pull` 读取的自定义 recipe |
 | `TELA_MASK_PYTHON` | `~/.local/share/hela3/venv/bin/python`（或旧 venv） | 有 mediapipe+opencv 的 Python |
-| `COMFYUI_DIR` / `COMFYUI_MODELS` | `~/Documents/Github/ComfyUI` / 其下 `models` | pose 模式骨架提取用 ComfyUI |
-| `COMFYUI_URL` | `http://127.0.0.1:8188` | ComfyUI API 地址 |
 | `TELA_SERVE_URL` | `http://127.0.0.1:8770` | CLI/WebUI 让显存前请求的 serve 地址 |
 | `TELA_WEBUI_HOST` / `TELA_WEBUI_PORT` | `127.0.0.1` / `8771` | WebUI 监听 |
 | `TELA_WEBUI_STATE` | `~/.local/state/tela-webui` | WebUI 队列/上传目录 |
@@ -225,13 +205,11 @@ Hela3/
 
 - **GPU**：RTX 3060 12 GB 已验证；默认 `--vram-budget 6gb`。**不要同时跑两个 GPU 任务**（CLI 或两个 WebUI 标签页也不行），会 OOM。WebUI 队列本身串行。
 - **内存**：30 GB 内存可跑；首次加载 32B 文本编码器较慢；常驻服务空闲 300 秒会卸载模型。
-- **磁盘**：全量模型约 99 GB（另有 ComfyUI 自身）；下载前用 `--dry-run` / `--check` 看剩余空间。`~/.tela/models` 里旧模型若是到 ComfyUI 的硬链接，不要随意删除 ComfyUI 原文件。
+- **磁盘**：全量模型约 71 GB；下载前用 `--dry-run` / `--check` 看剩余空间。`~/.tela/models` 里旧模型若与别处共享硬链接，不要随意删除原文件。
 - **命令找不到**：确认 `~/.local/bin` 在 `PATH`；或重新运行 `bash install.sh`。`tela` 版本用 `tela --version`。
 - **WebUI 显示服务未启动**：`hela3 status`；`systemctl --user status tela-serve tela-webui`；`hela3 logs serve`。
 - **换装/背景报缺 mediapipe Python**：运行 `bash install.sh`（会再准备 venv）或 `python3 -m venv ~/.local/share/hela3/venv && ~/.local/share/hela3/venv/bin/pip install -r requirements-mask.txt -i https://pypi.org/simple`，再设 `TELA_MASK_PYTHON`。
-- **pose 模式报 ComfyUI unreachable / 缺少 VHS_VideoCombine**：启动 ComfyUI（`COMFYUI_URL` 对应 8188）；运行 `bash scripts/setup_comfyui_pose.sh --yes`；确认 `pose` 组模型已下载。
 - **下载报 401/403**：仓库可能需要 `HF_TOKEN`，先在 Hugging Face 网页接受对应模型许可证；国内网络可用 `HF_ENDPOINT=https://hf-mirror.com`。
-- **不改 ComfyUI 模型**：`install.sh --comfyui-helpers` 只在缺失时复制 `h3_tools` / `user/h3` 辅助文件；不会动 ComfyUI 的模型目录或覆盖已有文件。
 - **`environment.d` 不生效**：注销重登一次；systemd 服务已在 install.sh 里写死环境变量，不依赖登录环境。
 - **维护更新**：`cd ~/Documents/Github/Hela3 && git pull --ff-only && bash install.sh`（需要时 `--restart`）；或 `hela3 update`。更新后 `hela3 doctor`。新增模型：编辑 `manifest.json`（写清 `groups/root/dest/repo/rev/path/size/sha256/license`）→ 用 `download_models.py --check` 验证 → 提交；不需要改下载器逻辑。
 
@@ -266,4 +244,4 @@ tela-motion --module <id>:0.8 ...        # 叠加到视频任务（视频专用�
 ## 9. 许可
 
 - Hela3 自研整合脚本与服务配置：MIT（见 `LICENSE`）。
-- Tela 引擎（`sfumato-ai/tela`）及 MiniMax-H3 / MiniMax-H3-Image / Qwen3-VL / SDPose / 各 LoRA 权重各自遵循上游许可证，详见 `NOTICE.md` 与各 Hugging Face / GitHub 仓库页面。模型权重不随本仓库分发。
+- Tela 引擎（`sfumato-ai/tela`）及 MiniMax-H3 / MiniMax-H3-Image / Qwen3-VL / 各 LoRA 权重各自遵循上游许可证，详见 `NOTICE.md` 与各 Hugging Face / GitHub 仓库页面。模型权重不随本仓库分发。

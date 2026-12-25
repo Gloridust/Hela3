@@ -45,7 +45,7 @@ if [ "$NO_SERVICES" -eq 0 ]; then
 fi
 
 # Remove wrappers only if they point at this repo
-for name in tela-image tela-module tela-motion tela-pose hela3; do
+for name in tela-image tela-module tela-motion hela3; do
   f="$BIN_DIR/$name"
   if [ -f "$f" ] && grep -q "HELA3_HOME=\"$REPO\"" "$f" 2>/dev/null; then
     rm -f "$f"

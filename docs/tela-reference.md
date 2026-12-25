@@ -1,11 +1,11 @@
 # Tela · MiniMax-H3 低显存引擎（RTX 3060 12 GB / 32 GB RAM）
 
-Tela（`sfumato-ai/tela`）v0.5.26，已装到 `~/.local/bin/tela`。它用 W4A8/INT4 权重 + NVMe 流式换页，把 H3 压到 12 GB 显卡上跑；显存和 ComfyUI 共用，跑之前可以关掉 ComfyUI（`~/bin/comfyui-h3.sh stop`）腾出 ~1–2 GB。
+Tela（`sfumato-ai/tela`）v0.5.26，已装到 `~/.local/bin/tela`。它用 W4A8/INT4 权重 + NVMe 流式换页，把 H3 压到 12 GB 显卡上跑。
 
 - **常驻 HTTP 服务**：`tela serve`，`systemd --user` 单元 `tela-serve.service`，监听 `127.0.0.1:8770`（`--start-free`，空闲 300 秒自动卸载显存）。
-- **图形化面板**：本地 WebUI `http://127.0.0.1:8771`，`systemd --user` 单元 `tela-webui.service`；应用菜单里搜「Tela H3 视频工作台」。两个 Tab：**视频生成**（角色迁移/换人、人物换装、背景替换、两阶段锁脸、骨架动作迁移、手机质感、Sentinel7/h3 扩展 LoRA 按需下载）与 **图片生成 · MiniMax-H3-Image**（文生图、角色写真/迁移、人物换装、背景替换、自由多图）。共享任务队列/进度/预览下载。
+- **图形化面板**：本地 WebUI `http://127.0.0.1:8771`，`systemd --user` 单元 `tela-webui.service`；应用菜单里搜「Tela H3 视频工作台」。两个 Tab：**视频生成**（角色迁移/换人、人物换装、背景替换、两阶段锁脸、手机质感、Sentinel7/h3 扩展 LoRA 按需下载）与 **图片生成 · MiniMax-H3-Image**（文生图、角色写真/迁移、人物换装、背景替换、自由多图）。共享任务队列/进度/预览下载。
 
-> 原来的 ComfyUI 整套东西**没有动**：模型仍是 `~/Documents/Github/ComfyUI/models/` 的原文件，Tela 只是用**硬链接**复用了同一批权重（改/删一份不影响另一份）。
+> 模型权重不随仓库分发；本机旧环境里的原文件保持不动，Tela 根目录 `~/.tela/models/` 独立存放所需模型。
 
 ## 1. 目录与已装模型
 
@@ -16,16 +16,13 @@ Tela（`sfumato-ai/tela`）v0.5.26，已装到 `~/.local/bin/tela`。它用 W4A8
   diffusion_models/
     minimax-h3-ref2va-int4.safetensors                         11.77 GB  Ref2VA 主模型（照片/视频参考换人）
     minimax-h3-fl2va-int4.safetensors                          11.77 GB  FL2VA 主模型（首尾帧 / I2V / T2V）
-    minimax_h3_ref2va_pruned_int8_convrot.safetensors          20.97 GB  Ref2VA INT8（骨架 ControlNet 必须用 INT8）
     minimax-h3-image-int4.safetensors                          11.78 GB  MiniMax-H3-Image INT4（图片生成/编辑，16MP 静帧）
   text_encoders/
     qwen3vl_32b_minimax_h3_int4.safetensors                    14.73 GB  Qwen3-VL 32B W4A8 文本/视觉编码器
-  vae/                                                         (硬链接自 ComfyUI)
+  vae/
     minimax_h3_video_vae_int8_convrot.safetensors              2.81 GB
     minimax_h3_audio_vae_fp32.safetensors                      605 MB
     ostris_h3_image_vae_fp16.safetensors                       1.17 GB   Ostris 2D Image VAE（H3-Image 静帧解码用）
-  model_patches/
-    minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors  4.53 GB  骨架/深度/边缘 ControlNet
   latent_upscale_models/
     minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors    691 MB   3D 潜空间放大（1.5MP 二采）
   loras/
@@ -44,7 +41,6 @@ Tela（`sfumato-ai/tela`）v0.5.26，已装到 `~/.local/bin/tela`。它用 W4A8
 环境（已写进 `~/.config/environment.d/90-tela.conf`、`~/.zshrc`、`~/.bashrc`）：
 
 ```bash
-export COMFYUI_MODELS="/home/gloridust/Documents/Github/ComfyUI/models"
 export TELA_OUTPUT_DIR="$HOME/tela-output"
 ```
 
@@ -54,10 +50,9 @@ export TELA_OUTPUT_DIR="$HOME/tela-output"
 
 | 命令 / 文件 | 作用 |
 |---|---|
-| `tela-motion` | 照片（可多张）+ 舞蹈/动作视频：默认 Ref2VA 换人；`--mode outfit` 人物换装（逐帧衣服遮罩重绘，只换衣服）；`--mode background` 背景替换（蒙版重绘）；`--two-pass` 两阶段锁脸精修；`--mode pose` 骨架引导；`--phone` 输出抖音手机质感 |
-| `tela-pose` | 从视频抽 OpenPose 风格骨架视频（SDPose + RT-DETR，跑 ComfyUI；WebUI 骨架模式会自动启停 ComfyUI） |
+| `tela-motion` | 照片（可多张）+ 舞蹈/动作视频：默认 Ref2VA 换人；`--mode outfit` 人物换装（逐帧衣服遮罩重绘，只换衣服）；`--mode background` 背景替换（蒙版重绘）；`--two-pass` 两阶段锁脸精修；`--phone` 输出抖音手机质感 |
 | `tela-image` | MiniMax-H3-Image 图片生成/编辑（T2I、角色写真、人物换装（遮罩重绘只换衣服）、背景替换、自由多图；`--look natural|real|tiktok`，`real`/`--realism` 叠加 Realism People LoRA 0.6 + 实拍描述，`tiktok` 叠加 Realism 0.5 + IG/TikTok 0.5 + 手机随手拍描述） |
-| `tela serve` | 常驻 OpenAI 兼容 HTTP 服务（`127.0.0.1:8770`），模型/缓存热着，供 API 或 ComfyUI 薄节点调用；WebUI 每次出片前会让它 `/free` 卸载显存 |
+| `tela serve` | 常驻 OpenAI 兼容 HTTP 服务（`127.0.0.1:8770`），模型/缓存热着，供 API 调用；WebUI 每次出片前会让它 `/free` 卸载显存 |
 | `~/tools/tela/webui.py` + `webui.html` | 本地 WebUI 后端/前端，监听 `127.0.0.1:8771`（纯 Python 标准库，无额外依赖） |
 | `~/tools/tela/bg_mask.py` + `models/selfie_segmenter.tflite` | 背景替换用的人物蒙版生成（MediaPipe Selfie Segmenter；用 `~/tools/replica-eval/.venv/bin/python`，可用 `TELA_MASK_PYTHON` 换环境） |
 | `~/tools/tela/outfit_mask.py` + `outfit_mask_frames.py` + `garment_cutout.py` + `models/{selfie_multi.tflite,hand_landmarker.task}` | 人物换装：单帧/逐帧衣服遮罩（脸、眼镜、手、背景保持像素不变）+ 服装参考图裁成「纯衣服」cutout（去掉参考图里的人脸/手/背景）；同样用 mediapipe venv |
@@ -209,35 +204,7 @@ tela-motion \
 - 10 秒 243 帧在 3060 上会很久（5090 都分层跑）；先用 `--frames 39` / `73` / `107` 小样确认人物/动作/锁定正常，再跑整段。`--keep-stage1` 保留一采中间文件，方便只重跑二采。
 - 如果一采用 lcm 8 步不配 Pika 的 6 步 knots（X 的写法），脚本在 `--preset pika8` 下**不传 `--knots`**、只传 `--shift 12/3 --steps 8`；想严格用 Pika 官方 6 步就 `--preset pika`。
 
-### 3.3 骨架引导（ControlNet，必须 INT8 主模型）
-
-**重要限制（Tela 源码写死）**：`--controlnet` 只支持 INT8/BF16 DiT，**不能和 INT4 主模型一起用**；而且要求单遍（不能开 `--step-cache`、`--ref-cache`、`pcrg`、`--window-frames`、`--canvas` 等）。所以骨架模式已自动切到 INT8 权重 `minimax_h3_ref2va_pruned_int8_convrot.safetensors`（21 GB，靠 NVMe 流式 + 6 GB 显存预算）并且文本编码器仍用 W4A8 INT4 省显存。
-
-1) 先抽骨架（脚本已实测：`dancer_field_pose.mp4` 39 帧 → 1024×586 39 帧 H.264，36 秒，含模型首次加载）：
-
-```bash
-~/bin/comfyui-h3.sh start      # 需要 ComfyUI 的 SDPose 节点
-tela-pose ~/Videos/dance.mp4 -o ~/Videos/dance-pose.mp4 --frames 107
-```
-
-`tela-pose` 用 ComfyUI 里的 `SDPose wholebody` + `RT-DETR`（`sdpose_wholebody_fp16.safetensors`），把单个人体转成 Fun ControlNet 能吃的骨架视频（黑底彩色骨架，1024 长边，24fps）。默认取整段并对齐到 `17k+5`、最多 651 帧（27.1s，因为 ControlNet 不支持窗口）；想只取一段用 `--frames`、`--start`。多人场景默认只取最大的一人（`--max-detections` 可改）。
-
-2) 用骨架驱动照片里的人：
-
-```bash
-tela-motion --mode pose \
-  --photo ~/Photos/person.png \
-  --video ~/Videos/dance.mp4 \
-  --pose-video ~/Videos/dance-pose.mp4 \
-  --frames 107 \
-  --out ~/tela-output/dance-pose.mp4
-```
-
-骨架模式会自动用 INT8 主模型 + `minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot:1.0:0.0:1.0` + `--control`（`--controlnet-strength` 可调，默认 1.0 从头到尾），原舞蹈视频的音轨通过 `--audio <video>` 保留。想换采样可传 `--sampler/--steps`、`--realism/--tiktok/--handheld` 等；骨架模式不能用 `--two-pass`（ControlNet 与两段潜空间放大互斥）。
-
-ComfyUI 里原本就有一套已经调好的动作迁移工作流（`ComfyUI/user/h3/api/motion_transfer.api.json` + `H3PoseAlign` 对齐骨架到照片里人物的位置/脚底），也能直接用；配合 `--look real` 与 `--phone` 可以达到写实质感。Tela 骨架模式目前不做 `H3PoseAlign` 那种自动对齐——照片尽量用全身、构图接近的原视频；否则骨架大小/位置会按 `--control` 的中心裁切直接套到画面。
-
-### 3.4 写实 / 抖音质感：LoRA、提示词、手机后处理
+### 3.3 写实 / 抖音质感：LoRA、提示词、手机后处理
 
 已有可用的本地 LoRA（无需再下载）：
 
@@ -266,7 +233,7 @@ scale 长边→1080（lanczos，竖屏→竖屏 1080、横屏→高 1080 裁 16:
 
 `tela-motion --phone` 会在原输出旁生成 `<name>-phone.mp4`，不会改原片。想自己调色/加字幕，可先出 `--crf 12` 的母版再用 ffmpeg 做手机化。
 
-### 3.5 多人替换（多张参考照）
+### 3.4 多人替换（多张参考照）
 
 `--photo` 可以重复多次（WebUI 里最多 4 张），第 i 张照片自动对应 `<Picture i>`，视频仍是 `<Video 1>`；内置六段式 Prompt 会把每个 `<Subject i>` 绑定到对应照片，并用 `--hint` 说明它替换画面里的哪个人。
 
@@ -280,13 +247,13 @@ tela-motion \
 ```
 
 - `--hint` 按 `--photo` 出现顺序一一对应，可只给部分；不填时双人默认「左边的人 / 右边的人」，三人默认「左 / 中 / 右」，但**强烈建议明确写位置+服装/发型**（英文更稳）。
-- `--two-pass` 直接支持多人（两遍都会带全部人物参考照）；`--mode pose` 骨架模式目前只支持 1 张照片。
+- `--two-pass` 直接支持多人（两遍都会带全部人物参考照）。
 - 限制：多参考 Ref2VA 不是逐人脸检测替换，模型靠 prompt 理解「照片 ↔ 视频里的人」。**2 人**一般可用；**3 人及以上**、交叉走位、遮挡、背身/侧脸多时容易身份混淆、漏换或特征融合。最稳的方案是按镜头拆开，或逐个用 `tela render --canvas/--mask` 区域重绘；需要时再扩展遮罩流程。
 - 自定义 Prompt 可用 `--prompt-file` 覆盖内置模板（此时请自己写清 `<Subject i>`、`<Picture i>`、`<Video 1>` 的对应关系）。
 
-### 3.6 视频常用功能：人物换装 / 背景替换 / 角色迁移
+### 3.5 视频常用功能：人物换装 / 背景替换 / 角色迁移
 
-WebUI 视频页「生成方式 / 常用功能」提供 5 种模式（CLI 对应 `tela-motion --mode ...`）：
+WebUI 视频页「生成方式 / 常用功能」提供 4 种模式（CLI 对应 `tela-motion --mode ...`）：
 
 | 功能 | WebUI / CLI | 输入 | 引用绑定 |
 |---|---|---|---|
@@ -294,7 +261,6 @@ WebUI 视频页「生成方式 / 常用功能」提供 5 种模式（CLI 对应 
 | 人物换装（只换衣服） | `--mode outfit --outfit-photo 服装图` | 视频 + 服装参考图（必填，不收人物照） | 原视频作 canvas，逐帧衣服遮罩；服装 cutout = `<Picture 1>` |
 | 背景替换 | `--mode background --background-photo 背景图 [--background-desc 描述]` | 视频 + 背景参考图（必填；保留视频原人物） | 背景 `<Picture 1>`；用 MediaPipe 人物蒙版 + `--canvas/--mask` 只重绘背景 |
 | 两阶段锁脸 | `--two-pass` | 视频 + 人物照 | 一采 0.70mp 换人 + 二采 1.5mp 精修 |
-| 骨架动作迁移 | `--mode pose` | 视频 + 1 张人物照 | 骨架 ControlNet |
 
 ```bash
 # 人物换装（只换衣服：保留视频原人物脸/动作/背景/原声，不换人；要换人用默认 swap 模式）
@@ -318,7 +284,7 @@ tela-motion --mode background \
 - 写实质感：视频页「真实质感」下拉内置 Realism People（`--look real`）与 TikTok（Realism + IG/TikTok aesthetic + Handheld）；图片页也有「质感」下拉（`自然` / `真人实拍` = Realism People 0.6 / `手机随手拍` = Realism 0.5 + IG/TikTok 0.5），对应 `tela-image --look`。Sentinel7/h3 目录没有通用的非成人写实图片模块（写实类只有两个 NSFW，默认隐藏；扩展模块只叠加到视频任务）。
 - 限制：服装/蒙版边缘极复杂、遮挡严重时可能需重跑或换参考图；背景替换依赖人物蒙版，多人/大幅遮挡场景可能把部分背景锁在蒙版里。
 
-### 3.7 扩展模块（Sentinel7/h3 可选 LoRA，按需下载）
+### 3.6 扩展模块（Sentinel7/h3 可选 LoRA，按需下载）
 
 来自 <https://huggingface.co/Sentinel7/h3>（标注 `not-for-all-audiences`，106 个 LoRA、共 43 GB）。本机**不预装**，只在选中时按需下载单个文件到 `~/.tela/models/loras/sentinel7/<id>__<name>.safetensors`；目录里的 106 条元数据已缓存，默认只展示 12 个非成人模块，其余 94 个成人向模块默认隐藏（`--all` 或 WebUI 勾选「显示成人向」，下载/提交前仍需确认）。
 
@@ -337,7 +303,7 @@ tela-module remove <id>                      # 删除本地文件（保留目录
 tela-module path 3412620                     # 打印（必要时先下载）本地路径
 ```
 
-**在换人 / 两阶段 / 骨架命令里叠加**（`--module` 可重复；可写 `ID[:权重[:scope]]`，权重默认取模块推荐值，scope 默认 `branch`）：
+**在换人 / 两阶段 / 换装 / 背景命令里叠加**（`--module` 可重复；可写 `ID[:权重[:scope]]`，权重默认取模块推荐值，scope 默认 `branch`）：
 
 ```bash
 tela-motion --photo mepose.WEBP --video dance.mp4 --frames 107 \
@@ -384,13 +350,13 @@ curl -s -X POST http://127.0.0.1:8770/v1/videos \
 - 后端：`~/tools/tela/webui.py`（Python 3 标准库，无 pip 依赖），状态目录 `~/.local/state/tela-webui/`（`jobs.json` + 上传文件），输出目录 `~/tela-output/webui/<任务id>/`
 - 功能：
   - **顶部两个 Tab**：`视频生成` / `图片生成 · H3-Image`；任务队列在右侧常驻，视频与图片任务顺序执行
-  - 视频页：上传参考视频 + 人物照片（角色迁移/两阶段最多 4 张，骨架仅 1 张；换装/背景模式不需要人物照且隐藏照片区）；多张照片时每张有「位置说明」（`--hint`）
-  - 视频生成方式：**角色迁移 / 换人**、**人物换装**、**背景替换**、两阶段锁脸、骨架动作迁移（骨架模式自动起停 ComfyUI，只支持 1 张照片）；换装模式出现「服装参考图」上传槽并隐藏人物照片区（只换衣服保留原人物），背景模式出现「背景参考图 + 背景描述（可选）」并隐藏人物照片区（保留视频原人物）
+  - 视频页：上传参考视频 + 人物照片（角色迁移/两阶段最多 4 张；换装/背景模式不需要人物照且隐藏照片区）；多张照片时每张有「位置说明」（`--hint`）
+  - 视频生成方式：**角色迁移 / 换人**、**人物换装**、**背景替换**、两阶段锁脸；换装模式出现「服装参考图」上传槽并隐藏人物照片区（只换衣服保留原人物），背景模式出现「背景参考图 + 背景描述（可选）」并隐藏人物照片区（保留视频原人物）
   - 图片页：文生图 T2I / 参考图改图（角色写真·迁移、人物换装、背景替换、自由多图）；参考图槽显示 `<Picture N>` 编号；推荐模板（换装模板按遮罩重绘改写：`<Picture 1>` 仅作服装参考、保留人物脸/手/背景）、质感下拉（默认自然 / 真人实拍 / 手机随手拍）、尺寸预设 + 自定义 WxH、种子
   - 选项：预设、写实质感、尺寸、帧数（留空自动对齐 17k+5）、种子、手机 1080p 版、自定义 Prompt、二采尺寸
   - **扩展模块**：搜索/分类筛选、默认隐藏成人向（勾选后显示）、单个下载（带进度条、可删除/续传）、选择后调权重（默认推荐值，0.05–1.5），随任务传给 `tela-motion --module`
   - 单任务顺序队列、实时状态/进度/日志、取消任务、成片与手机版在线预览和下载；任务记录重启后保留
-  - 顶部显示 `tela serve` / ComfyUI 状态，可一键让 `tela serve` 释放显存
+  - 顶部显示 `tela serve` 状态，可一键让 `tela serve` 释放显存
 - 常用管理命令：
 
 ```bash
@@ -402,43 +368,40 @@ journalctl --user -u tela-webui -f
 ## 5. 12 GB 显存 / RTX 3060 经验
 
 - 用 `--vram-budget 6gb`（脚本默认）；卡上常驻浏览器/语音模型会占 4 GB 左右，`tela doctor` 会显示 `free`。真的很紧可 `4gb`（更慢，但能跑）。
-- 第一次跑会花时间载入/转换/缓存（text encoder 14.7 GB + DiT 11.8 GB；INT8 21 GB 走 NVMe），之后会复用 `~/.cache/tela/w4a4` 的缓存。`~/.cache/tela/spill` 可删。
-- 时间：3060 上 5 秒（107–124 帧）0.7–0.92 MP 的 6 步 Pika / 4 步 AnyFlow 通常几分钟级；10 秒 243 帧或 INT8 21 GB 流式会明显更久。先用小 `--frames` + `--size 0.70mp` 试通再拉长。
+- 第一次跑会花时间载入/转换/缓存（text encoder 14.7 GB + DiT 11.8 GB），之后会复用 `~/.cache/tela/w4a4` 的缓存。`~/.cache/tela/spill` 可删。
+- 时间：3060 上 5 秒（107–124 帧）0.7–0.92 MP 的 6 步 Pika / 4 步 AnyFlow 通常几分钟级；10 秒 243 帧会明显更久。先用小 `--frames` + `--size 0.70mp` 试通再拉长。
 - 显存不够时 Tela 会自动窗口化（`--window-frames`），窗口化会关掉 `--ref-cache`/`--step-cache`；Ref2VA 长视频可显式 `--window-frames 124 --window-blend pin`（不要用 `average`/`warmup` 配 `dpmpp_*`/`er_sde` 等单步历史采样器）。
 - 采样器：`lcm`（Pika 6 步）、`euler`（AnyFlow 4 步、LightX2V 8 步、精修）、`piflow`、`res_multistep`、`dpmpp_2m` 等；`--steps` 和 `--knots` 不要同时给（除非用官方 knots 的预设写法）。
-- 磁盘：当前 `~/.tela/models` 约 70 GB（含 21 GB INT8）；不够时可删 `minimax_h3_ref2va_pruned_int8_convrot.safetensors`（放弃 Tela 骨架模式，ComfyUI 骨架仍可用）和 `~/.cache/wowtype-lm` 等无关缓存。
+- 磁盘：当前 `~/.tela/models` 约 71 GB；下载前用 `download_models.py --check` 看是否齐全。
 
 ## 6. 已验证 / 回滚
 
 实测记录（2026-12-25，RTX 3060 12 GB，`--vram-budget 6gb`，`--preview off`）：
 
-- **模型完备性**：`tela pull ref2va --quant dit=w4a8 --quant text=w4a8 --offline` 4/4 `[ok]`；`tela doctor` 识别 3 个主模型（Ref2VA INT4 / FL2VA INT4 / Ref2VA INT8）、text_encoder=1、vae=2、lora=10，ffmpeg ok。全部下载完成后磁盘剩约 27–28 GiB。
+- **模型完备性**：`tela pull ref2va --quant dit=w4a8 --quant text=w4a8 --offline` 4/4 `[ok]`；`tela doctor` 识别 2 个主模型（Ref2VA INT4 / FL2VA INT4）、text_encoder=1、vae=2、lora=10，ffmpeg ok。
 - **Ref2VA 换人（单遍 Pika 6 步）**：5 帧 544×960（0.50 MP）约 38–53 秒；22 帧 640×1152（0.70 MP）约 91 秒（DiT 63.5s + 编解码）。`--ref photo:0.92mp --ref video` + 6 段模板 prompt 正常换人并保留舞蹈动作/原声。
 - **用户测试素材**（`~/Downloads/comfy-test-source/mepose.WEBP` + `video_双马尾_0.mp4`，`--look real --phone --frames 73 --size 0.70mp`）：73 帧 640×1152、3.04 秒、232 秒（DiT 179s / 解码 22s / 编码 13s）；人脸、眼镜、发型、黑色露肩衣服都换成 mepose 的人，动作/手势/节奏来自双马尾视频；`-phone.mp4` 输出 1080×1920 8.1 MB。产物在 `~/tela-output/test-mepose-swap-73f.mp4` / `-phone.mp4`。
 - **照片选取教训**：用 1344×896 的纯脸部特写（`example_freckled_curly_girl.png`）去换街头全身舞者时，模型没有换脸（保留了原舞者）；换成竖构图半身/全身照（`ref_person_gesture.png` 或 `mepose.WEBP`）立即正常。**换人请用与目标视频景别相近的竖构图半身/全身照，不要用大头特写。**
 - **风格 LoRA 叠加**：Pika 6 步 + Realism 0.5 + TikTok 0.6 + Handheld 1.2 + Character Swap 0.65 同时加载成功（5 帧 0.50 MP / 44 秒）。
 - **FL2VA 首尾帧**：INT4 FL2VA + 本地硬链接的 LightX2V 8 步 LoRA（`:branch`）+ 首帧/尾帧各一张，5 帧 736×1312（0.92 MP）72 秒，关键帧编码 568 ms，输出正常无音轨（`--audio none`）。
 - **两阶段 `--two-pass`（X 帖子流程）**：一采 Pika 8 步 lcm + Character Swap 0.65（5 帧 512×896，45 秒）；二采 `--canvas stage1.mp4 --denoise 0.28 --steps 4 --sampler euler --lora pika_h3_flex_turbo_8step_hd_ref2va:0.6:branch --ref photo` 仅喂参考图（5 帧，29 秒，采样仅 3.8 秒）；两遍产物与音频都正常。
-- **骨架 `--mode pose`（ControlNet）**：`--checkpoint minimax_h3_ref2va_pruned_int8_convrot.safetensors --quant dit=int8 --quant text=w4a8`（文本编码器可以继续用 INT4，已实测通过）+ `--controlnet minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot:1.0:0.0:1.0 --control pose.mp4`，5 帧 960×544（0.50 MP）76 秒；50/50 块流式读 NVMe，峰值显存 5.12 GiB；输出画面按骨架动作生成。`tela-pose` 抽骨架实测见上（36 秒 / 39 帧）。
 - **手机后处理 `--phone`**：在真实测试输出上跑通，1080×1920 + AAC 192k + faststart；ffmpeg 滤镜链在本机 ffmpeg 8.0.1 验证无报错。
 - **完整视频 260 帧**（`mepose.WEBP` + `video_双马尾_0.mp4`，`--frames 260 --size 0.70mp --preset pika --look real --phone`）：260 帧 10.83 秒、640×1152、H.264 + AAC，**1350.1 秒（22.5 分钟）**，自动 3 窗口联合（每步 170–277 秒），DiT 1245.1s / encode 25.3s / decode 49.4s，峰值显存 5.21 GiB；`-phone.mp4` 为 1080×1920 26 MB。抽帧检查 0.5/4.5/5.0/9.0/10.5 秒，人脸、眼镜、发型与服装全程一致，窗口接缝正常。产物 `~/tela-output/test-mepose-swap-full.mp4` / `-phone.mp4`。
 - **多人替换**：`tela-motion` 支持重复 `--photo` + 每张对应 `--hint`，内置 `<Subject N>` / `<Picture N>` 六段式 Prompt；CLI `--dry-run` 和 WebUI 多照片上传、提示词、`--module` 参数构建均验证通过。**双人 107f 完整出片尚未跑完**（首轮因 0.92MP 长任务占用 GPU 推迟，补测时被取消），需要时用 WebUI 或 `/tmp/test-webui-multi.mjs` 补测（素材 `ComfyUI/input/three_dance.mp4`，`kt.png` + `mepose.WEBP`）。
-- **常驻服务 / WebUI**：`tela-serve.service`（8770，start-free，`/health` 200、`/v1/models` 3 个模型）；`POST /v1/videos` 实测 `refs=[ref_person_gesture.png:0.92mp, example_street_dancer.mp4]` 5 帧 544×960，35.3 秒完成，输出 185 KB。`tela-webui.service`（8771）headless Chrome 验证：两个 Tab、5 种视频模式、扩展模块搜索/下载/选中/权重、图片页玩法/参考图槽/模板、队列状态、输出预览和下载均无控制台错误。WebUI 端到端图片任务：人物换装（2 参考图，1024×1024，seed 42，`--realism`）约 43 秒，任务卡显示 `<img>` 预览和下载（`/tmp/webui-image-done.png`）；`tela serve` 与 CLI 渲染前自动 `/free`。
+- **常驻服务 / WebUI**：`tela-serve.service`（8770，start-free，`/health` 200、`/v1/models` 3 个模型）；`POST /v1/videos` 实测 `refs=[ref_person_gesture.png:0.92mp, example_street_dancer.mp4]` 5 帧 544×960，35.3 秒完成，输出 185 KB。`tela-webui.service`（8771）headless Chrome 验证：两个 Tab、4 种视频模式、扩展模块搜索/下载/选中/权重、图片页玩法/参考图槽/模板、队列状态、输出预览和下载均无控制台错误。WebUI 端到端图片任务：人物换装（2 参考图，1024×1024，seed 42，`--realism`）约 43 秒，任务卡显示 `<img>` 预览和下载（`/tmp/webui-image-done.png`）；`tela serve` 与 CLI 渲染前自动 `/free`。
 - **图片生成（H3-Image）**：模型下载 `minimax-h3-image-int4.safetensors`（11.78 GB）+ `ostris_h3_image_vae_fp16.safetensors`（1.17 GB，2D Image VAE）。T2I 1024×1024 实测 **18.9 秒**（DiT 5.6s，VAE 0.4s，peak 5.00 GiB），输出正常；**人物换装（遮罩重绘）** 928×1664 25.5 秒，只换衣服保留脸/眼镜/手/姿势/背景（`test-image-outfit-fixed2.png`）；**角色写真** natural 29.5 秒保留眼镜五官（`test-image-portrait-natural.png`），real LoRA 33.7 秒会弱化眼镜；**背景替换** real 43.7 秒保留人物与姿势、换成参考卧室（`test-image-background-real.png`）；自由多图走同一参考图路径。
 - **视频常用功能**：`--mode outfit`（人物换装，遮罩重绘）`video_双马尾_0.mp4` 5f 0.70mp 37.5 秒，peak ~5.0 GiB，原人物脸/动作/背景/原声保留，衣服换成参考里的白色背心，输出 `~/tela-output/test-video-outfit-masked-5f.mp4`；旧 Ref2VA 方式实测不换衣服已废弃。`--mode background`（背景替换）用 MediaPipe Selfie Segmenter 生成逐帧人物蒙版（5 帧 1.21 秒，约 0.03 秒/帧）+ Tela `--canvas/--mask`。**最终版 `--background-desc` 实测通过**：`video_双马尾_0.mp4` 5f 0.70mp，42.5 秒，peak 5.04 GiB，原人物（脸/眼镜/衣服/动作）完整保留，背景从房间换成参考图里的卧室（橙色窗帘/床/木地板），输出 `~/tela-output/test-background-desc-5f.mp4`；WebUI 的「背景参考图 + 背景描述」已接通后端（旧标签页曾用前端兜底拼 Prompt）。
 - **20.75 秒长视频实测**：WebUI 默认 0.92MP（→800×1216）、498 帧、Pika 6 步自动切成 28 个 39 帧窗口，总耗时 **3261 秒（54.4 分钟）**，6 步采样 3069 秒（596/584/474/472/469/469 秒），峰值显存 5.21 GiB。对比 10.83 秒 0.70MP（260 帧、3 窗口）22.5 分钟；15 秒 0.70MP 预计 35–45 分钟，0.92MP 约 55–65 分钟。
 - **扩展模块（Sentinel7/h3）**：目录 106 个/42.96 GB（12 个非成人模块 + 94 个成人向默认隐藏）；`tela-module list/info` 正常；WebUI 下载 BFS 角色替换 v1.1（80.7 MB）成功；NSFW 未确认时 `/api/modules/download` 返回 400。**实拍渲染已验证**：WebUI 勾选 BFS v1.1 ×0.8（5f、0.50MP）成功加载 `lora_branch attached ... 1971.6 MiB` 并出片（54.8 秒，peak 5.18 GiB），输出 `~/tela-output/webui/20261225-042654-c21ae2/three_dance-swap.mp4`。顺带修了 WebUI 一个 bug：选中扩展模块时提示文字被当成阻塞项，导致「加入队列」按钮永久禁用；已把选中模块数改为非阻塞提示并实测提交成功。
 - **图片质感 LoRA 实测**：H3-Image + `h3-realism-people...:0.6:branch` 加载成功（104 factor pairs / 125 MiB，1MP 23.7 秒），对比无 LoRA 画面细节/对比略高；`--look tiktok`（Realism 0.5 + IG/TikTok 0.5）也验证可加载出图。注意写实 LoRA 在 portrait 上可能弱化眼镜/发色，默认质感已改为 natural；换装/背景用遮罩或强保留上下文，real 也正常。
 
-备注：`~/.cache/tela` 约 100 MB（prompt cache）；`~/.tela/models` 约 78 GB。如果不打算用 Tela 的 ControlNet 骨架模式，可以删掉 `~/.tela/models/diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors`（20.97 GB）腾空间；ComfyUI 的骨架迁移工作流仍可照常用。
+备注：`~/.cache/tela` 约 100 MB（prompt cache）；`~/.tela/models` 约 71 GB。
 
 回滚（卸载 Tela 相关）：
 ```bash
 # 停服务（记得先 export XDG_RUNTIME_DIR / DBUS_SESSION_BUS_ADDRESS）
 systemctl --user disable --now tela-webui.service tela-serve.service
-# 停 ComfyUI（如果为抽骨架开的）
-~/bin/comfyui-h3.sh stop
-rm -f ~/.local/bin/tela ~/.local/bin/tela-motion ~/.local/bin/tela-pose ~/.local/bin/tela-image ~/.local/bin/tela-module
+rm -f ~/.local/bin/tela ~/.local/bin/tela-motion ~/.local/bin/tela-image ~/.local/bin/tela-module
 rm -f ~/.config/systemd/user/tela-serve.service ~/.config/systemd/user/tela-webui.service
 rm -f ~/.local/share/applications/tela-webui.desktop
 systemctl --user daemon-reload

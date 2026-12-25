@@ -221,12 +221,11 @@
     <div class="logo">H3</div>
     <div>
       <h1>Tela H3 · 视频工作台</h1>
-      <p class="sub">MiniMax-H3 视频（换人 / 换装 / 背景替换 / 两阶段 / 骨架）· H3-Image 图片 · 手机质感</p>
+      <p class="sub">MiniMax-H3 视频（换人 / 换装 / 背景替换 / 两阶段）· H3-Image 图片 · 手机质感</p>
     </div>
   </div>
   <div class="status-row">
     <span class="pill" title="tela serve 常驻服务 (127.0.0.1:8770)"><span id="serveDot" class="dot"></span><span id="serveText">Tela serve: 检查中</span></span>
-    <span class="pill" title="ComfyUI (127.0.0.1:8188) 仅在骨架模式自动启停"><span id="comfyDot" class="dot"></span><span id="comfyText">ComfyUI: 检查中</span></span>
     <button class="btn small" id="freeBtn" title="让 tela serve 卸载显存，腾给 WebUI 渲染">释放 serve 显存</button>
   </div>
 </header>
@@ -293,7 +292,6 @@
         <button data-mode="outfit">人物换装</button>
         <button data-mode="background">背景替换</button>
         <button data-mode="two-pass">两阶段锁脸</button>
-        <button data-mode="pose">骨架动作迁移</button>
       </div>
       <div class="muted mode-desc" id="modeDesc"></div>
 
@@ -518,12 +516,11 @@ const MODE_DESC = {
   swap: '角色迁移 / 换人：把参考视频里的表演者换成你上传的人物照片（可多人，最多 4 张），保留视频动作、镜头和原声；速度快。',
   outfit: '人物换装：逐帧衣服遮罩重绘，只把视频里人物的衣服换成「服装参考图」里的款式，脸/动作/背景/原声保持不变（不换人；要换人用角色迁移）。',
   background: '背景替换（遮罩重绘）：保留视频原人物与动作，用人物蒙版锁住人物、只把背景重绘成「背景参考图」里的场景。建议填背景描述写清场景/光线，效果更稳。',
-  'two-pass': '两阶段锁脸：一采 0.70mp 换人（Pika + character_swap），二采 1.5mp 低去噪精修（Pika 8-step HD）。更稳但更慢。',
-  pose: '骨架动作迁移：用 ComfyUI 的 SDPose 提取骨架，再走 Fun ControlNet 引导；目前只支持 1 张人物照，单次最多 651 帧。'
+  'two-pass': '两阶段锁脸：一采 0.70mp 换人（Pika + character_swap），二采 1.5mp 低去噪精修（Pika 8-step HD）。更稳但更慢。'
 };
 function maxPhotosForMode(mode = state.mode) {
   if (mode === 'background' || mode === 'outfit') return 0;
-  return mode === 'pose' ? 1 : 4;
+  return 4;
 }
 function currentModeRef() {
   return state.modeRefs[state.mode] || null;
@@ -586,7 +583,7 @@ function renderPhotos() {
     } else if (state.mode === 'background') {
       title.textContent = '人物照片（背景替换保持视频原人物）';
     } else {
-      title.textContent = state.mode === 'pose' ? '人物照片（1 张）' : '人物照片（可多人，最多 4 张）';
+      title.textContent = '人物照片（可多人，最多 4 张）';
     }
   }
   let help;
@@ -596,8 +593,6 @@ function renderPhotos() {
     help = '逐帧衣服遮罩只重绘衣服：保留原人物脸/动作/背景/原声；要换人请用「角色迁移」。';
   } else if (state.mode === 'background') {
     help = '背景替换始终保留视频里的原人物（人物照槽不使用）。';
-  } else if (state.mode === 'pose') {
-    help = '骨架动作迁移只看姿态，传 1 张竖构图半身/全身照即可。';
   } else {
     help = '单人换人传 1 张竖构图半身/全身照；多人替换按顺序添加，并在下方写清照片对应画面里的谁。';
   }
@@ -738,12 +733,11 @@ async function setModeRefFile(file) {
 function updateSubmitHint() {
   const blockers = [];
   if (!state.video) blockers.push('还需上传视频');
-  const needsPhoto = ['swap', 'two-pass', 'pose'].includes(state.mode);
+  const needsPhoto = ['swap', 'two-pass'].includes(state.mode);
   if (needsPhoto && !state.photos.length) blockers.push('还需上传人物照片');
   if ((state.mode === 'outfit' || state.mode === 'background') && !currentModeRef()) {
     blockers.push(state.mode === 'outfit' ? '还需上传服装参考图' : '还需上传背景参考图');
   }
-  if (state.mode === 'pose' && state.photos.length > 1) blockers.push('骨架模式仅支持 1 张照片');
   if (state.uploading) blockers.push('正在上传…');
   const notes = [];
   const nMod = state.selectedModules.size;
@@ -755,13 +749,12 @@ function updateSubmitHint() {
 
 async function submitJob() {
   if (!state.video) { toast('请先上传视频', true); return; }
-  const needsPhoto = ['swap', 'two-pass', 'pose'].includes(state.mode);
+  const needsPhoto = ['swap', 'two-pass'].includes(state.mode);
   if (needsPhoto && !state.photos.length) { toast('请先上传人物照片', true); return; }
   if ((state.mode === 'outfit' || state.mode === 'background') && !currentModeRef()) {
     toast(state.mode === 'outfit' ? '请上传服装参考图' : '请上传背景参考图', true); return;
   }
   if (state.uploading) { toast('还在上传，请稍候', true); return; }
-  if (state.mode === 'pose' && state.photos.length > 1) { toast('骨架模式只支持 1 张人物照片', true); return; }
   let videoPrompt = $('prompt').value;
   if (state.mode === 'background' && !videoPrompt.trim()) {
     const desc = $('bgDesc').value.trim();
@@ -1298,8 +1291,6 @@ async function refreshStatus() {
     $('serveText').textContent = serveOk
       ? `Tela serve: 在线${d.serve.vram_loaded ? ' · 显存已载入' : ' · 空闲'}`
       : 'Tela serve: 离线';
-    $('comfyDot').className = 'dot ' + (d.comfyui ? 'ok' : '');
-    $('comfyText').textContent = 'ComfyUI: ' + (d.comfyui ? '在线' : '未启动（骨架模式自动拉起）');
   } catch (e) {
     $('serveDot').className = 'dot bad';
     $('serveText').textContent = 'WebUI 状态查询失败';

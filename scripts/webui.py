@@ -12,7 +12,6 @@ import re
 import select
 import shutil
 import signal
-import socket
 import subprocess
 import sys
 import threading
@@ -31,11 +30,8 @@ import tela_modules  # noqa: E402
 HOST = os.environ.get("TELA_WEBUI_HOST", "127.0.0.1")
 PORT = int(os.environ.get("TELA_WEBUI_PORT", "8771"))
 SERVE_URL = os.environ.get("TELA_SERVE_URL", "http://127.0.0.1:8770")
-COMFYUI_URL = os.environ.get("COMFYUI_URL", "http://127.0.0.1:8188")
-COMFYUI_CTL = os.environ.get("COMFYUI_CTL", os.path.expanduser("~/bin/comfyui-h3.sh"))
 TELA_MOTION = os.environ.get("TELA_MOTION", os.path.expanduser("~/.local/bin/tela-motion"))
 TELA_IMAGE = os.environ.get("TELA_IMAGE", os.path.expanduser("~/.local/bin/tela-image"))
-TELA_POSE = os.environ.get("TELA_POSE", os.path.expanduser("~/.local/bin/tela-pose"))
 OUT_ROOT = Path(os.environ.get("TELA_OUTPUT_DIR", os.path.expanduser("~/tela-output"))).expanduser() / "webui"
 STATE_DIR = Path(os.environ.get("TELA_WEBUI_STATE", os.path.expanduser("~/.local/state/tela-webui"))).expanduser()
 UPLOAD_DIR = STATE_DIR / "uploads"
@@ -238,11 +234,6 @@ def probe_video(path):
         return None
 
 
-def snap_down_frames(n):
-    cands = [5 + 17 * k for k in range(0, 200) if 5 + 17 * k <= n]
-    return cands[-1] if cands else 5
-
-
 def http_json(url, method="GET", timeout=2.0):
     req = urllib.request.Request(url, method=method, data=b"" if method == "POST" else None)
     with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -264,22 +255,6 @@ def free_serve_vram():
         return False
 
 
-def comfyui_up():
-    try:
-        http_json(COMFYUI_URL + "/system_stats", timeout=1.0)
-        return True
-    except Exception:
-        return False
-
-
-def port_open(port):
-    try:
-        with socket.create_connection(("127.0.0.1", port), timeout=0.4):
-            return True
-    except OSError:
-        return False
-
-
 def run_capture(cmd, timeout=120, job_id=None):
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
@@ -290,25 +265,9 @@ def run_capture(cmd, timeout=120, job_id=None):
         return False, str(e)
 
 
-def ensure_comfyui(job_id):
-    """Start ComfyUI for pose extraction if needed. Returns True if we started it."""
-    if comfyui_up():
-        return False
-    update_job(job_id, save=True, stage="启动 ComfyUI（提取骨架用）")
-    append_log(job_id, "\n[webui] ComfyUI 未运行，尝试启动 ~/bin/comfyui-h3.sh start ...\n")
-    cmd = [COMFYUI_CTL, "start"] if os.path.exists(COMFYUI_CTL) else ["bash", "-lc", "~/bin/comfyui-h3.sh start"]
-    subprocess.run(cmd, capture_output=True, text=True, timeout=90)
-    for _ in range(60):
-        if comfyui_up():
-            append_log(job_id, "[webui] ComfyUI ready\n")
-            return True
-        time.sleep(1.5)
-    raise RuntimeError("ComfyUI 启动超时（8188/system_stats 不可达）；可手动运行 ~/bin/comfyui-h3.sh start")
-
-
 # ---------------------------------------------------------------- job runner
 
-def build_motion_cmd(job, out_path, pose_video=None):
+def build_motion_cmd(job, out_path):
     p = job["params"]
     photos = p["photos"]
     video = p["video"]
@@ -322,11 +281,7 @@ def build_motion_cmd(job, out_path, pose_video=None):
             cmd += ["--hint", ph.get("hint") or ""]
     if video and video.get("path"):
         cmd += ["--video", video["path"]]
-    if mode == "pose":
-        cmd += ["--mode", "pose"]
-        if pose_video:
-            cmd += ["--pose-video", str(pose_video)]
-    elif mode == "two-pass":
+    if mode == "two-pass":
         cmd += ["--two-pass"]
     elif mode == "outfit":
         cmd += ["--mode", "outfit"]
@@ -427,7 +382,7 @@ def stream_process(job_id, cmd, env, stage_map=None):
                         if line.startswith(prefix):
                             stage = label
                             break
-                if line.startswith(("[swap]", "[pass1]", "[pass2]", "[pose]", "[phone]", "[outfit]", "[background]", "[image]")):
+                if line.startswith(("[swap]", "[pass1]", "[pass2]", "[phone]", "[outfit]", "[background]", "[image]")):
                     stage = stage or line.split("]")[0].strip("[") + " 运行中"
                 if stage:
                     if stage != last_stage_line:
@@ -479,7 +434,7 @@ def run_job(job_id):
         out_path = out_dir / f"image-{p.get('preset') or 'free'}-{int(p.get('seed', 1489))}.png"
     else:
         video_stem = safe_name(Path(p["video"]["name"]).stem, "video") if p.get("video") else "photo"
-        mode_tag = {"swap": "swap", "two-pass": "2pass", "pose": "pose",
+        mode_tag = {"swap": "swap", "two-pass": "2pass",
                     "outfit": "outfit", "background": "background"}.get(p["mode"], p["mode"])
         out_path = out_dir / f"{video_stem}-{mode_tag}.mp4"
 
@@ -495,10 +450,8 @@ def run_job(job_id):
         "PYTHONUNBUFFERED": "1",
         "TELA_OUTPUT_DIR": str(Path(os.environ.get("TELA_OUTPUT_DIR", os.path.expanduser("~/tela-output"))).expanduser()),
         "TELA_MODELS": os.path.expanduser(os.environ.get("TELA_MODELS", "~/.tela/models")),
-        "COMFYUI_MODELS": os.path.expanduser(os.environ.get("COMFYUI_MODELS", "~/Documents/Github/ComfyUI/models")),
         "TELA_OVERWRITE": "1",
     })
-    started_comfy = False
     try:
         if kind == "image":
             update_job(job_id, save=True, stage="生图中")
@@ -516,47 +469,19 @@ def run_job(job_id):
             update_job(job_id, save=True, status="done", stage="完成", finished_at=now_iso(), outputs=outputs,
                        progress=100, progress_text="")
             return
-        pose_video = None
-        if p["mode"] == "pose":
-            vinfo = probe_video(p["video"]["path"])
-            if not vinfo:
-                raise RuntimeError("无法读取视频信息")
-            frames = int(p["frames"]) if p.get("frames") else snap_down_frames(int(round(vinfo["duration"] * 24)))
-            if frames > 651:
-                raise RuntimeError(f"动作迁移单次上限 651 帧（视频约 {vinfo['duration']:.1f} 秒，请填写帧数 ≤651 裁剪）")
-            update_job(job_id, save=True, stage="提取骨架中")
-            started_comfy = ensure_comfyui(job_id)
-            pose_video = out_dir / "pose.mp4"
-            pcmd = [TELA_POSE, p["video"]["path"], "-o", str(pose_video), "--frames", str(frames)]
-            append_log(job_id, "\n[webui] " + " ".join(pcmd) + "\n")
-            prc = subprocess.run(pcmd, env=env, capture_output=True, text=True, timeout=900)
-            append_log(job_id, (prc.stdout or "") + (prc.stderr or ""))
-            if prc.returncode != 0 or not pose_video.exists():
-                raise RuntimeError("骨架提取失败（详见日志）")
-            if find_job(job_id).get("cancel_requested"):
-                raise RuntimeError("__cancelled__")
-            if started_comfy:
-                update_job(job_id, save=True, stage="关闭 ComfyUI 释放显存")
-                run_capture([COMFYUI_CTL, "stop"] if os.path.exists(COMFYUI_CTL) else ["bash", "-lc", "~/bin/comfyui-h3.sh stop"], timeout=45)
-                started_comfy = False
-            job = find_job(job_id)
-            if frames and not p.get("frames"):
-                p["frames"] = frames
-            update_job(job_id, save=True, stage="骨架引导推理中")
+        if p["mode"] == "two-pass":
+            update_job(job_id, save=True, stage="一采换人中")
+        elif p["mode"] == "outfit":
+            update_job(job_id, save=True, stage="换装推理中")
+        elif p["mode"] == "background":
+            update_job(job_id, save=True, stage="背景替换中")
         else:
-            if p["mode"] == "two-pass":
-                update_job(job_id, save=True, stage="一采换人中")
-            elif p["mode"] == "outfit":
-                update_job(job_id, save=True, stage="换装推理中")
-            elif p["mode"] == "background":
-                update_job(job_id, save=True, stage="背景替换中")
-            else:
-                update_job(job_id, save=True, stage="推理中")
+            update_job(job_id, save=True, stage="推理中")
 
-        cmd = build_motion_cmd(job, out_path, pose_video=pose_video)
+        cmd = build_motion_cmd(job, out_path)
         stage_map = {
             "[pass1]": "一采换人中", "[pass2]": "二采精修中",
-            "[swap]": "推理中", "[pose]": "骨架引导推理中", "[phone]": "手机质感后处理中",
+            "[swap]": "推理中", "[phone]": "手机质感后处理中",
             "[outfit]": "换装推理中", "[background]": "背景替换中", "[source-frame]": "提取人物参考帧",
         }
         rc = stream_process(job_id, cmd, env, stage_map)
@@ -580,12 +505,6 @@ def run_job(job_id):
             update_job(job_id, save=True, status="cancelled", stage="已取消", finished_at=now_iso())
         else:
             update_job(job_id, save=True, status="error", stage="失败", finished_at=now_iso(), error=str(e))
-    finally:
-        if started_comfy:
-            try:
-                run_capture([COMFYUI_CTL, "stop"], timeout=30)
-            except Exception:
-                pass
 
 
 def worker_loop():
@@ -746,8 +665,8 @@ class Handler(BaseHTTPRequestHandler):
                         "done": sum(1 for j in JOBS if j.get("status") == "done"),
                     }
                 self.send_json({
-                    "serve": h, "serve_url": SERVE_URL, "comfyui": comfyui_up(),
-                    "comfyui_port": 8188, "jobs": summary, "output_dir": str(OUT_ROOT),
+                    "serve": h, "serve_url": SERVE_URL,
+                    "jobs": summary, "output_dir": str(OUT_ROOT),
                     "now": time.time(),
                 })
                 return
@@ -949,8 +868,8 @@ class Handler(BaseHTTPRequestHandler):
             self.handle_create_image_job(body)
             return
         mode = body.get("mode", "swap")
-        if mode not in ("swap", "two-pass", "pose", "outfit", "background"):
-            self.send_error_json(400, "mode 必须是 swap / two-pass / pose / outfit / background")
+        if mode not in ("swap", "two-pass", "outfit", "background"):
+            self.send_error_json(400, "mode 必须是 swap / two-pass / outfit / background")
             return
         raw_photos = body.get("photos") or []
         if not isinstance(raw_photos, list):
@@ -968,9 +887,6 @@ class Handler(BaseHTTPRequestHandler):
             if not (1 <= len(raw_photos) <= 4):
                 self.send_error_json(400, "需要 1–4 张人物照片")
                 return
-        if mode == "pose" and len(raw_photos) > 1:
-            self.send_error_json(400, "动作迁移（骨架）模式目前只支持 1 张人物照片")
-            return
         photos = []
         for ph in raw_photos:
             meta = upload_meta((ph or {}).get("upload_id"))
@@ -1019,9 +935,6 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if frames < 5 or frames > 2000:
                 self.send_error_json(400, "帧数需在 5–2000 之间")
-                return
-            if mode == "pose" and frames > 651:
-                self.send_error_json(400, "骨架模式单次最多 651 帧（约 27 秒）")
                 return
         try:
             seed = int(body.get("seed", 1489))
@@ -1167,7 +1080,7 @@ def job_summary(job):
         return " · ".join(bits)
     photo_names = [ph.get("name", "?") for ph in p.get("photos", [])]
     photos_txt = " + ".join(photo_names) if len(photo_names) <= 2 else f"{len(photo_names)} 张人物照"
-    mode_txt = {"swap": "角色迁移/换人", "two-pass": "两阶段锁脸", "pose": "骨架动作迁移",
+    mode_txt = {"swap": "角色迁移/换人", "two-pass": "两阶段锁脸",
                 "outfit": "人物换装", "background": "背景替换"}.get(p.get("mode"), p.get("mode"))
     if not photo_names:
         photos_txt = "保留视频原人物（自动取帧）"

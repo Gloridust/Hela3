@@ -25,8 +25,7 @@
     "core": "标准视频（swap/outfit/background/two-pass）+ 图片 + 默认风格所需（约 60 GB）",
     "image": "仅图片相关：H3-Image DiT + Ostris VAE + 共用的文本编码器 + 两条图片可用 LoRA",
     "styles": "写实 / IG-TikTok / 手持 / 换人 LoRA（约 0.5 GB）",
-    "pose": "动作迁移（--mode pose）：INT8 DiT + ControlNet + ComfyUI SDPose/RT-DETR 模型（约 24 GB）",
-    "optional": "AnyFlow2、latent upscaler、ComfyUI turbo LoRA 等可选项（约 7 GB）",
+    "optional": "AnyFlow2、latent upscaler、Turbo LoRA 等可选项（约 10 GB）",
     "all": "上面所有组",
     "engine": "Tela 0.5.26 可执行文件（官方 GitHub release，cu128/cu134 自动选择）"
   },
@@ -237,62 +236,6 @@
       "sha256": "8f2c3c3eba161df8d0c6099598b4730f641f5ce01e04cd16d2427cff8a35218f",
       "license": "MiniMax-H3 license / see upstream repo",
       "note": "used by --two-pass stage-1"
-    },
-    {
-      "id": "ref2va-int8",
-      "title": "MiniMax-H3 Ref2VA DiT INT8 (pose mode)",
-      "groups": [
-        "pose"
-      ],
-      "root": "tela",
-      "dest": "diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors",
-      "repo": "Comfy-Org/MiniMax-H3",
-      "path": "diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors",
-      "size": 20970379616,
-      "sha256": "9255f52b6677845ad238f20dfaafa94727053694127ab7f255c048f0f9365779",
-      "license": "MiniMax-H3 Community License"
-    },
-    {
-      "id": "controlnet-int8",
-      "title": "MiniMax-H3 Fun ControlNet Union 2.0 INT8",
-      "groups": [
-        "pose"
-      ],
-      "root": "tela",
-      "dest": "model_patches/minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors",
-      "repo": "Comfy-Org/MiniMax-H3",
-      "path": "model_patches/minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors",
-      "size": 4531220608,
-      "sha256": "890af58bb350f0c2f6c409b1c67ea8f4196654297d037769b72de1e6f504c612",
-      "license": "MiniMax-H3 Community License"
-    },
-    {
-      "id": "sdpose-wholebody",
-      "title": "SDPose Wholebody FP16 (ComfyUI pose extractor)",
-      "groups": [
-        "pose"
-      ],
-      "root": "comfyui",
-      "dest": "checkpoints/sdpose_wholebody_fp16.safetensors",
-      "repo": "Comfy-Org/SDPose",
-      "path": "checkpoints/sdpose_wholebody_fp16.safetensors",
-      "size": 1916645792,
-      "sha256": "63d01f9a7494560693b24767f4469d59c9d3266b31ff0a253e74d1e611442721",
-      "license": "MIT"
-    },
-    {
-      "id": "rtdetr-v4-hgnet",
-      "title": "RT-DETR v4-x HGNet FP16 person detector (ComfyUI)",
-      "groups": [
-        "pose"
-      ],
-      "root": "comfyui",
-      "dest": "diffusion_models/rt_detr_v4-x-hgnet_fp16.safetensors",
-      "repo": "Comfy-Org/SDPose",
-      "path": "diffusion_models/rt_detr_v4-x-hgnet_fp16.safetensors",
-      "size": 123968978,
-      "sha256": "581f9af9bbabb664d1891cbccd823308b176ecd409146f954dfa39af3bec2476",
-      "license": "MIT"
     },
     {
       "id": "anyflow2-ref2va",

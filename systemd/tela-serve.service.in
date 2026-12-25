@@ -5,8 +5,7 @@ After=network.target
 [Service]
 Type=simple
 Environment=HOME=@HOME@
-Environment=COMFYUI_MODELS=@COMFYUI_MODELS@
-Environment=TELA_MODELS=@TELA_MODELS@
+Environment=Environment=TELA_MODELS=@TELA_MODELS@
 Environment=TELA_OUTPUT_DIR=@TELA_OUTPUT_DIR@
 Environment=TELA_RECIPES=@TELA_RECIPES@
 Environment=TELA_MASK_PYTHON=@MASK_PYTHON@
