@@ -205,6 +205,7 @@ setup() {
     CONDA_PKGS_DIRS="$HELA3_BASE/cache/conda-pkgs" "$conda" create -y -q -p "$HELA3_BASE/ffmpeg" \
       --override-channels -c "$conda_channel" 'ffmpeg=7.*' >"$LOGS/setup-ffmpeg.log" 2>&1 \
       || { tail -20 "$LOGS/setup-ffmpeg.log" >&2; die "ffmpeg 安装失败"; }
+    CONDA_PKGS_DIRS="$HELA3_BASE/cache/conda-pkgs" "$conda" clean -ayq >/dev/null 2>&1 || true # ~1.8 GB
   fi
 
   say "[2/4] Tela 引擎"

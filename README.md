@@ -35,6 +35,8 @@ hela3 webui
 # 或 systemctl --user start tela-serve tela-webui
 ```
 
+租用云端 GPU（AutoDL RTX 5090）时不用上面的步骤，见 [`docs/autodl.md`](docs/autodl.md)：一条命令部署和更新、回滚、5090 配置档、计费规则和空闲自动关机。
+
 已经装过本机旧环境时：运行 `bash install.sh` 会把 `~/.local/bin/tela-*`、`~/.local/presets`、systemd 单元和桌面入口接到本仓库（旧文件自动留 `.bak-<时间>` 备份，**不会**动 `~/.tela/models` 和 `~/tela-output`）。如果复用旧 `~/tools/replica-eval/.venv`，install.sh 只建软链，不复制 855 MB 环境。
 
 检查安装 / 模型是否齐全：
@@ -192,6 +194,9 @@ Hela3/
 ├── systemd/                 # tela-serve.service.in / tela-webui.service.in
 ├── desktop/                 # tela-webui.desktop.in
 ├── config/                  # 90-tela.conf.in
+├── autodl/                  # AutoDL 云端部署：hela3-autodl（本机命令）、remote/（服务器端）、profiles/（显卡配置档）
+├── tests/                   # python3 -m unittest discover -s tests（不需要 GPU）
+├── docs/autodl.md           # AutoDL 部署、更新、回滚、省钱
 ├── docs/tela-reference.md   # 旧版详细参考文档
 └── requirements-mask.txt    # mediapipe / opencv / numpy / pillow / scipy（遮罩 venv）
 ```
@@ -221,6 +226,10 @@ Hela3/
 | `HF_TOKEN` | 空 | 下载 gated 仓库模型时使用（也可 `--token`） |
 | `HF_ENDPOINT` | `https://huggingface.co` | Hugging Face 镜像，如 `https://hf-mirror.com` |
 | `TELA_MODULE_DIR` | `~/.tela/models/loras/sentinel7` | Sentinel7 模块缓存目录 |
+| `HELA3_VRAM_BUDGET` | `6gb` | `tela-motion` / `tela-image` / WebUI 任务的显存预算 |
+| `HELA3_VIDEO_DIT` | `int4` | 换人、换装、背景、人脸精修用的主模型精度：`int4` 或 `int8` |
+| `HELA3_MOTION_MAX_FRAMES` | `39` | 动作迁移单段最多帧数（5+17k），超过就分段拼接 |
+| `HELA3_DEFAULT_SIZE` | `0.70mp` | WebUI 默认输出分辨率 |
 | `COMFYUI_DIR` | `~/Documents/Github/ComfyUI` | 动作迁移用 ComfyUI 目录（骨架模型默认在其 `models/` 下） |
 | `COMFYUI_CTL` | `~/bin/comfyui-h3.sh` | WebUI 自动启停 ComfyUI 的控制脚本（`start`/`stop`） |
 | `COMFYUI_URL` | `http://127.0.0.1:8188` | ComfyUI API 地址 |
