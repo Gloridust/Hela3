@@ -248,6 +248,7 @@ if [ ! -x "$TELA_BIN" ]; then
   say "  - Install Tela: bash \"$REPO/scripts/install_tela.sh\""
 fi
 say "  - Download models: python3 \"$REPO/download_models.py\" core styles   (or: hela3 download all)"
+say "  - Motion transfer: python3 \"$REPO/download_models.py\" motion --yes  +  bash \"$REPO/scripts/setup_comfyui_motion.sh\" --yes"
 say "  - Check status:    hela3 doctor   /   hela3 download --check core styles"
 say "  - Open WebUI:      hela3 webui    (http://127.0.0.1:8771/)"
 say "  - Re-login or restart session to apply environment.d changes."

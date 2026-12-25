@@ -125,7 +125,7 @@ def cmd_webui(args):
 def group_counts(manifest, roots):
     entries = manifest["models"]
     out = {}
-    for g in ("core", "image", "styles", "optional"):
+    for g in ("core", "image", "styles", "motion", "optional"):
         es = [e for e in entries if g in e["groups"]]
         if g == "image":
             es = [e for e in entries if "image" in e["groups"]]
@@ -146,13 +146,19 @@ def group_counts(manifest, roots):
 
 def cmd_doctor(args):
     manifest = dm.load_manifest()
+    comfy_env = os.environ.get("COMFYUI_MODELS")
+    if not comfy_env:
+        comfy_dir = os.environ.get("COMFYUI_DIR")
+        comfy_env = str(Path(comfy_dir).expanduser() / "models") if comfy_dir else "~/Documents/Github/ComfyUI/models"
     roots = {
         "tela": Path(os.environ.get("TELA_MODELS") or "~/.tela/models").expanduser(),
+        "comfyui": Path(comfy_env).expanduser(),
     }
     issues = []
     print("== Hela3 doctor ==")
     print(f"repo: {REPO}")
     print(f"tela models: {roots['tela']}")
+    print(f"comfyui models: {roots['comfyui']}")
     free = shutil.disk_usage(Path.home()).free
     print(f"disk free: {dm.human(free)}")
 
@@ -212,12 +218,24 @@ def cmd_doctor(args):
     # model summaries
     counts = group_counts(manifest, roots)
     print("models:")
-    for g in ("core", "image", "styles", "optional"):
+    for g in ("core", "image", "styles", "motion", "optional"):
         present, total, bytes_ = counts[g]
         print(f"  {g:8s}: {present}/{total} present  ({dm.human(bytes_)})")
     core_present, core_total, core_bytes = counts["core"]
     if core_present < core_total:
         issues.append(f"core models missing ({core_present}/{core_total}); run: hela3 download core --yes")
+    motion_present, motion_total, _ = counts["motion"]
+    if motion_present < motion_total:
+        issues.append(f"motion models missing ({motion_present}/{motion_total}); run: hela3 download motion --yes")
+    comfy_dir = roots["comfyui"].parent
+    for label, path in (
+        ("ComfyUI h3_tools", comfy_dir / "custom_nodes/h3_tools"),
+        ("ComfyUI user/h3/build.py", comfy_dir / "user/h3/build.py"),
+        ("ComfyUI VideoHelperSuite", comfy_dir / "custom_nodes/ComfyUI-VideoHelperSuite"),
+    ):
+        if not path.exists():
+            print(f"  {label:28s}: MISSING ({path})")
+            issues.append(f"{label} missing ({path}); motion mode needs an existing ComfyUI (see scripts/setup_comfyui_motion.sh)")
 
     # services
     for svc in ("tela-serve.service", "tela-webui.service"):

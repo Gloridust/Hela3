@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""One-command MiniMax-H3 motion transfer / character swap on Tela (RTX 3060 12 GB friendly).
+"""One-command MiniMax-H3 video on Tela (RTX 3060 12 GB friendly).
 
-  - swap:  Ref2VA character swap: person photo(s) (<Picture 1..N>) + dance/motion video (<Video 1>)
-           Repeat --photo multiple times for multi-person replacement; use --hint for each photo
-           to say which performer it replaces (e.g. "the man on the left in black").
-  - outfit: 人物换装（只换衣服）: per-frame clothing masks + canvas inpaint keeps the source performer's face/pose/background/audio and repaints only clothes from --outfit-photo (<Picture 1>)
-  - background: 背景替换（遮罩重绘）: keeps the original performer from --video (MediaPipe selfie mask) and repaints only the background from --background-photo (<Picture 1>) via --canvas/--mask
-  - --two-pass: X/Twitter "two-stage lock-face" workflow mapped to Tela
-                pass 1 swap @ 0.70 MP (lcm 8 steps + Pika ref2va + character_swap 0.65)
-                pass 2 refine @ 1.5 MP (euler 4 steps denoise 0.28 + Pika 8-step HD 0.6, reference image only)
+  - swap (角色替换): Ref2VA character replacement. Photo(s) become <Picture 1..N>, the video is
+    the scene/motion/audio source; replace its performer(s) with the photo person(s).
+    Repeat --photo multiple times for multi-person replacement; use --hint per photo.
+  - motion (动作迁移): one image + a motion video. Extracts a pose skeleton (ComfyUI
+    SDPose/RT-DETR), then renders INT8 Ref2VA + Fun ControlNet with the image as --ref and
+    --first-frame so the image's person/clothing/scene stay fixed while only motion transfers.
+  - outfit / background: legacy CLI modes (hidden from the WebUI; use the image tab instead for outfits).
+  - --two-pass: legacy X/Twitter two-stage lock-face workflow (swap only).
 """
 import argparse
 import atexit
@@ -30,6 +30,7 @@ MODELS = Path(os.environ.get("TELA_MODELS", os.path.expanduser("~/.tela/models")
 OUT_ROOT = Path(os.environ.get("TELA_OUTPUT_DIR", os.path.expanduser("~/tela-output"))).expanduser()
 
 CKPT_INT4 = "minimax-h3-ref2va-int4.safetensors"
+CKPT_INT8 = "minimax_h3_ref2va_pruned_int8_convrot.safetensors"
 LORA_PIKA6 = "pika_h3_flex_ref2va_v1_bf16.safetensors"
 LORA_PIKA8_HD = "pika_h3_flex_turbo_8step_hd_ref2va.safetensors"
 LORA_ANYFLOW = "anyflow2_h3_ref2va_33b_4step_bf16.safetensors"
@@ -38,6 +39,7 @@ LORA_REALISM = "h3-realism-people-t2v-i2v-r2v.safetensors"
 LORA_TIKTOK = "ig_tiktok_aesthetic_h3_lora_v2_500.safetensors"
 LORA_HANDHELD = "handheld_h3_100.safetensors"
 LATENT_UPSCALER = "minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors"
+CONTROLNET = "minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors"
 
 PIKA_KNOTS = "1.0,0.972973,0.923077,0.8,0.571429,0.333333,0.0"
 
@@ -181,6 +183,27 @@ overall_soundscape: {audio_section}
 non_diegetic_music: N/A"""
 
 
+def default_motion_prompt(has_audio):
+    audio_line = ("The original soundtrack from the motion reference plays unchanged with all movement synchronized to its beat."
+                  if has_audio else "Quiet natural ambient sound matching the scene, no music.")
+    return f"""subject_definitions:
+<Subject 1>: The person in <Picture 1> (any gender or appearance). Keep this exact person's face, eyes, eyebrows, nose, lips, skin tone, hair, facial hair if present, body build, exact clothing, accessories, and colors from <Picture 1>.
+
+summary:
+[video editing + reference generation] Animate <Subject 1> in <Picture 1> by transferring only the full-body motion, gestures, dance choreography, and timing shown by the pose control video. Keep the exact original scene, background, environment, lighting, camera framing, composition, person, clothing, and appearance of <Picture 1> completely unchanged.
+
+retention_analysis:
+<Subject 1> and the entire scene in <Picture 1> (throughout [Shot 1]): exact face, identity, natural skin texture, hair (including facial hair if present), body build, clothing, accessories, background, objects, furniture, colors, lighting, and framing fully_preserved from <Picture 1>.
+The pose control video (throughout [Shot 1]): full-body pose, arm and hand gestures, torso and hip movement, leg and footwork, head turns, eye gaze shifts, and timing attribute_transfer only from the pose control video.
+
+detailed_description:
+[Shot 1] Start from the exact image in <Picture 1>: same person, same outfit, same background, same objects, same lighting, same lens perspective, same framing, and same composition. Animate this person with the body movements, arm and hand gestures, head turns, steps, and beat timing shown by the pose control video while keeping the person's own gender presentation, face, hairstyle, facial hair if present, body build, clothing, colors, and accessories consistent with <Picture 1> in every frame. The environment and camera stay fixed and identical to <Picture 1>; do not change the location, background, furniture, lighting, person's identity, or clothing. Natural hair and fabric movement follows the motion, clean realistic edges, crisp hands and face, photorealistic, no flicker.
+
+overall_soundscape: {audio_line}
+
+non_diegetic_music: N/A"""
+
+
 def default_outfit_prompt(has_audio):
     audio_ret = ("\n<Audio 1> (throughout [Shot 1]): original voice, music and ambient audio fully_copy from <Audio 1>."
                  if has_audio else "")
@@ -313,18 +336,18 @@ def write_white_png(path):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Tela MiniMax-H3 motion transfer (swap / outfit / background / two-pass refine)")
+    ap = argparse.ArgumentParser(description="Tela MiniMax-H3 video (motion transfer / character replacement)")
     ap.add_argument("--photo", "-p", action="append", default=[],
                     help="person reference photo (repeat for multi-person: becomes <Picture 1>, <Picture 2>, ...). "
-                         "Required for swap; not used for outfit/background (they keep the original performer from --video)")
+                         "Required for swap (1-4 photos) and motion (1 image); not used for outfit/background")
     ap.add_argument("--hint", action="append", default=[], metavar="TEXT",
                     help="location/appearance hint for the corresponding --photo, e.g. 'the man on the left in black' (repeatable)")
     ap.add_argument("--video", "-v", help="dance / motion reference video (becomes <Video 1>)")
     ap.add_argument("--out", "-o", default=None, help="output mp4")
-    ap.add_argument("--mode", choices=["swap", "outfit", "background"], default="swap",
-                    help="swap = Ref2VA character swap (default); "
-                         "outfit = 人物换装（只换衣服：--outfit-photo garment + --video，保留原人物）；"
-                         "background = 背景替换（--background-photo scene + --video，保留原人物）")
+    ap.add_argument("--mode", choices=["swap", "motion", "outfit", "background"], default="swap",
+                    help="swap = 角色替换（保留视频场景/构图/动作，把人物换成照片人物）；"
+                         "motion = 动作迁移（只借视频动作，保留原图人物/服装/环境）；"
+                         "outfit/background = legacy CLI modes")
     ap.add_argument("--outfit-photo", default=None, help="garment/outfit reference image for --mode outfit (clothing-only reference; preserves source performer)")
     ap.add_argument("--background-photo", default=None, help="background/scene reference image for --mode background (<Picture 1>)")
     ap.add_argument("--background-desc", default=None, help="optional textual description of the target background scene (--mode background)")
@@ -360,6 +383,10 @@ def main():
                     help="allow catalog modules marked adult (NSFW)")
     ap.add_argument("--no-module-triggers", action="store_true",
                     help="do not auto-prepend short trigger words of selected --module entries")
+    # motion mode (pose skeleton + ControlNet)
+    ap.add_argument("--pose-video", default=None, help="pre-extracted pose skeleton video (skips extract_pose.py)")
+    ap.add_argument("--pose-script", default=None, help="path to extract_pose.py")
+    ap.add_argument("--controlnet-strength", default="1.0:0.0:1.0")
     ap.add_argument("--vram-budget", default="6gb", help="Tela --vram-budget (default 6gb for shared 12GB card)")
     ap.add_argument("--ram-budget", default=None)
     ap.add_argument("--ref-cache", choices=["auto", "off", "dna"], default=None)
@@ -413,17 +440,23 @@ def main():
             sys.exit(f"background photo not found: {edit_ref}")
     if args.mode == "swap" and n_photos < 1:
         sys.exit("--photo is required in swap mode")
+    if args.mode == "motion":
+        if args.two_pass:
+            sys.exit("--two-pass only supports --mode swap")
+        if n_photos != 1:
+            sys.exit("motion mode needs exactly one --photo/--image (it preserves that image's scene, person and outfit)")
+
     if args.hint and len(args.hint) > max(1, n_photos):
         sys.exit(f"got {len(args.hint)} --hint values but only {n_photos} --photo files")
     hints = list(args.hint) + default_hints(n_photos or 1)[len(args.hint):]
     if n_photos > 1:
         defaults = default_hints(n_photos)
         hints = [str(h).strip() or defaults[i] for i, h in enumerate(hints)]
-    if args.mode in ("outfit", "background"):
+    if args.mode in ("outfit", "background", "motion"):
         hints = [""]
     masked_outfit = (args.mode == "outfit")
     photo = photos[0] if photos else None
-    if args.mode in ("swap", "outfit", "background") and not args.video:
+    if args.mode in ("swap", "motion", "outfit", "background") and not args.video:
         sys.exit(f"--video is required in {args.mode} mode")
     video = Path(args.video).expanduser().resolve() if args.video else None
     if video and not video.exists():
@@ -558,8 +591,82 @@ def main():
     if not args.dry_run:
         free_serve_vram()
 
+    # ---------------- motion transfer (pose skeleton + ControlNet, keep Picture 1 scene/outfit) ----------------
+    if args.mode == "motion":
+        photo_info = probe(photo)
+        if args.frames:
+            frames = args.frames
+        else:
+            frames = snap_down_frames(int(round(vinfo["duration"] * 24)))
+            if frames < 5:
+                frames = 5
+        if frames > 651:
+            sys.exit(f"motion mode is single-pass ControlNet (max 651 frames / 27.1s); video is {vinfo['duration']:.1f}s. "
+                     f"Pass --frames 243 etc. to choose a shorter segment.")
+        if args.pose_video:
+            pose_video = Path(args.pose_video).expanduser().resolve()
+            if not pose_video.exists():
+                sys.exit(f"pose video not found: {pose_video}")
+        else:
+            pose_script = Path(args.pose_script) if args.pose_script else Path(__file__).with_name("extract_pose.py")
+            pose_video = out.with_name(out.stem + ".pose.mp4")
+            pcmd = [sys.executable, str(pose_script), str(video), "-o", str(pose_video), "--frames", str(frames)]
+            if args.dry_run:
+                if not pose_video.exists():
+                    print("[motion-pose] " + shlex.join(pcmd), flush=True)
+            else:
+                print("[motion-pose] " + shlex.join(pcmd), flush=True)
+                if subprocess.run(pcmd, env=base_env()).returncode != 0 or not pose_video.exists():
+                    sys.exit("pose extraction failed (start ComfyUI first: ~/bin/comfyui-h3.sh start; needs SDPose/RT-DETR models)")
+        preset = args.preset or "pika"
+        cmd = [TELA, "render", "--checkpoint", CKPT_INT8, "--quant", "dit=int8", "--quant", "text=w4a8",
+               "--spark", "on", "--vram-budget", args.vram_budget]
+        if args.ram_budget:
+            cmd += ["--ram-budget", args.ram_budget]
+        cmd += ["--preview", args.preview]
+        if preset == "anyflow":
+            cmd += ["--lora", "none", "--lora", f"{LORA_ANYFLOW}:1.0:branch",
+                    "--sampler", "euler", "--cfg", "1.0", "--shift", "12/3", "--steps", "4"]
+        elif preset == "pika8":
+            cmd += ["--lora", f"{LORA_PIKA6}:1.0:branch", "--sampler", "lcm",
+                    "--steps", "8", "--shift", "12/3", "--cfg", "1.0"]
+        else:
+            cmd += ["--lora", f"{LORA_PIKA6}:1.0:branch", "--sampler", "lcm",
+                    "--knots", PIKA_KNOTS, "--cfg", "1.0"]
+        normalize_schedule(cmd, args)
+        for spec in style_loras():
+            add_lora(cmd, spec)
+        if args.character_swap:
+            add_lora(cmd, f"{LORA_CHAR_SWAP}:{args.character_swap}:branch")
+        cmd += ["--ref", f"{photo}:0.92mp", "--ref-tokens", "full"]
+        cmd += ["--first-frame", str(photo)]
+        cmd += ["--controlnet", f"{CONTROLNET}:{args.controlnet_strength}", "--control", str(pose_video)]
+        mp = float(args.size[:-2]) if (args.size and args.size.endswith("mp")) else 0.70
+        if args.size and not args.size.endswith("mp"):
+            ww, hh = args.size.lower().split("x")
+            W, H = int(ww), int(hh)
+        else:
+            W, H = pixels_for(mp, photo_info["w"], photo_info["h"])
+        cmd += ["--size", f"{W}x{H}", "--frames", str(frames)]
+        if args.audio == "auto":
+            cmd += ["--audio", str(video)] if has_audio else ["--audio", "none"]
+        elif args.audio == "path":
+            if not args.audio_file:
+                sys.exit("--audio path needs --audio-file")
+            cmd += ["--audio", str(Path(args.audio_file).expanduser().resolve())]
+        else:
+            cmd += ["--audio", args.audio]
+        prompt_file = get_prompt(args.prompt, args.prompt_file, default_motion_prompt(has_audio), ".prompt.txt")
+        cmd += ["--prompt", "@" + str(prompt_file), "--seed", str(args.seed), "-o", str(out)]
+        if args.crf is not None:
+            cmd += ["--crf", str(args.crf)]
+        rc = run(cmd, env=base_env(), stage="motion")
+        if rc != 0:
+            sys.exit(rc)
+        final_out = out
+
     # ---------------- two-pass swap ----------------
-    if args.two_pass:
+    elif args.two_pass:
         preset = args.preset or "pika8"
         size1 = args.size or "0.70mp"
         stage1 = out.with_name(out.stem + ".stage1.mp4")

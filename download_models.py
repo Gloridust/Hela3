@@ -50,7 +50,12 @@ def load_manifest():
 
 def resolve_roots(args):
     tela = Path(args.dest_tela or os.environ.get("TELA_MODELS") or "~/.tela/models").expanduser().resolve()
-    return {"tela": tela}
+    comfy_env = os.environ.get("COMFYUI_MODELS")
+    if not comfy_env:
+        comfy_dir = os.environ.get("COMFYUI_DIR")
+        comfy_env = str(Path(comfy_dir).expanduser() / "models") if comfy_dir else "~/Documents/Github/ComfyUI/models"
+    comfy = Path(args.dest_comfyui or comfy_env).expanduser().resolve()
+    return {"tela": tela, "comfyui": comfy}
 
 
 def entry_dest(entry, roots):
@@ -266,8 +271,8 @@ def select_entries(manifest, args, groups):
     else:
         selected_groups = set(groups)
         if "all" in selected_groups:
-            selected_groups |= {"core", "image", "styles", "optional", "video"}
-        valid_models = {"core", "image", "styles", "optional", "video", "all"}
+            selected_groups |= {"core", "image", "styles", "optional", "video", "motion"}
+        valid_models = {"core", "image", "styles", "optional", "video", "motion", "all"}
         unknown = [g for g in selected_groups if g not in valid_models and g != "engine"]
         if unknown:
             sys.exit(f"unknown group(s): {', '.join(unknown)}\nuse --list to see groups")
@@ -315,7 +320,7 @@ def main():
         description="Hela3 one-click model downloader (Hugging Face / mirror).",
         epilog="Model weights are NOT in git. Use --list to see groups and destinations.",
     )
-    ap.add_argument("groups", nargs="*", help="groups: core image styles optional all engine (default: core)")
+    ap.add_argument("groups", nargs="*", help="groups: core image styles motion optional all engine (default: core)")
     ap.add_argument("--group", action="append", default=[], help="same as positional group (repeatable; comma allowed)")
     ap.add_argument("--id", action="append", default=[], help="download only specific model id(s) (repeatable; comma allowed)")
     ap.add_argument("--list", action="store_true", help="list groups / models / destinations and exit")
@@ -324,6 +329,7 @@ def main():
     ap.add_argument("--dry-run", action="store_true", help="show plan without downloading")
     ap.add_argument("--yes", "-y", action="store_true", help="do not prompt for confirmation")
     ap.add_argument("--dest-tela", default=None, help="Tela models dir (default: $TELA_MODELS or ~/.tela/models)")
+    ap.add_argument("--dest-comfyui", default=None, help="ComfyUI models dir for motion pose models (default: $COMFYUI_MODELS or ~/Documents/Github/ComfyUI/models)")
     ap.add_argument("--hf-endpoint", default=None, help="Hugging Face endpoint (default: $HF_ENDPOINT or https://huggingface.co)")
     ap.add_argument("--token", default=None, help="Hugging Face token (default: $HF_TOKEN; needed for gated repos)")
     ap.add_argument("--no-engine", action="store_true", help="do not install the Tela engine even if 'engine'/'all' selected")
@@ -368,7 +374,7 @@ def main():
             if not ok:
                 missing += 1
         print(f"\n{len(selected) - missing} present, {missing} missing/incomplete" + (f", {bad} bad" if bad else "") + f"; {human(missing_bytes)} to download")
-        print(f"Tela models: {roots['tela']}  (endpoint: {endpoint})")
+        print(f"Tela models: {roots['tela']}\nComfyUI models: {roots['comfyui']}  (endpoint: {endpoint})")
         return 0 if missing == 0 else 1
 
     # collect statuses & total
@@ -401,6 +407,7 @@ def main():
           + (f", {human(missing_bytes)}" if todo else "")
           + (f"; plus Tela engine" if do_engine and not ok else ""))
     print(f"Tela models: {roots['tela']}")
+    print(f"ComfyUI models: {roots['comfyui']}")
     print(f"Source endpoint: {endpoint}")
 
     if args.dry_run:

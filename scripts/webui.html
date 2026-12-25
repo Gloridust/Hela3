@@ -238,29 +238,20 @@
     </nav>
     <div id="tab-video" class="tab-content active">
     <section class="panel">
-      <div class="step"><span class="num">1</span> 参考视频（动作/镜头/原声来源）</div>
-      <div class="dropzone" id="videoZone">
-        <div>
-          <div class="big">点击或拖入视频</div>
-          <div class="muted">mp4 / mov / webm；自动按 24fps 对齐 H3 帧节奏（17k+5）</div>
-        </div>
+      <div class="step"><span class="num">1</span> 选择功能</div>
+      <div class="segmented wrap" id="modeSeg">
+        <button data-mode="motion" class="active">动作迁移</button>
+        <button data-mode="swap">角色替换</button>
       </div>
-      <input id="videoInput" type="file" accept="video/*,.mp4,.mov,.webm,.m4v,.mkv" hidden>
-      <div class="video-preview" id="videoPreview">
-        <div class="video-box"><video id="videoEl" controls muted playsinline></video></div>
-        <div class="video-meta">
-          <div style="min-width:0"><div class="file-name" id="videoName"></div><div class="muted" id="videoInfo"></div></div>
-          <button class="icon-btn" id="removeVideo">移除</button>
-        </div>
-      </div>
+      <div class="muted mode-desc" id="modeDesc"></div>
 
-      <div class="step" style="margin-top:16px"><span class="num">2</span> <span id="photoStepTitle">人物照片（可多人，最多 4 张）</span></div>
-      <div class="muted" id="photoHelp">单人换人传 1 张竖构图半身/全身照；多人替换按顺序添加，并在下方写清照片对应画面里的谁。</div>
+      <div class="step" style="margin-top:16px"><span class="num">2</span> <span id="photoStepTitle">上传参考图片</span></div>
+      <div class="muted" id="photoHelp">上传想让画面动起来的图片；原图的场景、人物、服装、光线都会保留，只借用视频里的动作。</div>
       <div class="photos" id="photoList"></div>
       <div class="add-row">
-        <button class="btn" id="addPhotoBtn">＋ 添加人物照片</button>
+        <button class="btn" id="addPhotoBtn">＋ 上传图片</button>
         <input id="photoInput" type="file" accept="image/*" multiple hidden>
-        <span class="muted" id="photoCount">0 / 4</span>
+        <span class="muted" id="photoCount">0 / 1</span>
       </div>
 
       <div id="modeRefBox" style="display:none;margin-top:14px">
@@ -281,64 +272,82 @@
           </div>
         </div>
         <div class="field" id="bgDescField" style="margin-top:10px;display:none">
-          <label for="bgDesc">背景描述（可选，写清场景/光线/材质更稳）</label>
+          <label for="bgDesc">背景描述（可选）</label>
           <input id="bgDesc" type="text" placeholder="例如：calm bedroom with pale walls, orange sheer curtains, white bed, warm sunset light">
         </div>
       </div>
 
-      <div class="step" style="margin-top:16px"><span class="num">3</span> 生成方式</div>
-      <div class="segmented wrap" id="modeSeg">
-        <button data-mode="swap" class="active">角色迁移 / 换人</button>
-        <button data-mode="outfit">人物换装</button>
-        <button data-mode="background">背景替换</button>
-        <button data-mode="two-pass">两阶段锁脸</button>
+      <div class="step" style="margin-top:16px"><span class="num">3</span> <span id="videoStepTitle">上传动作视频</span></div>
+      <div class="muted" id="videoHelp">视频只提供动作和节奏（有原声会自动保留到成片）；视频里的场景、人物和服装不会进入成片。参考图尽量与动作视频景别接近。</div>
+      <div class="dropzone" id="videoZone" style="margin-top:8px">
+        <div>
+          <div class="big">点击或拖入动作视频</div>
+          <div class="muted">mp4 / mov / webm；24fps 对齐（17k+5 帧）</div>
+        </div>
       </div>
-      <div class="muted mode-desc" id="modeDesc"></div>
+      <input id="videoInput" type="file" accept="video/*,.mp4,.mov,.webm,.m4v,.mkv" hidden>
+      <div class="video-preview" id="videoPreview">
+        <div class="video-box"><video id="videoEl" controls muted playsinline></video></div>
+        <div class="video-meta">
+          <div style="min-width:0"><div class="file-name" id="videoName"></div><div class="muted" id="videoInfo"></div></div>
+          <button class="icon-btn" id="removeVideo">移除</button>
+        </div>
+      </div>
 
-      <div class="grid2" style="margin-top:12px">
+      <div class="step" style="margin-top:16px"><span class="num">4</span> 生成选项（默认即可）</div>
+      <div class="grid2">
         <div class="field">
-          <label for="qualityPreset">画面质感</label>
+          <label for="qualityPreset">画面效果</label>
           <select id="qualityPreset">
-            <option value="real_phone" selected>真人实拍 · 手机质感（推荐）</option>
-            <option value="real">真人实拍 · 仅原始 MP4</option>
-            <option value="natural">自然 · 无写实 LoRA</option>
-            <option value="tiktok_phone">TikTok 手持胶片 · 手机质感</option>
+            <option value="real_phone" selected>推荐：真人实拍 + 手机质感</option>
+            <option value="natural">自然（不加写实 LoRA）</option>
+            <option value="tiktok_phone">TikTok 手持胶片 + 手机质感</option>
           </select>
         </div>
         <div class="field">
           <label for="durationPreset">视频时长</label>
           <select id="durationPreset">
-            <option value="" selected>跟原视频（自动）</option>
-            <option value="73">约 3 秒（更快）</option>
+            <option value="73" selected>约 3 秒（推荐先试）</option>
             <option value="141">约 6 秒</option>
             <option value="260">约 10.8 秒</option>
+            <option value="">跟原视频（可能较慢）</option>
             <option value="custom">自定义帧数…</option>
           </select>
         </div>
       </div>
       <div class="muted" id="qualityDesc" style="margin-top:6px"></div>
 
-      <div class="step" style="margin-top:16px"><span class="num">4</span> 扩展模块（可选）<span class="badge" id="modSelectedCount" style="margin-left:auto">已选 0 个</span></div>
-      <div class="muted">来自 <a href="https://huggingface.co/Sentinel7/h3" target="_blank" rel="noreferrer" style="color:var(--accent)">Sentinel7/h3</a> 的第三方 LoRA：按需下载到本机，选中后叠加到<b>视频</b>渲染。<b>不建议同时选很多个</b>；换人优先试「BFS 角色替换 v1.1」。图片真实感用图片页的「质感」下拉（Realism People / TikTok LoRA）；Sentinel7/h3 没有通用的非成人写实模块。</div>
-      <div class="mod-toolbar">
-        <input id="modSearch" type="text" placeholder="搜索模块，如 swap / motion / dance">
-        <select id="modCategory"><option value="">全部分类</option></select>
-        <label class="check mini" title="仓库标记为 not-for-all-audiences；默认隐藏成人向模块"><input id="modShowAll" type="checkbox"> 显示成人向</label>
-      </div>
-      <div class="mod-list" id="modList"><div class="mod-empty">加载模块目录中…</div></div>
-      <label class="check"><input id="modTriggers" type="checkbox" checked> 自动加入模块的短触发词（如 dynv2 / doing the zero-two dance）</label>
-
       <details class="adv" id="advBox">
-        <summary>高级选项 · 提示词 / 分辨率 / 种子</summary>
+        <summary>高级设置（默认不用改）</summary>
         <div class="inner">
           <div class="field">
-            <label for="prompt">自定义 Prompt（留空使用内置通用模板；填了会替换内置模板）</label>
-            <textarea id="prompt" placeholder="留空即可。内置模板自动兼容单人、多人和男女混合，按每张照片的对应关系替换人物并保留各自特征。"></textarea>
+            <label for="prompt">自定义提示词（留空即可，会自动使用内置模板）</label>
+            <textarea id="prompt" placeholder="留空即可：动作迁移会保留原图人物、服装和场景；角色替换会保留视频场景并把人物换成参考图人物。"></textarea>
           </div>
-          <div class="muted">内置提示词不限定性别：多人时请把每张照片下面的人物说明写清楚（如“左边穿黑衣的人 / 右边穿白裙的人”），模型会按照片与说明一一对应替换，避免身份混合。所有人物都保留自己的脸、发型、胡须（如有）、肤色、体型和服装。</div>
           <div class="grid2">
             <div class="field">
-              <label for="preset">LoRA 预设</label>
+              <label for="size">输出分辨率</label>
+              <select id="size">
+                <option value="0.70mp" selected>0.70mp（推荐）</option>
+                <option value="0.92mp">0.92mp 更清晰（更慢）</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="seed">随机种子</label>
+              <input id="seed" type="number" value="1489">
+            </div>
+            <div class="field">
+              <label for="frames">精确帧数（5–2000）</label>
+              <input id="frames" type="number" min="5" max="2000" value="73" placeholder="自动" list="frameOptions">
+              <datalist id="frameOptions">
+                <option value="73">73 ≈ 3.0s</option>
+                <option value="141">141 ≈ 5.9s</option>
+                <option value="260">260 ≈ 10.8s</option>
+                <option value="362">362 ≈ 15.1s</option>
+              </datalist>
+            </div>
+            <div class="field">
+              <label for="preset">采样加速预设</label>
               <select id="preset">
                 <option value="" selected>默认（Pika 6 步）</option>
                 <option value="pika">Pika 6 步</option>
@@ -346,42 +355,25 @@
                 <option value="anyflow">AnyFlow 4 步</option>
               </select>
             </div>
-            <div class="field">
-              <label for="size">输出分辨率</label>
-              <select id="size">
-                <option value="0.70mp" selected>0.70mp（推荐，更快省显存）</option>
-                <option value="0.92mp">0.92mp 标准</option>
-                <option value="1.0mp">1.0mp 较清晰</option>
-                <option value="">自动（单采 0.92mp / 两阶段 0.70mp）</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="frames">精确帧数（留空 = 跟原视频；5–2000）</label>
-              <input id="frames" type="number" min="5" max="2000" placeholder="自动" list="frameOptions">
-              <datalist id="frameOptions">
-                <option value="73">73 ≈ 3.0s</option>
-                <option value="107">107 ≈ 4.5s</option>
-                <option value="141">141 ≈ 5.9s</option>
-                <option value="260">260 ≈ 10.8s</option>
-                <option value="328">328 ≈ 13.7s</option>
-                <option value="362">362 ≈ 15.1s</option>
-              </datalist>
-            </div>
-            <div class="field">
-              <label for="seed">随机种子</label>
-              <input id="seed" type="number" value="1489">
-            </div>
-            <div class="field" id="refineSizeField" style="display:none">
-              <label for="refineSize">二采尺寸（默认 1.5mp）</label>
-              <input id="refineSize" type="text" placeholder="1.5mp 或 1080x1920">
-            </div>
           </div>
-          <div class="muted">分辨率选 0.70mp 时，手机质感版仍会放大到 1080×1920；时长超过 10 秒会分段处理，耗时明显更久。</div>
+          <details class="adv" style="margin-top:2px;border-top:1px solid var(--line);">
+            <summary>扩展模块（可选，默认不选）<span class="badge" id="modSelectedCount" style="margin-left:8px">已选 0 个</span></summary>
+            <div class="inner">
+              <div class="muted">第三方 LoRA：按需下载，选中后叠加到视频渲染；一般不用选。</div>
+              <div class="mod-toolbar">
+                <input id="modSearch" type="text" placeholder="搜索模块">
+                <select id="modCategory"><option value="">全部分类</option></select>
+                <label class="check mini" title="默认隐藏成人向模块"><input id="modShowAll" type="checkbox"> 显示成人向</label>
+              </div>
+              <div class="mod-list" id="modList"><div class="mod-empty">加载模块目录中…</div></div>
+              <label class="check"><input id="modTriggers" type="checkbox" checked> 自动加入模块短触发词</label>
+            </div>
+          </details>
         </div>
       </details>
 
       <div class="submit-wrap">
-        <button class="btn primary" id="submitBtn">加入视频队列生成</button>
+        <button class="btn primary" id="submitBtn">开始生成</button>
         <div class="muted" id="submitHint" style="margin-top:6px"></div>
       </div>
     </section>
@@ -429,36 +421,41 @@
           </label>
         </div>
 
-        <div class="grid2" style="margin-top:12px">
-          <div class="field">
-            <label for="imgSize">尺寸</label>
-            <select id="imgSize">
-              <option value="1024x1024">1024×1024 · 1:1</option>
-              <option value="1024x1536">1024×1536 · 2:3 竖图</option>
-              <option value="864x1536">864×1536 · 9:16 竖屏</option>
-              <option value="1536x864">1536×864 · 16:9 横屏</option>
-              <option value="1536x1536">1536×1536 · 方图高清</option>
-              <option value="1536x2048">1536×2048 · 2K 竖图</option>
-              <option value="1792x2240">1792×2240 · 4MP</option>
-              <option value="3552x4736">3552×4736 · 16MP 原生（慢）</option>
-              <option value="custom">自定义 WxH</option>
-            </select>
+        <details class="adv" id="imgAdvBox" style="margin-top:10px">
+          <summary>尺寸 / 种子（默认不用改）</summary>
+          <div class="inner">
+            <div class="grid2">
+              <div class="field">
+                <label for="imgSize">尺寸</label>
+                <select id="imgSize">
+                  <option value="1024x1024">1024×1024 · 1:1</option>
+                  <option value="1024x1536">1024×1536 · 2:3 竖图</option>
+                  <option value="864x1536">864×1536 · 9:16 竖屏</option>
+                  <option value="1536x864">1536×864 · 16:9 横屏</option>
+                  <option value="1536x1536">1536×1536 · 方图高清</option>
+                  <option value="1536x2048">1536×2048 · 2K 竖图</option>
+                  <option value="1792x2240">1792×2240 · 4MP</option>
+                  <option value="3552x4736">3552×4736 · 16MP 原生（慢）</option>
+                  <option value="custom">自定义 WxH</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="imgSeed">随机种子</label>
+                <input id="imgSeed" type="number" value="1489">
+              </div>
+              <div class="field" id="imgCustomSizeField" style="display:none;grid-column:1 / -1">
+                <label for="imgCustomSize">自定义尺寸（32 的倍数，如 1280x1792）</label>
+                <input id="imgCustomSize" type="text" placeholder="1280x1792">
+              </div>
+            </div>
           </div>
-          <div class="field">
-            <label for="imgSeed">随机种子</label>
-            <input id="imgSeed" type="number" value="1489">
-          </div>
-          <div class="field" id="imgCustomSizeField" style="display:none;grid-column:1 / -1">
-            <label for="imgCustomSize">自定义尺寸（32 的倍数，如 1280x1792）</label>
-            <input id="imgCustomSize" type="text" placeholder="1280x1792">
-          </div>
-        </div>
+        </details>
 
         <div class="submit-wrap">
           <button class="btn primary" id="imgSubmitBtn">生成图片</button>
           <div class="muted" id="imgSubmitHint" style="margin-top:6px"></div>
         </div>
-        <div class="muted" style="margin-top:8px">模型：MiniMax-H3-Image INT4（Tela 原生 6 步，参考图会成为 &lt;Picture 1..N&gt;）。与视频任务共用队列，生成时请等前一个任务结束。</div>
+        <div class="muted" style="margin-top:8px">换装 / 换场景建议先用图片页的「人物换装」「背景替换」做好新图，再到视频页选择「动作迁移」让新图动起来。模型：MiniMax-H3-Image INT4（Tela 原生 6 步）。与视频任务共用队列，生成时请等前一个任务结束。</div>
       </section>
     </div>
   </div>
@@ -469,7 +466,7 @@
         <h2>任务队列</h2>
         <button class="btn small" id="refreshBtn">刷新</button>
       </div>
-      <div id="emptyQueue" class="empty">还没有任务。上传视频和人物照片后点击「加入队列生成」。</div>
+      <div id="emptyQueue" class="empty">还没有任务。上传图片和视频后点击「开始生成」。</div>
       <div id="jobList"></div>
     </section>
   </div>
@@ -481,7 +478,7 @@ const $ = (id) => document.getElementById(id);
 const state = {
   photos: [],          // {id, name, size, url, hint}
   video: null,         // {id, name, size, url, video}
-  mode: 'swap',
+  mode: 'motion',
   modeRefs: { outfit: null, background: null },
   uploading: 0,
   jobs: new Map(),
@@ -527,10 +524,8 @@ function snapDownFrames(n) {
   return best;
 }
 const MODE_DESC = {
-  swap: '角色迁移 / 换人：把参考视频里的表演者换成你上传的人物照片（可多人，最多 4 张），保留视频动作、镜头和原声；速度快。',
-  outfit: '人物换装：逐帧衣服遮罩重绘，只把视频里人物的衣服换成「服装参考图」里的款式，脸/动作/背景/原声保持不变（不换人；要换人用角色迁移）。',
-  background: '背景替换（遮罩重绘）：保留视频原人物与动作，用人物蒙版锁住人物、只把背景重绘成「背景参考图」里的场景。建议填背景描述写清场景/光线，效果更稳。',
-  'two-pass': '两阶段锁脸：一采 0.70mp 换人（Pika + character_swap），二采 1.5mp 低去噪精修（Pika 8-step HD）。更稳但更慢。'
+  motion: '动作迁移：上传 1 张图片 + 1 段动作视频。成片完整保留图片里的场景、人物、服装、光线和构图，只把视频里的动作和节奏迁移过来（有原声会自动保留）。',
+  swap: '角色替换：上传参考人物照片 + 1 段视频。成片沿用视频里的场景、构图、镜头、动作和原声，只把视频里的人物换成参考图里的人（支持最多 4 人，多人时填写位置说明）。',
 };
 const QUALITY_PRESETS = {
   real_phone: { look: 'real', phone: true },
@@ -551,8 +546,13 @@ function updateQualityDesc() {
   $('qualityDesc').textContent = QUALITY_DESC[$('qualityPreset').value] || QUALITY_DESC.real_phone;
 }
 function maxPhotosForMode(mode = state.mode) {
+  if (mode === 'motion') return 1;
   if (mode === 'background' || mode === 'outfit') return 0;
   return 4;
+}
+function videoDropLabel(replace=false) {
+  if (state.mode === 'motion') return replace ? '点击或拖入替换动作视频' : '点击或拖入动作视频';
+  return replace ? '点击或拖入替换视频' : '点击或拖入参考视频';
 }
 function currentModeRef() {
   return state.modeRefs[state.mode] || null;
@@ -590,7 +590,9 @@ function renderPhotos() {
     const card = document.createElement('div');
     card.className = 'photo-card';
     let hintHtml;
-    if (state.mode === 'swap' && state.photos.length > 1) {
+    if (state.mode === 'motion') {
+      hintHtml = `<div class="muted">成片只保留这张图片的人物、服装和场景</div>`;
+    } else if (state.mode === 'swap' && state.photos.length > 1) {
       hintHtml = `<input class="hint-input" data-i="${i}" value="${esc(p.hint || '')}" placeholder="${i === 0 ? '位置说明，如：左边穿黑衣服的男生' : (i === 1 ? '位置说明，如：右边穿白裙子的女生' : '位置说明')}">`;
     } else if (state.mode === 'outfit' || state.mode === 'background') {
       hintHtml = `<div class="muted">人物照会成为 &lt;Picture 1&gt;（可留空，自动取视频帧）</div>`;
@@ -610,23 +612,27 @@ function renderPhotos() {
   $('addPhotoBtn').disabled = state.photos.length >= maxP;
   const title = $('photoStepTitle');
   if (title) {
-    if (state.mode === 'outfit') {
+    if (state.mode === 'motion') {
+      title.textContent = '上传参考图片（1 张）';
+    } else if (state.mode === 'outfit') {
       title.textContent = '人物照片（换装模式不换人，保留视频原人物）';
     } else if (state.mode === 'background') {
       title.textContent = '人物照片（背景替换保持视频原人物）';
     } else {
-      title.textContent = '人物照片（可多人，最多 4 张）';
+      title.textContent = '上传替换人物照片（可多人，最多 4 张）';
     }
   }
   let help;
-  if (state.mode === 'swap' && state.photos.length > 1) {
+  if (state.mode === 'motion') {
+    help = '上传想让画面动起来的图片（建议全身/半身，景别与动作视频接近；大头特写会补画看不到的身体和背景）。原图的场景、人物、服装、光线都会保留，只借用视频里的动作。换装/换场景请先用「图片」页生成新图。';
+  } else if (state.mode === 'swap' && state.photos.length > 1) {
     help = '多人替换：每张照片下方的位置/特征说明会写进 Prompt，用来绑定「照片 ↔ 视频里的哪个人」，建议用英文写得更明确。';
   } else if (state.mode === 'outfit') {
-    help = '逐帧衣服遮罩只重绘衣服：保留原人物脸/动作/背景/原声；要换人请用「角色迁移」。';
+    help = '逐帧衣服遮罩只重绘衣服：保留原人物脸/动作/背景/原声；要换人请用「角色替换」。';
   } else if (state.mode === 'background') {
     help = '背景替换始终保留视频里的原人物（人物照槽不使用）。';
   } else {
-    help = '单人换人传 1 张竖构图半身/全身照；多人替换按顺序添加，并在下方写清照片对应画面里的谁。';
+    help = '上传要替换进视频的人物照片（竖构图半身/全身更稳）；视频的场景、构图、动作和原声保持不变。多人替换按顺序添加，并写清照片对应视频里的哪个人。';
   }
   $('photoHelp').textContent = help;
 }
@@ -635,9 +641,9 @@ async function addPhotoFiles(files) {
   const arr = Array.from(files || []).filter(f => f.type.startsWith('image/') || /\.(jpe?g|png|webp|bmp)$/i.test(f.name));
   if (!arr.length) { toast('请选择图片文件', true); return; }
   const maxP = maxPhotosForMode();
-  if (state.photos.length >= maxP) { toast(`当前模式最多 ${maxP} 张人物照片`, true); return; }
+  if (state.photos.length >= maxP) { toast(`当前模式最多 ${maxP} 张图片`, true); return; }
   for (const file of arr) {
-    if (state.photos.length >= maxP) { toast(`当前模式最多 ${maxP} 张人物照片`, true); break; }
+    if (state.photos.length >= maxP) { toast(`当前模式最多 ${maxP} 张图片`, true); break; }
     state.uploading++;
     try {
       const up = await uploadFile(file, 'photo');
@@ -664,7 +670,7 @@ async function setVideoFile(file) {
   finally {
     state.uploading--;
     $('videoZone').classList.remove('uploading');
-    $('videoZone').querySelector('.big').textContent = state.video ? '点击或拖入替换视频' : '点击或拖入视频';
+    $('videoZone').querySelector('.big').textContent = videoDropLabel(!!state.video);
     updateSubmitHint();
   }
 }
@@ -674,6 +680,7 @@ function renderVideo() {
   if (!v) {
     $('videoPreview').classList.remove('show');
     $('videoEl').removeAttribute('src');
+    $('videoZone').querySelector('.big').textContent = videoDropLabel(false);
     return;
   }
   $('videoPreview').classList.add('show');
@@ -692,7 +699,7 @@ function renderVideo() {
   } else {
     $('videoInfo').textContent = fmtSize(v.size || 0);
   }
-  $('videoZone').querySelector('.big').textContent = '点击或拖入替换视频';
+  $('videoZone').querySelector('.big').textContent = videoDropLabel(true);
 }
 
 function setMode(mode) {
@@ -707,7 +714,12 @@ function setMode(mode) {
   state.mode = mode;
   document.querySelectorAll('#modeSeg button').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
   $('modeDesc').textContent = MODE_DESC[mode] || '';
-  $('refineSizeField').style.display = mode === 'two-pass' ? '' : 'none';
+  const rf = $('refineSizeField'); if (rf) rf.style.display = mode === 'two-pass' ? '' : 'none';
+  $('videoStepTitle').textContent = mode === 'motion' ? '上传动作视频（只借用动作）' : '上传参考视频（保留场景、构图和动作）';
+  $('videoHelp').textContent = mode === 'motion'
+    ? '视频只提供动作和节奏（有原声会自动保留到成片）；视频里的场景、人物和服装不会进入成片。参考图尽量与动作视频景别接近；单段最多约 27 秒（651 帧）。'
+    : '成片沿用视频的场景、构图、镜头、动作和原声，只把人物换成上面的参考图人物。';
+  $('videoZone').querySelector('.big').textContent = videoDropLabel(!!state.video);
   const hidePhotos = mode === 'background' || mode === 'outfit';
   $('photoStepTitle').parentElement.style.display = hidePhotos ? 'none' : '';
   $('photoHelp').style.display = hidePhotos ? 'none' : '';
@@ -765,8 +777,8 @@ async function setModeRefFile(file) {
 function updateSubmitHint() {
   const blockers = [];
   if (!state.video) blockers.push('还需上传视频');
-  const needsPhoto = ['swap', 'two-pass'].includes(state.mode);
-  if (needsPhoto && !state.photos.length) blockers.push('还需上传人物照片');
+  const needsPhoto = ['swap', 'motion', 'two-pass'].includes(state.mode);
+  if (needsPhoto && !state.photos.length) blockers.push(state.mode === 'motion' ? '还需上传参考图片' : '还需上传人物照片');
   if ((state.mode === 'outfit' || state.mode === 'background') && !currentModeRef()) {
     blockers.push(state.mode === 'outfit' ? '还需上传服装参考图' : '还需上传背景参考图');
   }
@@ -781,8 +793,8 @@ function updateSubmitHint() {
 
 async function submitJob() {
   if (!state.video) { toast('请先上传视频', true); return; }
-  const needsPhoto = ['swap', 'two-pass'].includes(state.mode);
-  if (needsPhoto && !state.photos.length) { toast('请先上传人物照片', true); return; }
+  const needsPhoto = ['swap', 'motion', 'two-pass'].includes(state.mode);
+  if (needsPhoto && !state.photos.length) { toast(state.mode === 'motion' ? '请先上传参考图片' : '请先上传人物照片', true); return; }
   if ((state.mode === 'outfit' || state.mode === 'background') && !currentModeRef()) {
     toast(state.mode === 'outfit' ? '请上传服装参考图' : '请上传背景参考图', true); return;
   }
@@ -804,7 +816,7 @@ async function submitJob() {
     seed: $('seed').value ? Number($('seed').value) : 1489,
     phone: quality.phone,
     prompt: videoPrompt,
-    refine_size: $('refineSize').value,
+    refine_size: '',
     modules: Array.from(state.selectedModules.entries()).map(([id, v]) => ({ id, weight: Number(v.weight) })),
     accept_nsfw_modules: state.nsfwAccepted,
     module_triggers: $('modTriggers').checked,
@@ -819,7 +831,7 @@ async function submitJob() {
     await refreshJobs();
   } catch (e) { toast(e.message, true); }
   finally {
-    $('submitBtn').textContent = '加入视频队列生成';
+    $('submitBtn').textContent = '开始生成';
     updateSubmitHint();
   }
 }
@@ -1450,7 +1462,7 @@ setInterval(refreshJobs, 1500);
 setInterval(refreshStatus, 12000);
 setInterval(tickElapsed, 1000);
 setMainTab('video');
-setMode('swap');
+setMode('motion');
 renderPhotos();
 renderModeRef();
 renderVideo();
