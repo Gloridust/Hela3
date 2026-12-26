@@ -94,12 +94,17 @@ def module_public(m):
     }
 
 
+ADULT_PRESET_ID = "3516839"  # HMNSFW - AIO Sex LoRA - V4 (general-purpose adult module)
+ADULT_PRESET_WEIGHT = 0.8
+
+
 def module_catalog_payload():
     cat = tela_modules.load_catalog()
     return {
         "repo": cat.get("repo"), "source": cat.get("source"), "note": cat.get("note"),
         "total_bytes": cat.get("total_bytes"), "count": cat.get("count"),
         "cache_dir": str(tela_modules.CACHE),
+        "adult_preset": {"id": ADULT_PRESET_ID, "weight": ADULT_PRESET_WEIGHT},
         "modules": [module_public(m) for m in cat.get("modules", [])],
     }
 

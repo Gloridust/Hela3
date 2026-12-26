@@ -287,7 +287,7 @@ tela-motion --mode background \
 
 ### 3.6 扩展模块（Sentinel7/h3 可选 LoRA，按需下载）
 
-来自 <https://huggingface.co/Sentinel7/h3>（标注 `not-for-all-audiences`，106 个 LoRA、共 43 GB）。本机**不预装**，只在选中时按需下载单个文件到 `~/.tela/models/loras/sentinel7/<id>__<name>.safetensors`；目录里的 106 条元数据已缓存，默认只展示 12 个非成人模块，其余 94 个成人向模块默认隐藏（`--all` 或 WebUI 勾选「显示成人向」，下载/提交前仍需确认）。
+来自 <https://huggingface.co/Sentinel7/h3>（标注 `not-for-all-audiences`，106 个 LoRA、共 43 GB）。本机**不预装**，只在选中时按需下载单个文件到 `~/.tela/models/loras/sentinel7/<id>__<name>.safetensors`；目录里的 106 条元数据已缓存。**WebUI 已简化为一个「成人向模块（一键启用）」开关**（自动下载并启用通用模块 `3516839` HMNSFW AIO V4 ×0.8），不再展示扩展包列表；下面的 `tela-module` 命令仍可用于 CLI 选具体模块（CLI `list` 默认显示 12 个非成人模块，成人向需 `--all`/`--nsfw`，下载前确认）。
 
 **CLI：**
 

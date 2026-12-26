@@ -358,19 +358,10 @@
           </div>
           <label class="check" id="seqSwapField" title="多人角色替换时按照片顺序逐个单独生成（每次只替换一个人，上一轮结果作为下一轮视频），角色与参考图的对应关系更准，也能替换猫/动物等非人角色；耗时按人数线性增加。取消勾选则所有照片一次生成（更快，但多人/非人角色容易只换到一个或混脸）。"><input id="seqSwap" type="checkbox" checked> 多人逐个替换（角色替换）：更准、支持猫/动物等非人角色，耗时按人数增加</label>
           <label class="check" title="动作迁移渲染完成后再对脸部做一次高细节裁剪重绘（Tela --facefix）；约多花 1–2 分钟，可明显改善小脸/五官糊。"><input id="faceFix" type="checkbox" checked> 人脸精修（动作迁移）：二次重绘脸部，更清晰，约多 1–2 分钟</label>
-          <details class="adv" style="margin-top:2px;border-top:1px solid var(--line);">
-            <summary>扩展模块（可选，默认不选）<span class="badge" id="modSelectedCount" style="margin-left:8px">已选 0 个</span></summary>
-            <div class="inner">
-              <div class="muted">第三方 LoRA：按需下载，选中后叠加到视频渲染；一般不用选。</div>
-              <div class="mod-toolbar">
-                <input id="modSearch" type="text" placeholder="搜索模块">
-                <select id="modCategory"><option value="">全部分类</option></select>
-                <label class="check mini" title="默认隐藏成人向模块"><input id="modShowAll" type="checkbox"> 显示成人向</label>
-              </div>
-              <div class="mod-list" id="modList"><div class="mod-empty">加载模块目录中…</div></div>
-              <label class="check"><input id="modTriggers" type="checkbox" checked> 自动加入模块短触发词</label>
-            </div>
-          </details>
+          <div style="margin-top:2px;border-top:1px solid var(--line);padding-top:8px;">
+            <label class="check" title="一键启用成人向增强：首次勾选会自动下载约 0.6GB 的通用成人向模块并叠加到视频渲染；仅用于合法合规内容。"><input id="adultMode" type="checkbox"> 成人向模块（一键启用）</label>
+            <div class="muted" id="adultStatus" style="margin-top:4px;font-size:12px;">勾选后自动下载并启用，不需要选择其他模块</div>
+          </div>
         </div>
       </details>
 
@@ -489,7 +480,9 @@ const state = {
   modules: [],
   moduleMeta: null,
   selectedModules: new Map(),   // id -> {weight}
-  showNsfwModules: localStorage.getItem('tela_show_nsfw_modules') === '1',
+  adultModuleId: null,
+  adultWeight: 0.8,
+  adultChecked: false,
   nsfwAccepted: false,
   modulePoll: null,
   tab: 'video',
@@ -786,9 +779,11 @@ function updateSubmitHint() {
     blockers.push(state.mode === 'outfit' ? '还需上传服装参考图' : '还需上传背景参考图');
   }
   if (state.uploading) blockers.push('正在上传…');
+  if (state.adultChecked && state.adultModuleId && !state.selectedModules.has(state.adultModuleId)) {
+    blockers.push('成人向模块下载中…');
+  }
   const notes = [];
-  const nMod = state.selectedModules.size;
-  if (nMod) notes.push(`已选 ${nMod} 个扩展模块`);
+  if (state.selectedModules.size) notes.push('已启用成人向模块');
   const bits = blockers.concat(notes);
   $('submitHint').textContent = bits.length ? bits.join(' · ') : '提交后由本机队列顺序执行（12GB 显卡一次跑一个任务）。';
   $('submitBtn').disabled = blockers.length > 0;
@@ -824,7 +819,7 @@ async function submitJob() {
     refine_size: '',
     modules: Array.from(state.selectedModules.entries()).map(([id, v]) => ({ id, weight: Number(v.weight) })),
     accept_nsfw_modules: state.nsfwAccepted,
-    module_triggers: $('modTriggers').checked,
+    module_triggers: true,
   };
   $('submitBtn').disabled = true;
   $('submitBtn').textContent = '提交中…';
@@ -1003,7 +998,7 @@ function setMainTab(tab) {
   document.querySelectorAll('.tab-content').forEach(el => el.classList.toggle('active', el.id === 'tab-' + tab));
 }
 
-// ---------------- optional LoRA modules (Sentinel7/h3)
+// ---------------- optional adult module (simple one-click mode)
 
 function moduleById(id) { return state.modules.find(m => m.id === id); }
 function moduleSizeText(n) {
@@ -1011,177 +1006,142 @@ function moduleSizeText(n) {
   if (n >= 1024 * 1024 * 1024) return (n / 1024 / 1024 / 1024).toFixed(2) + ' GB';
   return (n / 1024 / 1024).toFixed(1) + ' MB';
 }
-function moduleShortTrigger(t, n=70) {
-  t = String(t || '');
-  return t.length > n ? t.slice(0, n - 1) + '…' : t;
+function adultModule() {
+  return state.adultModuleId ? moduleById(state.adultModuleId) : null;
 }
-function moduleStatusHtml(m) {
-  if (m.downloaded) return '<span class="mod-state ok">✓ 已下载</span>';
-  if (m.state === 'downloading') {
-    const pct = Math.min(99, Math.floor((m.bytes || 0) * 100 / Math.max(1, m.size)));
-    return `<span class="mod-state">下载中 ${pct}% · ${moduleSizeText(m.bytes)}</span>`;
+function renderAdultStatus() {
+  const box = $('adultStatus');
+  const cb = $('adultMode');
+  if (!box || !cb) return;
+  cb.checked = state.adultChecked;
+  const m = adultModule();
+  if (!m) {
+    box.textContent = state.moduleMeta ? '未找到成人向模块配置' : '加载中…';
+    return;
   }
-  if (m.state === 'error') return `<span class="mod-state err">${esc(m.error || '下载失败')}</span>`;
-  if (m.state === 'partial') {
-    const pct = Math.min(99, Math.floor((m.bytes || 0) * 100 / Math.max(1, m.size)));
-    return `<span class="mod-state">已下 ${pct}%</span>`;
+  const pct = Math.min(99, Math.floor((m.bytes || 0) * 100 / Math.max(1, m.size)));
+  if (state.adultChecked && state.selectedModules.has(m.id)) {
+    box.textContent = `已启用（${moduleSizeText(m.size)}，渲染时自动叠加）`;
+    return;
   }
-  return `<span class="mod-state">未下载</span>`;
-}
-function moduleItemHtml(m) {
-  const sel = state.selectedModules.get(m.id);
-  const weight = sel ? sel.weight : m.weight;
-  const trig = m.trigger && m.trigger !== 'None' ? m.trigger : '';
-  const pct = m.state === 'downloading' || m.state === 'partial' ? Math.min(99, Math.floor((m.bytes || 0) * 100 / Math.max(1, m.size))) : 0;
-  const action = m.downloaded
-    ? `<button class="btn small mod-rm" data-id="${esc(m.id)}" title="从本机删除该模块">删除</button>`
-    : (m.state === 'downloading'
-        ? `<button class="btn small" disabled>下载中…</button>`
-        : `<button class="btn small mod-dl" data-id="${esc(m.id)}">${m.state === 'partial' ? '继续下载' : (m.state === 'error' ? '重试下载' : '下载')}</button>`);
-  const metaBits = [moduleSizeText(m.size), m.name];
-  if (trig) metaBits.push('触发词: ' + moduleShortTrigger(trig));
-  return `<div class="mod-item${sel ? ' selected' : ''}" data-id="${esc(m.id)}">
-    <input type="checkbox" class="mod-check" data-id="${esc(m.id)}" ${sel ? 'checked' : ''} ${(!m.downloaded && !sel) ? 'disabled' : ''} title="${m.downloaded ? '选中并叠加到渲染' : '请先下载模块'}">
-    <div class="mod-main">
-      <div class="mod-title">${esc(m.label)} <span class="badge">${esc(m.category)}</span>${m.nsfw ? ' <span class="badge nsfw">成人</span>' : ''}</div>
-      <div class="mod-meta">${esc(metaBits.join(' · '))}</div>
-      <div class="mod-weight-wrap${sel ? ' show' : ''}">权重 <input class="mod-weight" data-id="${esc(m.id)}" type="number" min="0.05" max="1.5" step="0.05" value="${esc(weight)}" ${sel ? '' : 'disabled'}> <span class="muted">推荐 ${esc(m.weight)}</span></div>
-      <div class="mod-prog${(m.state === 'downloading' || m.state === 'partial') ? ' show' : ''}"><i style="width:${pct}%"></i></div>
-    </div>
-    <div class="mod-actions">${action}<div class="mod-state-slot">${moduleStatusHtml(m)}</div></div>
-  </div>`;
-}
-function renderModuleCategories() {
-  const sel = $('modCategory');
-  const cur = sel.value;
-  const cats = Array.from(new Set(state.modules.map(m => m.category))).sort();
-  sel.innerHTML = '<option value="">全部分类</option>' + cats.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
-  if (cats.includes(cur)) sel.value = cur;
-}
-function renderModules() {
-  const box = $('modList');
-  if (!state.modules.length) { box.innerHTML = '<div class="mod-empty">模块目录为空（检查 ~/tools/tela/extended_modules.json）</div>'; return; }
-  const q = ($('modSearch').value || '').trim().toLowerCase();
-  const cat = $('modCategory').value || '';
-  const showNsfw = $('modShowAll').checked;
-  const list = state.modules.filter(m => {
-    if (!showNsfw && m.nsfw) return false;
-    if (cat && m.category !== cat) return false;
-    if (!q) return true;
-    return (m.label + ' ' + m.title + ' ' + m.name + ' ' + m.id + ' ' + (m.tags || []).join(' ')).toLowerCase().includes(q);
-  });
-  // put downloaded & selected first
-  list.sort((a, b) => {
-    const sa = state.selectedModules.has(a.id) ? 2 : (a.downloaded ? 1 : 0);
-    const sb = state.selectedModules.has(b.id) ? 2 : (b.downloaded ? 1 : 0);
-    return sb - sa;
-  });
-  if (!list.length) {
-    box.innerHTML = '<div class="mod-empty">没有匹配的模块</div>';
-  } else {
-    box.innerHTML = list.map(moduleItemHtml).join('');
+  if (state.adultChecked && (m.state === 'downloading' || m.state === 'partial')) {
+    box.textContent = `正在下载通用成人向模块 ${pct}% · ${moduleSizeText(m.bytes || 0)} / ${moduleSizeText(m.size)}`;
+    return;
   }
-  updateModuleCount();
+  if (m.state === 'error') {
+    box.textContent = '下载失败：' + (m.error || '请重试');
+    return;
+  }
+  if (m.downloaded) {
+    box.textContent = state.adultChecked ? '已下载，正在启用…' : '已下载，勾选即可启用';
+    return;
+  }
+  box.textContent = `勾选后自动下载约 ${moduleSizeText(m.size)} 的通用模块，无需选择其他模块`;
 }
-function updateModuleCount() {
-  const n = state.selectedModules.size;
-  $('modSelectedCount').textContent = `已选 ${n} 个`;
-}
-function updateModuleDom() {
-  document.querySelectorAll('.mod-item').forEach(el => {
-    const m = moduleById(el.dataset.id);
-    if (!m) return;
-    const slot = el.querySelector('.mod-state-slot');
-    if (slot) slot.innerHTML = moduleStatusHtml(m);
-    const bar = el.querySelector('.mod-prog i');
-    if (bar && (m.state === 'downloading' || m.state === 'partial')) {
-      const pct = Math.min(99, Math.floor((m.bytes || 0) * 100 / Math.max(1, m.size)));
-      bar.style.width = pct + '%';
-    }
-  });
+function ensureModulePoll() {
+  if (state.modulePoll) return;
+  state.modulePoll = setInterval(async () => {
+    try {
+      await fetchModules();
+      const m = adultModule();
+      if (m && m.downloaded && state.adultChecked && !state.selectedModules.has(m.id)) {
+        state.selectedModules.set(m.id, { weight: state.adultWeight });
+        state.nsfwAccepted = true;
+        toast('成人向模块已启用');
+      }
+      renderAdultStatus();
+      updateSubmitHint();
+      const busy = state.modules.some(x => x.state === 'downloading');
+      if (!busy) {
+        clearInterval(state.modulePoll);
+        state.modulePoll = null;
+        renderAdultStatus();
+        updateSubmitHint();
+      }
+    } catch (e) { /* keep polling */ }
+  }, 700);
 }
 async function fetchModules() {
   const res = await fetch('/api/modules');
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || ('读取模块目录失败 HTTP ' + res.status));
   state.moduleMeta = data;
-  const prev = state.modules;
   state.modules = data.modules || [];
-  // refresh selected entries that disappeared
+  const preset = data.adult_preset || {};
+  if (preset.id) state.adultModuleId = String(preset.id);
+  if (preset.weight != null) state.adultWeight = Number(preset.weight) || 0.8;
+  // keep only downloaded selections in sync
   for (const id of Array.from(state.selectedModules.keys())) {
     const m = moduleById(id);
     if (!m || !m.downloaded) state.selectedModules.delete(id);
   }
-  return prev;
-}
-function ensureModulePoll() {
-  if (state.modulePoll) return;
-  state.modulePoll = setInterval(async () => {
-    try {
-      const prev = await fetchModules();
-      const prevBusy = prev.some(m => m.state === 'downloading');
-      const busy = state.modules.some(m => m.state === 'downloading');
-      const changed = prev.some(p => {
-        const m = moduleById(p.id);
-        return m && (m.downloaded !== p.downloaded || m.state !== p.state);
-      });
-      if (changed) renderModules();
-      else updateModuleDom();
-      updateSubmitHint();
-      if (!busy) {
-        clearInterval(state.modulePoll);
-        state.modulePoll = null;
-        if (prevBusy || changed) renderModules();
-      }
-    } catch (e) { /* keep polling */ }
-  }, 700);
+  return data;
 }
 async function loadModules() {
   try {
     await fetchModules();
-    $('modShowAll').checked = state.showNsfwModules;
-    renderModuleCategories();
-    renderModules();
-  } catch (e) {
-    $('modList').innerHTML = `<div class="mod-empty">${esc(e.message)}</div>`;
-  }
-}
-async function downloadModule(m) {
-  if (m.nsfw) {
-    if (!state.nsfwAccepted) {
-      if (!confirm('该模块标记为成人向（NSFW）。确认下载并仅用于合法合规内容？')) return;
+    const m = adultModule();
+    if (m && m.downloaded && state.adultChecked && !state.selectedModules.has(m.id)) {
+      state.selectedModules.set(m.id, { weight: state.adultWeight });
       state.nsfwAccepted = true;
     }
+    if (state.modules.some(x => x.state === 'downloading')) ensureModulePoll();
+    renderAdultStatus();
+    updateSubmitHint();
+  } catch (e) {
+    $('adultStatus').textContent = '读取模块配置失败：' + e.message;
+  }
+}
+async function toggleAdultMode(checked) {
+  let m = adultModule();
+  if (checked) {
+    if (!m) {
+      try { await fetchModules(); m = adultModule(); } catch (e) { toast(e.message, true); checked = false; }
+    }
+    if (!m) { checked = false; }
+  }
+  if (!checked) {
+    state.adultChecked = false;
+    if (state.adultModuleId) state.selectedModules.delete(state.adultModuleId);
+    renderAdultStatus();
+    updateSubmitHint();
+    return;
+  }
+  state.adultChecked = true;
+  if (!state.nsfwAccepted) {
+    if (!confirm('启用成人向模块仅用于合法合规内容；首次启用会下载约 ' + moduleSizeText(m.size) + ' 的通用模块。继续？')) {
+      state.adultChecked = false;
+      renderAdultStatus();
+      updateSubmitHint();
+      return;
+    }
+    state.nsfwAccepted = true;
+  }
+  if (m.downloaded) {
+    state.selectedModules.set(m.id, { weight: state.adultWeight });
+    renderAdultStatus();
+    updateSubmitHint();
+    toast('成人向模块已启用');
+    return;
   }
   try {
     const res = await fetch('/api/modules/download', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: m.id, accept_nsfw: m.nsfw }),
+      body: JSON.stringify({ id: m.id, accept_nsfw: true }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || ('下载请求失败 HTTP ' + res.status));
-    toast(`开始下载：${m.label}（${moduleSizeText(m.size)}）`);
+    toast('开始下载成人向模块（' + moduleSizeText(m.size) + '）');
     ensureModulePoll();
     await fetchModules();
-    renderModules();
-  } catch (e) { toast(e.message, true); }
-}
-async function removeModule(m) {
-  if (state.selectedModules.has(m.id)) {
-    state.selectedModules.delete(m.id);
-  }
-  try {
-    const res = await fetch('/api/modules/remove', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: m.id }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || ('删除失败 HTTP ' + res.status));
-    toast(`已删除模块：${m.label}`);
-    await fetchModules();
-    renderModules();
+    renderAdultStatus();
     updateSubmitHint();
-  } catch (e) { toast(e.message, true); }
+  } catch (e) {
+    state.adultChecked = false;
+    renderAdultStatus();
+    updateSubmitHint();
+    toast(e.message, true);
+  }
 }
 
 // ---------------- jobs UI
@@ -1413,54 +1373,9 @@ $('imgSize').onchange = () => {
 $('imgCustomSize').oninput = updateImgSubmitHint;
 $('imgSubmitBtn').onclick = submitImageJob;
 
-$('modSearch').oninput = renderModules;
-$('modCategory').onchange = renderModules;
-$('modShowAll').onchange = () => {
-  state.showNsfwModules = $('modShowAll').checked;
-  localStorage.setItem('tela_show_nsfw_modules', state.showNsfwModules ? '1' : '0');
-  if (state.showNsfwModules) toast('已显示成人向模块（下载和提交前仍需逐个确认）');
-  renderModules();
-};
-$('modList').onclick = (e) => {
-  const dl = e.target.closest('.mod-dl');
-  if (dl) { const m = moduleById(dl.dataset.id); if (m) downloadModule(m); return; }
-  const rm = e.target.closest('.mod-rm');
-  if (rm) { const m = moduleById(rm.dataset.id); if (m) removeModule(m); return; }
-};
-$('modList').onchange = (e) => {
-  const cb = e.target.closest('.mod-check');
-  if (cb) {
-    const m = moduleById(cb.dataset.id);
-    if (!m) return;
-    if (cb.checked) {
-      if (!m.downloaded) { cb.checked = false; toast('请先下载该模块', true); return; }
-      state.selectedModules.set(m.id, { weight: Number(m.weight || 0.8) });
-    } else {
-      state.selectedModules.delete(m.id);
-    }
-    renderModules();
-    updateSubmitHint();
-    return;
-  }
-  const wi = e.target.closest('.mod-weight');
-  if (wi) {
-    const m = moduleById(wi.dataset.id);
-    if (!m || !state.selectedModules.has(m.id)) return;
-    let w = Number(wi.value);
-    if (!Number.isFinite(w)) w = Number(m.weight || 0.8);
-    w = Math.max(0.05, Math.min(1.5, w));
-    wi.value = w.toFixed(2);
-    state.selectedModules.get(m.id).weight = w;
-  }
-};
-$('modList').oninput = (e) => {
-  const wi = e.target.closest('.mod-weight');
-  if (!wi) return;
-  const m = moduleById(wi.dataset.id);
-  const w = Number(wi.value);
-  if (m && state.selectedModules.has(m.id) && Number.isFinite(w) && w >= 0.05 && w <= 1.5) {
-    state.selectedModules.get(m.id).weight = w;
-  }
+$('adultMode').onchange = (e) => {
+  const cb = e.target;
+  toggleAdultMode(cb.checked);
 };
 
 setInterval(refreshJobs, 1500);
