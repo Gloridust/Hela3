@@ -27,7 +27,7 @@ autodl/hela3-autodl setup --with-motion
 
 # 5) 下载模型（后台进行，断线不影响）
 autodl/hela3-autodl models
-autodl/hela3-autodl logs models
+autodl/hela3-autodl models --check   # 看进度
 
 # 6) 打开隧道，浏览器访问 http://127.0.0.1:18771
 autodl/hela3-autodl up
@@ -35,7 +35,7 @@ autodl/hela3-autodl up
 
 连接信息和密钥只在本机：`~/.config/hela3/autodl.env`、`~/.ssh/autodl`。仓库里没有地址、端口或密码。
 
-**省 GPU 费用的做法**：第 5 步可以用无卡模式做。先带卡开机完成 1–4 步，然后关机，在控制台选「无卡模式开机」，下完模型再关机，最后正常开机。无卡模式 0.1 元/小时，只有 0.5 核 CPU 和 2 GB 内存；同一账号同时只能有一个。它会释放 GPU，再次带卡开机时可能要等空闲的卡（[省钱绝招](https://www.autodl.com/docs/save_money/)）。
+**省 GPU 费用的做法**：1–5 步全部可以在无卡模式下做（已在真机上这样装过）。在控制台选「无卡模式开机」，做完关机，再正常开机渲染。无卡模式 0.1 元/小时，只有 0.5 核 CPU 和 2 GB 内存；同一账号同时只能有一个。它会释放 GPU，再次带卡开机时可能要等空闲的卡（[省钱绝招](https://www.autodl.com/docs/save_money/)）。
 
 只想先用一部分功能，可以少下一些：
 
@@ -46,7 +46,17 @@ autodl/hela3-autodl up
 | `motion` | 动作迁移（要和 `video` 一起下） | 6.6 GB |
 | `twopass` | `--two-pass` 两段锁脸，默认不下 | 3.9 GB |
 
-例如先不扩容，只下 `models video` 试角色替换，50 GB 刚好够；要动作迁移时再扩容并执行 `models video motion`。下载前会检查数据盘够不够；来源在学术加速和 hf-mirror 之间测速后自动选，也可以在服务器的 `config/local.env` 里写 `export HELA3_MODEL_SOURCE=mirror`（或 `turbo`）固定。
+例如先不扩容，只下 `models video` 试角色替换，50 GB 刚好够；要动作迁移时再扩容并执行 `models video motion`。下载前会检查数据盘够不够。
+
+**文件从哪里下**（2026-12-26 在西部区这台机器的无卡模式下实测）：
+
+| 内容 | 来源 | 原因 |
+|---|---|---|
+| Tela 引擎、ComfyUI 源码 | 本机从 GitHub 下载并核对校验值，再由 `setup` 传上去 | 服务器直连 GitHub：网页 12 秒才打开，发布文件和 git 都超时 |
+| 模型 | ModelScope 和 hf-mirror 同时下 | 15 个文件里 12 个在 ModelScope 有校验值相同的副本；hf-mirror 单连接 1–3 MB/s，开多连接更慢 |
+| Python 包 | 清华源 | 镜像自带的阿里云源返回 403 |
+
+AutoDL 的「学术加速」（`/etc/network_turbo`）**已经停用**：脚本还在，但只会输出一句停止维护的提示。官方文档页还没有更新。
 
 ## 2. 平时怎么用
 
@@ -85,11 +95,11 @@ autodl/hela3-autodl rollback 1a2b3c4d
 └── config/local.env               # 这台机器自己的设置，更新时保留
 ```
 
-**为什么不用 GitHub Actions 或服务器自动拉取**：实例经常关机，地址和端口也可能变，Actions 多数时候会连不上，还要把 SSH 私钥放进公开仓库的 Secrets。服务器定时拉取没法在更新前征得你同意，还依赖从国内访问 GitHub。从本机推送没有这些问题。
+**为什么不用 GitHub Actions 或服务器自动拉取**：实例经常关机，地址和端口也可能变，Actions 多数时候会连不上，还要把 SSH 私钥放进公开仓库的 Secrets。服务器定时拉取没法在更新前征得你同意，而且在这台机器上实测，`git ls-remote` 直连 GitHub 40 秒都没有返回，学术加速也已停用，所以自动拉取在这里行不通。从本机推送没有这些问题。
 
 ## 4. 5090 配置档
 
-Tela v0.5.26 的发布包自带 `sm_120`（5090）内核。它有两个版本，`setup` 按驱动自动选：驱动支持 CUDA 13.0 以上（R580+）用 `cu134`，12.8 以上（R570+）用 `cu128`。
+Tela v0.5.26 的发布包自带 `sm_120`（5090）内核。它有两个版本，`setup` 按驱动自动选：驱动支持 CUDA 13.0 以上（R580+）用 `cu134`，12.8 以上（R570+）用 `cu128`。无卡模式下 `nvidia-smi` 不能运行，改看内核驱动的版本号。
 
 | 项目 | 3060 默认 | 5090 配置档 | 依据 |
 |---|---|---|---|

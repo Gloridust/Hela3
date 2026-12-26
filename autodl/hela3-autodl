@@ -163,7 +163,7 @@ cmd_setup() { # GitHub is unusable from the server: fetch those files here, chec
     # shellcheck disable=SC2064
     trap "rm -rf '${tmp:?}'" EXIT
     while read -r kind a b c; do
-      say "在本机下载 $a ..."
+      if [ "$kind" = tela ]; then say "在本机下载 Tela $b（$a）..."; else say "在本机下载 $a 源码 ..."; fi
       case "$kind" in
         tela) bash "$REPO/scripts/install_tela.sh" --cuda "$a" --version "$b" --download-only "$tmp/up" ;;
         git)
