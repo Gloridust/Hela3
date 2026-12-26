@@ -380,7 +380,8 @@
       "size": 184840504,
       "sha256": "7512973749c3658e0fa2b398b5810dfc8666a32aba6262cf689d407e297076da",
       "license": "BFS Motion Transfer License: free incl. commercial videos; no hosted API/SaaS; credit required above US$1M revenue",
-      "note": "--mode motion --motion-engine lora"
+      "note": "--mode motion --motion-engine lora",
+      "modelscope": true
     },
     {
       "id": "bfs-character-swap-v11",
@@ -396,7 +397,8 @@
       "size": 80673112,
       "sha256": "ab21167bed71db99ac09527ad1f26f5f3517687ebf2e1f1bd5e91cc0bdf9b9c3",
       "license": "BFS Character Swap License: free incl. commercial videos; no hosted API/SaaS; credit required above US$1M revenue",
-      "note": "--mode swap --swap-engine bfs"
+      "note": "--mode swap --swap-engine bfs",
+      "modelscope": true
     },
     {
       "id": "viggle-swap-int4",
@@ -444,7 +446,8 @@
       "size": 2620463888,
       "sha256": "6836d3496613f806e2c3bd69b81e267c9f8741a0bb9ef24ad1ea3692ed1b79c8",
       "license": "MiniMax-H3 Community License",
-      "note": "--codec-prune"
+      "note": "--codec-prune",
+      "modelscope": true
     }
   ],
   "bundled": [
