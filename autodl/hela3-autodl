@@ -21,7 +21,7 @@ usage() {
   check                   只读查看实例：GPU、驱动、内存、磁盘、系统
   deploy [commit]         部署或更新（默认当前 HEAD）；有任务在跑时不会执行
   setup [--with-motion]   安装引擎、ffmpeg、Python 环境（动作迁移还要 ComfyUI）
-  models [组...]          后台下载模型；组：video image motion twopass（默认前三个）
+  models [组...]          后台下载模型；组：video image motion twopass lab（默认前三个）
                           加 --check 看缺哪些，加 --dry-run 看计划
 
 平时
