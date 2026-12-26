@@ -298,8 +298,10 @@ setup_comfyui() {
   [ -x "$py" ] || "$HELA3_PYTHON" -m venv --system-site-packages "$COMFYUI_DIR/.venv"
   "$py" -c 'import torch, torchvision; assert tuple(map(int, torch.version.cuda.split("."))) >= (12, 8)' \
     || die "镜像里没有 CUDA 12.8 以上的 PyTorch；请换成 PyTorch 2.7 / 2.8 + CUDA 12.8 的镜像"
+  # The example workflows are 536 MB, only shown in ComfyUI's own page (it starts without them), and
+  # the Tsinghua mirror does not carry all of their packages.
   "$py" -m pip install -q --disable-pip-version-check -i "$1" \
-    -r "$COMFYUI_DIR/requirements.txt" -r "$VHS_DIR/requirements.txt"
+    -r <(grep -v '^comfyui-workflow-templates' "$COMFYUI_DIR/requirements.txt") -r "$VHS_DIR/requirements.txt"
 }
 
 # ---------------------------------------------------------------- models
