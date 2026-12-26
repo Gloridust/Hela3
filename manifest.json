@@ -95,7 +95,8 @@
       "path": "vae/minimax_h3_video_vae_int8_convrot.safetensors",
       "size": 2811065184,
       "sha256": "52a2c8c73583c86e4f41cdcce3a6ad0ea562987bc0bf3d60a0cef5f5c8e60c0e",
-      "license": "MiniMax-H3 Community License"
+      "license": "MiniMax-H3 Community License",
+      "modelscope": true
     },
     {
       "id": "audio-vae-fp32",
@@ -110,7 +111,8 @@
       "path": "vae/minimax_h3_audio_vae_fp32.safetensors",
       "size": 605254808,
       "sha256": "8e505d95dd1561d47abd43d4238fd40d9bb1ae9e147ed0a4cba778d76ae4db48",
-      "license": "MiniMax-H3 Community License"
+      "license": "MiniMax-H3 Community License",
+      "modelscope": true
     },
     {
       "id": "pika-ref2va-lora",
@@ -125,7 +127,8 @@
       "path": "loras/pika_h3_flex_ref2va_v1_bf16.safetensors",
       "size": 1956172304,
       "sha256": "de3745ceb7d8d5c20898dd8fa3a05f1c0b00089ccd55297b2a8bab95c766b0e0",
-      "license": "MiniMax-H3 / Pika-H3-Flex license"
+      "license": "MiniMax-H3 / Pika-H3-Flex license",
+      "modelscope": true
     },
     {
       "id": "pika-hd-lora",
@@ -141,7 +144,8 @@
       "size": 3912311400,
       "sha256": "dfe46d972408d1094053ff1f30c720bf16176ec334962009767ab0fff29e6de2",
       "license": "MiniMax-H3 / Pika-H3-Flex license",
-      "note": "used by --two-pass stage-2 refine"
+      "note": "used by --two-pass stage-2 refine",
+      "modelscope": true
     },
     {
       "id": "image-int4",
@@ -172,7 +176,8 @@
       "path": "ostris_h3_image_vae_fp16.safetensors",
       "size": 1168505512,
       "sha256": "4df6e2d4f36682c1c3c61bb11fcf862467a1ac261033cd520ec9a873d73a029c",
-      "license": "See upstream repo"
+      "license": "See upstream repo",
+      "modelscope": true
     },
     {
       "id": "realism-people-lora",
@@ -189,7 +194,8 @@
       "size": 131229656,
       "sha256": "acc529601d2da117fb81179e76c56e488a3beab1171659d305f04fa3655b787e",
       "license": "See upstream repo",
-      "note": "trigger word r34l1sm"
+      "note": "trigger word r34l1sm",
+      "modelscope": true
     },
     {
       "id": "ig-tiktok-lora",
@@ -205,7 +211,8 @@
       "path": "ig_tiktok_aesthetic_h3_lora_v2_500.safetensors",
       "size": 155110344,
       "sha256": "218e5e8a8ac0b28c844e32a1528c9c743bf2edbec9bbcdf827342f9faea5cc0f",
-      "license": "Apache-2.0"
+      "license": "Apache-2.0",
+      "modelscope": true
     },
     {
       "id": "handheld-lora",
@@ -236,7 +243,8 @@
       "size": 155110792,
       "sha256": "8f2c3c3eba161df8d0c6099598b4730f641f5ce01e04cd16d2427cff8a35218f",
       "license": "MiniMax-H3 license / see upstream repo",
-      "note": "used by --two-pass stage-1"
+      "note": "used by --two-pass stage-1",
+      "modelscope": true
     },
     {
       "id": "ref2va-int8",
@@ -250,7 +258,8 @@
       "path": "diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors",
       "size": 20970379616,
       "sha256": "9255f52b6677845ad238f20dfaafa94727053694127ab7f255c048f0f9365779",
-      "license": "MiniMax-H3 Community License"
+      "license": "MiniMax-H3 Community License",
+      "modelscope": true
     },
     {
       "id": "controlnet-int8",
@@ -264,7 +273,8 @@
       "path": "model_patches/minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors",
       "size": 4531220608,
       "sha256": "890af58bb350f0c2f6c409b1c67ea8f4196654297d037769b72de1e6f504c612",
-      "license": "MiniMax-H3 Community License"
+      "license": "MiniMax-H3 Community License",
+      "modelscope": true
     },
     {
       "id": "sdpose-wholebody",
@@ -278,7 +288,8 @@
       "path": "checkpoints/sdpose_wholebody_fp16.safetensors",
       "size": 1916645792,
       "sha256": "63d01f9a7494560693b24767f4469d59c9d3266b31ff0a253e74d1e611442721",
-      "license": "MIT"
+      "license": "MIT",
+      "modelscope": true
     },
     {
       "id": "rtdetr-v4-hgnet",
@@ -292,7 +303,8 @@
       "path": "diffusion_models/rt_detr_v4-x-hgnet_fp16.safetensors",
       "size": 123968978,
       "sha256": "581f9af9bbabb664d1891cbccd823308b176ecd409146f954dfa39af3bec2476",
-      "license": "MIT"
+      "license": "MIT",
+      "modelscope": true
     },
     {
       "id": "anyflow2-ref2va",

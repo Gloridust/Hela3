@@ -133,7 +133,7 @@ def main():
                     help="backward-compatible alias for --look real (Realism People LoRA + prompt suffix)")
     ap.add_argument("--lora", action="append", default=[], metavar="SPEC",
                     help="extra LoRA (name or path, optional :weight[:branch|fold|ref])")
-    ap.add_argument("--vram-budget", default="6gb")
+    ap.add_argument("--vram-budget", default=os.environ.get("HELA3_VRAM_BUDGET") or "6gb")
     ap.add_argument("--ram-budget", default=None)
     ap.add_argument("--steps", type=int, default=None, help="override default 6-step H3-Image schedule")
     ap.add_argument("--sampler", default=None)

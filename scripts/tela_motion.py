@@ -7,8 +7,8 @@
   - motion (动作迁移): one image + a motion video. Extracts a pose skeleton (ComfyUI
     SDPose/RT-DETR), then renders INT8 Ref2VA + Fun ControlNet with the image as --ref and
     --first-frame so the image's person/clothing/scene stay fixed while only motion transfers.
-    ControlNet cannot context-window, so clips above 39 frames are rendered as overlapping
-    39/22-frame chunks and stitched automatically. Optional --face-fix adds a Tela --facefix
+    ControlNet cannot context-window, so clips above 39 frames (HELA3_MOTION_MAX_FRAMES) are
+    rendered as overlapping chunks and stitched automatically. Optional --face-fix adds a Tela --facefix
     crop-and-paste pass to restore a clear, coherent face.
   - outfit / background: legacy CLI modes (hidden from the WebUI; use the image tab instead for outfits).
   - --two-pass: legacy X/Twitter two-stage lock-face workflow (swap only).
@@ -46,8 +46,33 @@ CONTROLNET = "minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensor
 
 PIKA_KNOTS = "1.0,0.972973,0.923077,0.8,0.571429,0.333333,0.0"
 
-# ControlNet cannot use context windowing; keep each single-pass chunk <= 39 frames (5+17k)
-MOTION_MAX_FRAMES = 39
+# Machine profile. Defaults are the RTX 3060 12 GB values; bigger cards override them through the
+# environment (see autodl/profiles/*.env).
+DEFAULT_VRAM_BUDGET = os.environ.get("HELA3_VRAM_BUDGET") or "6gb"
+# DiT used by swap / two-pass / outfit / background / face-fix (motion always needs INT8 for ControlNet).
+VIDEO_DIT = (os.environ.get("HELA3_VIDEO_DIT") or "int4").lower()
+if VIDEO_DIT not in ("int4", "int8"):
+    sys.exit(f"HELA3_VIDEO_DIT must be int4 or int8, got {VIDEO_DIT!r}")
+CKPT_VIDEO = CKPT_INT8 if VIDEO_DIT == "int8" else CKPT_INT4
+QUANT_VIDEO = "dit=int8" if VIDEO_DIT == "int8" else "dit=w4a8"
+
+
+def motion_max_frames(raw=None):
+    """Longest single ControlNet pass (5+17k frames). 39 is what fits the 6 GB budget."""
+    raw = os.environ.get("HELA3_MOTION_MAX_FRAMES") if raw is None else raw
+    if not raw:
+        return 39
+    try:
+        n = int(raw)
+    except ValueError:
+        n = 0
+    if n < 22 or n > 651 or (n - 5) % 17:
+        sys.exit(f"HELA3_MOTION_MAX_FRAMES must be 5+17k between 22 and 651 (39, 73, 124, 141...), got {raw!r}")
+    return n
+
+
+# ControlNet cannot use context windowing; keep each single-pass chunk within this many frames
+MOTION_MAX_FRAMES = motion_max_frames()
 
 
 def default_mask_python():
@@ -93,20 +118,22 @@ def snap_down_frames(n):
     return cands[-1] if cands else 0
 
 
-def motion_chunk_spans(frames):
+def motion_chunk_spans(frames, max_frames=None):
     """Return (start, length) spans for ControlNet motion rendering.
 
-    Tela's ControlNet path is single-pass only and rejects renders above ~39 frames on
-    the 6 GB VRAM budget. Longer valid frame counts (5 + 17k) are split into 39/22-frame
-    chunks with 5-frame overlaps, then stitched with the overlapping frames dropped.
+    Tela's ControlNet path is single-pass only: it rejects renders that would need context
+    windowing (above 39 frames on the 6 GB VRAM budget). Longer valid frame counts (5 + 17k) are
+    split into chunks of at most ``max_frames`` with 5-frame overlaps, then stitched with the
+    overlapping frames dropped.
     """
-    if frames <= MOTION_MAX_FRAMES or frames < 5 or (frames - 5) % 17 != 0:
+    max_frames = max_frames or MOTION_MAX_FRAMES
+    if frames <= max_frames or frames < 5 or (frames - 5) % 17 != 0:
         return [(0, frames)]
     n = (frames - 5) // 17
-    if n % 2 == 0:
-        lengths = [39] * (n // 2)
-    else:
-        lengths = [39] * ((n - 1) // 2) + [22]
+    per_chunk = (max_frames - 5) // 17
+    lengths = [max_frames] * (n // per_chunk)
+    if n % per_chunk:
+        lengths.append(5 + 17 * (n % per_chunk))
     spans = []
     start = 0
     for length in lengths:
@@ -441,7 +468,8 @@ def main():
                     help="motion: second-pass Tela --facefix on the rendered video for a clearer, more coherent face")
     ap.add_argument("--face-fix-denoise", type=float, default=0.80,
                     help="motion --face-fix denoise strength (default 0.80)")
-    ap.add_argument("--vram-budget", default="6gb", help="Tela --vram-budget (default 6gb for shared 12GB card)")
+    ap.add_argument("--vram-budget", default=DEFAULT_VRAM_BUDGET,
+                    help="Tela --vram-budget (default $HELA3_VRAM_BUDGET or 6gb for a shared 12GB card)")
     ap.add_argument("--ram-budget", default=None)
     ap.add_argument("--ref-cache", choices=["auto", "off", "dna"], default=None)
     ap.add_argument("--preview", default="off", help="Tela --preview (default off for scripts; auto/on for live HUD)")
@@ -857,8 +885,8 @@ def main():
                         else:
                             face_prompt_path = face_tmpd / "facefix.prompt.txt"
                             face_prompt_path.write_text(with_trigger(default_face_fix_prompt()), encoding="utf-8")
-                            face_cmd = [TELA, "render", "--checkpoint", CKPT_INT4,
-                                        "--quant", "dit=w4a8", "--quant", "text=w4a8",
+                            face_cmd = [TELA, "render", "--checkpoint", CKPT_VIDEO,
+                                        "--quant", QUANT_VIDEO, "--quant", "text=w4a8",
                                         "--spark", "on", "--vram-budget", args.vram_budget,
                                         "--preview", args.preview]
                             if args.ram_budget:
@@ -897,7 +925,7 @@ def main():
         env = base_env()
         env["TELA_OVERWRITE"] = "1"
         # stage 1
-        cmd1 = [TELA, "render", "--checkpoint", CKPT_INT4, "--spark", "on",
+        cmd1 = [TELA, "render", "--checkpoint", CKPT_VIDEO, "--spark", "on",
                 "--vram-budget", args.vram_budget, "--preview", args.preview]
         if args.ram_budget:
             cmd1 += ["--ram-budget", args.ram_budget]
@@ -945,7 +973,7 @@ def main():
             W2, H2 = args.refine_size.lower().split("x")
             W2, H2 = int(W2), int(H2)
         refine_size = f"{W2}x{H2}"
-        cmd2 = [TELA, "render", "--checkpoint", CKPT_INT4, "--spark", "on",
+        cmd2 = [TELA, "render", "--checkpoint", CKPT_VIDEO, "--spark", "on",
                 "--vram-budget", args.vram_budget, "--preview", args.preview]
         if args.ram_budget:
             cmd2 += ["--ram-budget", args.ram_budget]
@@ -999,7 +1027,7 @@ def main():
                     pass_out = out
                 pfile = out.with_name(out.stem + f".pass{pass_no}.prompt.txt")
                 pfile.write_text(with_trigger(default_swap_prompt(has_audio, [hints[i]])), encoding="utf-8")
-                cmd = [TELA, "render", "--checkpoint", CKPT_INT4, "--spark", "on",
+                cmd = [TELA, "render", "--checkpoint", CKPT_VIDEO, "--spark", "on",
                        "--vram-budget", args.vram_budget, "--preview", args.preview]
                 if args.ram_budget:
                     cmd += ["--ram-budget", args.ram_budget]
@@ -1122,7 +1150,7 @@ def main():
                         "-pix_fmt", "yuv420p", "-crf", "10", str(bg_mask)]
                 if subprocess.run(ecmd).returncode != 0:
                     sys.exit("failed to encode mask video for background mode")
-        cmd = [TELA, "render", "--checkpoint", CKPT_INT4, "--spark", "on",
+        cmd = [TELA, "render", "--checkpoint", CKPT_VIDEO, "--spark", "on",
                "--vram-budget", args.vram_budget, "--preview", args.preview]
         if args.ram_budget:
             cmd += ["--ram-budget", args.ram_budget]

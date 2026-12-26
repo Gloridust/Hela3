@@ -98,6 +98,9 @@ def status_of(entry, path, verify=False):
 
 
 def resolve_url(entry, endpoint):
+    if endpoint == "modelscope":  # same files (checked by SHA-256) for entries marked "modelscope"
+        path = urllib.parse.quote(entry["path"], safe="/")
+        return f"https://modelscope.cn/models/{entry['repo']}/resolve/master/{path}"
     base = endpoint.rstrip("/")
     rev = entry.get("rev") or "main"
     path = urllib.parse.quote(entry["path"], safe="/")
@@ -330,7 +333,7 @@ def main():
     ap.add_argument("--yes", "-y", action="store_true", help="do not prompt for confirmation")
     ap.add_argument("--dest-tela", default=None, help="Tela models dir (default: $TELA_MODELS or ~/.tela/models)")
     ap.add_argument("--dest-comfyui", default=None, help="ComfyUI models dir for motion pose models (default: $COMFYUI_MODELS or ~/Documents/Github/ComfyUI/models)")
-    ap.add_argument("--hf-endpoint", default=None, help="Hugging Face endpoint (default: $HF_ENDPOINT or https://huggingface.co)")
+    ap.add_argument("--hf-endpoint", default=None, help="Hugging Face endpoint, or 'modelscope' for entries marked modelscope in manifest.json (default: $HF_ENDPOINT or https://huggingface.co)")
     ap.add_argument("--token", default=None, help="Hugging Face token (default: $HF_TOKEN; needed for gated repos)")
     ap.add_argument("--no-engine", action="store_true", help="do not install the Tela engine even if 'engine'/'all' selected")
     args = ap.parse_args()
@@ -346,6 +349,11 @@ def main():
     if not groups and not args.id:
         groups = ["core"]
     selected, selected_groups = select_entries(manifest, args, groups)
+    if endpoint == "modelscope":
+        absent = [e["id"] for e in selected if not e.get("modelscope")]
+        if absent:
+            sys.exit(f"not on ModelScope: {', '.join(absent)}")
+        token = None  # a Hugging Face token must not be sent there
 
     if args.list:
         print_list(manifest, roots, selected_groups, args)

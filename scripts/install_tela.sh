@@ -9,6 +9,8 @@ REQUESTED_CUDA="${TELA_CUDA:-}"
 FORCE=0
 DRY_RUN=0
 SKIP_SHA=0
+ARCHIVE=""
+DOWNLOAD_ONLY=""
 
 usage() {
   cat <<'EOF'
@@ -18,6 +20,8 @@ Usage: install_tela.sh [options]
   --install-dir DIR      install prefix (default: ~/.local -> DIR/bin/tela)
   --force                reinstall even if the target version is already installed
   --skip-sha             skip SHA-256 verification (not recommended)
+  --download-only DIR    download and verify the archive into DIR, do not install
+  --archive FILE         install from an archive made by --download-only (no network)
   --dry-run              print what would happen
   -h, --help
 Env: TELA_VERSION, TELA_CUDA, TELA_INSTALL_DIR
@@ -34,6 +38,8 @@ while [ $# -gt 0 ]; do
     --install-dir=*) INSTALL_DIR="${1#*=}"; shift ;;
     --force) FORCE=1; shift ;;
     --skip-sha) SKIP_SHA=1; shift ;;
+    --download-only) DOWNLOAD_ONLY="${2:?}"; shift 2 ;;
+    --archive) ARCHIVE="${2:?}"; shift 2 ;;
     --dry-run) DRY_RUN=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "install_tela.sh: unknown option '$1'" >&2; usage >&2; exit 2 ;;
@@ -50,7 +56,7 @@ case "$VERSION" in
   *) TAG="v$VERSION" ;;
 esac
 
-if [ "$FORCE" -eq 0 ] && [ -x "$TARGET" ]; then
+if [ "$FORCE" -eq 0 ] && [ -z "$DOWNLOAD_ONLY" ] && [ -x "$TARGET" ]; then
   CUR="$("$TARGET" --version 2>/dev/null || true)"
   case "$CUR" in
     *"${TAG#v}"*) echo "Tela $TAG already installed at $TARGET ($CUR)"; exit 0 ;;
@@ -85,6 +91,9 @@ if [ "$SKIP_SHA" -eq 0 ]; then
     else
       EXPECTED_SHA="45df100348c17cee1694fc9aae578643d15cd3c862dc28ba13f40101ecb194cb"
     fi
+  elif [ -n "$ARCHIVE" ]; then
+    EXPECTED_SHA="$(awk '{print $1; exit}' "$ARCHIVE.sha256" 2>/dev/null || true)"
+    [ -n "$EXPECTED_SHA" ] || { echo "$ARCHIVE.sha256 is missing" >&2; exit 1; }
   else
     sums_tmp="$(mktemp)"
     if curl -fsSL --retry 2 --max-time 60 "$SUMS_URL" -o "$sums_tmp" 2>/dev/null; then
@@ -111,8 +120,9 @@ tmp="$(mktemp -d)"
 cleanup() { find "$tmp" -mindepth 1 -depth -delete 2>/dev/null || true; rmdir "$tmp" 2>/dev/null || true; }
 trap cleanup EXIT
 archive="$tmp/$ASSET"
-echo "Downloading $URL ..."
-if [ -t 2 ]; then
+if [ -n "$ARCHIVE" ]; then
+  archive="$ARCHIVE"
+elif echo "Downloading $URL ..."; [ -t 2 ]; then
   curl -fL --progress-bar --retry 3 --retry-delay 2 "$URL" -o "$archive"
 else
   curl -fsSL --retry 3 --retry-delay 2 "$URL" -o "$archive"
@@ -125,6 +135,13 @@ if [ -n "$EXPECTED_SHA" ]; then
     echo "SHA-256 mismatch for $ASSET: expected $EXPECTED_SHA, got $got" >&2
     exit 1
   fi
+fi
+
+if [ -n "$DOWNLOAD_ONLY" ]; then
+  mkdir -p "$DOWNLOAD_ONLY"
+  (cd "$(dirname "$archive")" && sha256sum "$ASSET") > "$DOWNLOAD_ONLY/$ASSET.sha256"
+  mv "$archive" "$DOWNLOAD_ONLY/$ASSET"
+  exit 0
 fi
 
 mkdir -p "$INSTALL_DIR"

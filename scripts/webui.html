@@ -1285,15 +1285,21 @@ async function refreshJobs() {
   } catch (e) { /* ignore transient */ }
 }
 
+// Default size comes from the machine profile (webui.py fills the placeholder).
+(function () {
+  const def = '__HELA3_DEFAULT_SIZE__';
+  if ([...$('size').options].some(o => o.value === def)) $('size').value = def;
+})();
+
 async function refreshStatus() {
   try {
     const res = await fetch('/api/status');
     const d = await res.json();
     const serveOk = !!(d.serve && d.serve.ok);
-    $('serveDot').className = 'dot ' + (serveOk ? 'ok' : 'bad');
+    $('serveDot').className = 'dot ' + (serveOk || d.serve_enabled === false ? 'ok' : 'bad');
     $('serveText').textContent = serveOk
       ? `Tela serve: 在线${d.serve.vram_loaded ? ' · 显存已载入' : ' · 空闲'}`
-      : 'Tela serve: 离线';
+      : (d.serve_enabled === false ? 'Tela serve: 未启用（按任务加载）' : 'Tela serve: 离线');
   } catch (e) {
     $('serveDot').className = 'dot bad';
     $('serveText').textContent = 'WebUI 状态查询失败';

@@ -1,0 +1,217 @@
+#!/usr/bin/env bash
+# Deploy and operate Hela3 on a rented AutoDL GPU instance from your own machine.
+# Docs: docs/autodl.md. Connection details live in ~/.config/hela3/autodl.env, never in the repo.
+set -euo pipefail
+
+REPO="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+CONF_DIR="${HELA3_AUTODL_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/hela3}"
+CONF="$CONF_DIR/autodl.env"
+KNOWN_HOSTS="$CONF_DIR/autodl_known_hosts"
+DEFAULT_KEY="$HOME/.ssh/autodl"
+# Not 8771: that is the local Hela3 WebUI.
+LOCAL_PORT="${HELA3_LOCAL_PORT:-18771}"
+
+usage() {
+  cat <<'EOF'
+用法：autodl/hela3-autodl <命令>
+
+第一次
+  init "<SSH登录指令>"    保存连接信息；没有密钥就生成一个，并打印要加到 AutoDL 的公钥
+                          （实例的地址或端口变了，重新执行一次就行）
+  check                   只读查看实例：GPU、驱动、内存、磁盘、系统
+  deploy [commit]         部署或更新（默认当前 HEAD）；有任务在跑时不会执行
+  setup [--with-motion]   安装引擎、ffmpeg、Python 环境（动作迁移还要 ComfyUI）
+  models [组...]          后台下载模型；组：video image motion twopass（默认前三个）
+                          加 --check 看缺哪些，加 --dry-run 看计划
+
+平时
+  up                      启动服务并打开隧道（开机后执行这个）
+  status | logs [webui|comfyui|models|idle]
+  tunnel                  只开隧道：http://127.0.0.1:18771
+  pull                    把服务器上的成片同步回 ~/tela-output/autodl
+  start | stop | restart
+  rollback [commit]       回到上一个版本，或指定的已部署版本
+  run <命令...>           在服务器的 Hela3 环境里执行命令，例如 run tela-motion --help
+  ssh                     登录服务器
+
+省钱
+  idle <分钟>|off         空闲多久自动关机（默认关闭）
+  keep 90m|3h             这段时间内不自动关机
+  poweroff                确认没有任务后立即关机
+
+环境变量：HELA3_LOCAL_PORT（隧道的本机端口，默认 18771）
+EOF
+}
+
+die() { printf '错误：%s\n' "$*" >&2; exit 1; }
+say() { printf '%s\n' "$*"; }
+
+load_conf() {
+  [ -f "$CONF" ] || die "还没有连接信息，先执行：autodl/hela3-autodl init \"<SSH登录指令>\""
+  # shellcheck disable=SC1090
+  . "$CONF"
+  SSH_OPTS=(-i "$AUTODL_KEY" -p "$AUTODL_PORT" -o IdentitiesOnly=yes -o BatchMode=yes
+    -o ConnectTimeout=15 -o ServerAliveInterval=20 -o ServerAliveCountMax=6
+    -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$KNOWN_HOSTS")
+  TARGET="$AUTODL_USER@$AUTODL_HOST"
+  BASE="${AUTODL_BASE:-/root/autodl-tmp/hela3}"
+}
+
+remote() { ssh "${SSH_OPTS[@]}" "$TARGET" "$@"; }
+
+connect() {
+  load_conf
+  local err
+  if ! err="$(remote true 2>&1)"; then
+    case "$err" in
+      *"Permission denied"*) die "密钥没被接受。请重新执行 init，按它打印的两种办法之一加公钥。公钥：
+$(cat "$AUTODL_KEY.pub")" ;;
+      *"HOST IDENTIFICATION HAS CHANGED"*) die "这个地址换了一台机器。确认是你的新实例后，重新执行 init" ;;
+      *) die "连不上实例。请确认它是「运行中」；如果控制台里的 SSH 指令变了，重新执行 init。" ;;
+    esac
+  fi
+}
+
+quote() { # quote arguments for the remote shell
+  local out="" a
+  for a in "$@"; do out+=" $(printf '%q' "$a")"; done
+  printf '%s' "$out"
+}
+
+ctl() {
+  remote "test -f $BASE/current/autodl/remote/ctl.sh" || die "服务器上还没有 Hela3，先执行 deploy"
+  remote "bash $BASE/current/autodl/remote/ctl.sh$(quote "$@")"
+}
+
+cmd_init() {
+  local text="$*" host port=22 user=root key="$DEFAULT_KEY"
+  # Accept what the AutoDL console copies: ssh -p 12345 root@connect.xxx.seetacloud.com
+  [[ "$text" =~ ([A-Za-z0-9_-]+)@([A-Za-z0-9.-]+) ]] || die '用法：init "ssh -p 12345 root@connect.xxx.seetacloud.com"'
+  user="${BASH_REMATCH[1]}"; host="${BASH_REMATCH[2]}"
+  if [[ "$text" =~ -p[[:space:]]*([0-9]+) ]]; then port="${BASH_REMATCH[1]}"; fi
+  mkdir -p "$CONF_DIR"; chmod 700 "$CONF_DIR"
+  if [ ! -f "$key" ]; then
+    mkdir -p "$HOME/.ssh"; chmod 700 "$HOME/.ssh"
+    ssh-keygen -q -t ed25519 -N '' -C hela3-autodl -f "$key"
+    say "已生成专用密钥：$key"
+  fi
+  (umask 077; printf 'AUTODL_HOST=%q\nAUTODL_PORT=%q\nAUTODL_USER=%q\nAUTODL_KEY=%q\n' \
+    "$host" "$port" "$user" "$key" > "$CONF")
+  # AutoDL reuses gateway host:port pairs between instances, so forget the old host key.
+  ssh-keygen -q -R "[$host]:$port" -f "$KNOWN_HOSTS" >/dev/null 2>&1 || true
+  say "连接信息已保存到 $CONF"
+  say ""
+  say "接下来让实例接受这把密钥，二选一："
+  say ""
+  say "1. 马上生效，不用重启（按提示输入控制台里的 SSH 密码，密码只在你自己的终端里输）："
+  say "   ssh-copy-id -i $key.pub -o UserKnownHostsFile=$KNOWN_HOSTS -p $port $user@$host"
+  say ""
+  say "2. 在 AutoDL 控制台「容器实例 -> 设置密钥登录」里加下面这行公钥。以后新建的实例也有效，但已开机的实例要重启："
+  cat "$key.pub"
+  say ""
+  say "加好后执行：autodl/hela3-autodl check"
+}
+
+# Before the first deploy there is no ctl.sh on the server; run the local copy from a temp release.
+cmd_check() {
+  connect
+  if remote "test -f $BASE/current/autodl/remote/ctl.sh"; then ctl report; return; fi
+  say "（还没部署，只读查看）"
+  remote bash -s <<'EOF'
+echo "GPU:       $(nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader 2>/dev/null || echo '无（无卡模式）')"
+head -1 /proc/driver/nvidia/version 2>/dev/null
+nvidia-smi 2>/dev/null | grep -oE 'CUDA (UMD )?Version: *[0-9.]+' | head -1
+echo "系统:      $(. /etc/os-release; echo "$PRETTY_NAME")，$(getconf GNU_LIBC_VERSION)（需要 2.35 以上）"
+py=/root/miniconda3/bin/python; [ -x "$py" ] || py=python3
+echo "Python:    $($py --version 2>&1)，PyTorch $($py -c 'import torch; print(torch.__version__)' 2>/dev/null || echo 无)"
+echo "CPU 配额:  $(cat /sys/fs/cgroup/cpu.max 2>/dev/null || nproc)"
+echo "内存上限:  $(cat /sys/fs/cgroup/memory.max 2>/dev/null || cat /sys/fs/cgroup/memory/memory.limit_in_bytes 2>/dev/null)"
+df -h / /root/autodl-tmp /root/autodl-fs 2>/dev/null
+echo "ffmpeg:    $({ ffmpeg -version 2>/dev/null || echo 无; } | head -1)"
+echo "PID 1:     $(tr '\0' ' ' < /proc/1/cmdline)"
+ls -l /usr/bin/shutdown 2>&1
+EOF
+}
+
+cmd_deploy() {
+  connect
+  local sha rel
+  sha="$(git -C "$REPO" rev-parse --verify --quiet "${1:-HEAD}^{commit}")" || die "找不到 commit：$1"
+  sha="${sha:0:12}"
+  git -C "$REPO" cat-file -e "$sha:autodl/remote/ctl.sh" 2>/dev/null || die "$sha 里还没有 AutoDL 部署脚本，不能部署这个版本"
+  if [ -n "$(git -C "$REPO" status --porcelain --untracked-files=no)" ]; then
+    say "注意：有未提交的改动，这次只部署已提交的 $sha"
+  fi
+  rel="$BASE/releases/$sha"
+  if remote "test -f $rel/REVISION"; then say "$sha 已在服务器上，直接启用"
+  else
+    say "上传 $sha ..."
+    # Unpack beside the target and rename, so a dropped connection never leaves half a release.
+    git -C "$REPO" archive --format=tar "$sha" | gzip -1 \
+      | remote "set -e; mkdir -p $BASE/releases; t=\$(mktemp -d $BASE/releases/.up-XXXXXX); tar -xzf - -C \$t; echo $sha > \$t/REVISION; chmod 755 \$t; mv -T \$t $rel" \
+      || die "上传失败，服务器上的版本没有变"
+  fi
+  remote "HELA3_BASE=$BASE bash $rel/autodl/remote/ctl.sh activate"
+}
+
+cmd_setup() { # GitHub is unusable from the server: fetch those files here, check them, upload them
+  connect
+  local list tmp kind a b c
+  list="$(ctl needs "$@")"
+  if [ -n "$list" ]; then
+    tmp="$(mktemp -d)"
+    # shellcheck disable=SC2064
+    trap "rm -rf '${tmp:?}'" EXIT
+    while read -r kind a b c; do
+      if [ "$kind" = tela ]; then say "在本机下载 Tela $b（$a）..."; else say "在本机下载 $a 源码 ..."; fi
+      case "$kind" in
+        tela) bash "$REPO/scripts/install_tela.sh" --cuda "$a" --version "$b" --download-only "$tmp/up" ;;
+        git)
+          git init -q --bare "$tmp/up/$a.git"
+          git -C "$tmp/up/$a.git" fetch -q --depth 1 "$b" "$c"
+          git -C "$tmp/up/$a.git" update-ref refs/heads/main "$c" ;;
+      esac
+    done <<<"$list"
+    say "上传到服务器 ..."
+    remote "mkdir -p $BASE/cache/artifacts"
+    rsync -a --no-owner --no-group --partial --info=progress2 -e "ssh$(quote "${SSH_OPTS[@]}")" "$tmp/up/" "$TARGET:$BASE/cache/artifacts/"
+  fi
+  ctl setup "$@"
+}
+
+cmd_tunnel() {
+  load_conf
+  if (exec 3<>"/dev/tcp/127.0.0.1/$LOCAL_PORT") 2>/dev/null; then
+    die "本机端口 $LOCAL_PORT 已被占用；隧道可能已经开着，或用 HELA3_LOCAL_PORT 换一个端口"
+  fi
+  say "打开 http://127.0.0.1:$LOCAL_PORT （按 Ctrl+C 关闭隧道，服务器上的任务不受影响）"
+  exec ssh "${SSH_OPTS[@]}" -N -o ExitOnForwardFailure=yes -L "127.0.0.1:$LOCAL_PORT:127.0.0.1:8771" "$TARGET"
+}
+
+cmd_pull() {
+  connect
+  local dest="${1:-${TELA_OUTPUT_DIR:-$HOME/tela-output}/autodl}"
+  mkdir -p "$dest"
+  if command -v rsync >/dev/null && remote "command -v rsync" >/dev/null 2>&1; then
+    rsync -a --info=progress2 -e "ssh $(quote "${SSH_OPTS[@]}")" "$TARGET:$BASE/outputs/" "$dest/"
+  else
+    remote "tar -C $BASE/outputs -cf - ." | tar -C "$dest" -xf - --skip-old-files
+  fi
+  say "已同步到 $dest"
+}
+
+cmd="${1:-help}"; [ $# -eq 0 ] || shift
+case "$cmd" in
+  init) cmd_init "$@" ;;
+  check) cmd_check ;;
+  deploy) cmd_deploy "$@" ;;
+  up) connect; ctl start; cmd_tunnel ;;
+  tunnel) cmd_tunnel ;;
+  pull) cmd_pull "$@" ;;
+  run) connect; ctl exec "$@" ;;
+  ssh) load_conf; exec ssh -t "${SSH_OPTS[@]}" "$TARGET" ;;
+  setup) cmd_setup "$@" ;;
+  models | status | logs | start | stop | restart | rollback | idle | keep | poweroff) connect; ctl "$cmd" "$@" ;;
+  help | -h | --help) usage ;;
+  *) usage >&2; exit 2 ;;
+esac
