@@ -122,5 +122,43 @@ class IdleShutdown(unittest.TestCase):
         self.assertFalse(self.idle.DRAIN_FILE.exists())
 
 
+class ModelSources(unittest.TestCase):
+    def test_modelscope_only_serves_marked_entries(self):
+        sys.path.insert(0, str(REPO))
+        d = importlib.import_module("download_models")
+        by_id = {e["id"]: e for e in d.load_manifest()["models"]}
+        self.assertEqual(d.resolve_url(by_id["sdpose-wholebody"], "modelscope").split("/resolve/")[0],
+                         "https://modelscope.cn/models/Comfy-Org/SDPose")
+        r = subprocess.run([sys.executable, str(REPO / "download_models.py"), "--id", "image-int4", "--dry-run",
+                            "--hf-endpoint", "modelscope"], capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("image-int4", r.stderr)
+
+
+class EngineVariant(unittest.TestCase):
+    """No-GPU boot: nvidia-smi does not run, the kernel driver version decides."""
+
+    def variant(self, version_text):
+        with tempfile.TemporaryDirectory() as t:
+            nvrm = Path(t, "version")
+            nvrm.write_text(version_text)
+            env = {"HELA3_BASE": f"{t}/base", "HELA3_NVRM": str(nvrm), "PATH": "/usr/bin:/bin", "HOME": t,
+                   "HELA3_PYTHON": sys.executable}
+            fake = Path(t, "bin")
+            fake.mkdir()
+            Path(fake, "nvidia-smi").write_text("#!/bin/sh\nexit 126\n")
+            Path(fake, "nvidia-smi").chmod(0o755)
+            env["PATH"] = f"{fake}:{env['PATH']}"
+            out = subprocess.run(["bash", str(REPO / "autodl/remote/ctl.sh"), "needs"], env=env,
+                                 capture_output=True, text=True, check=True).stdout
+            return out.split()[1]
+
+    def test_variant_from_kernel_driver(self):
+        line = "NVRM version: NVIDIA UNIX Open Kernel Module for x86_64  {}  Release Build\nGCC version: gcc 11.4.0\n"
+        self.assertEqual(self.variant(line.format("595.71.05")), "cu134")
+        self.assertEqual(self.variant(line.format("570.124.04")), "cu128")
+        self.assertEqual(self.variant(""), "cu128")
+
+
 if __name__ == "__main__":
     unittest.main()

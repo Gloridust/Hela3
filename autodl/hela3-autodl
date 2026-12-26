@@ -119,6 +119,7 @@ cmd_check() {
   say "（还没部署，只读查看）"
   remote bash -s <<'EOF'
 echo "GPU:       $(nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader 2>/dev/null || echo '无（无卡模式）')"
+head -1 /proc/driver/nvidia/version 2>/dev/null
 nvidia-smi 2>/dev/null | grep -oE 'CUDA (UMD )?Version: *[0-9.]+' | head -1
 echo "系统:      $(. /etc/os-release; echo "$PRETTY_NAME")，$(getconf GNU_LIBC_VERSION)（需要 2.35 以上）"
 py=/root/miniconda3/bin/python; [ -x "$py" ] || py=python3
@@ -128,7 +129,7 @@ echo "内存上限:  $(cat /sys/fs/cgroup/memory.max 2>/dev/null || cat /sys/fs/
 df -h / /root/autodl-tmp /root/autodl-fs 2>/dev/null
 echo "ffmpeg:    $({ ffmpeg -version 2>/dev/null || echo 无; } | head -1)"
 echo "PID 1:     $(tr '\0' ' ' < /proc/1/cmdline)"
-ls -l /usr/bin/shutdown /etc/network_turbo 2>&1
+ls -l /usr/bin/shutdown 2>&1
 EOF
 }
 
@@ -151,6 +152,31 @@ cmd_deploy() {
       || die "上传失败，服务器上的版本没有变"
   fi
   remote "HELA3_BASE=$BASE bash $rel/autodl/remote/ctl.sh activate"
+}
+
+cmd_setup() { # GitHub is unusable from the server: fetch those files here, check them, upload them
+  connect
+  local list tmp kind a b c
+  list="$(ctl needs "$@")"
+  if [ -n "$list" ]; then
+    tmp="$(mktemp -d)"
+    # shellcheck disable=SC2064
+    trap "rm -rf '${tmp:?}'" EXIT
+    while read -r kind a b c; do
+      if [ "$kind" = tela ]; then say "在本机下载 Tela $b（$a）..."; else say "在本机下载 $a 源码 ..."; fi
+      case "$kind" in
+        tela) bash "$REPO/scripts/install_tela.sh" --cuda "$a" --version "$b" --download-only "$tmp/up" ;;
+        git)
+          git init -q --bare "$tmp/up/$a.git"
+          git -C "$tmp/up/$a.git" fetch -q --depth 1 "$b" "$c"
+          git -C "$tmp/up/$a.git" update-ref refs/heads/main "$c" ;;
+      esac
+    done <<<"$list"
+    say "上传到服务器 ..."
+    remote "mkdir -p $BASE/cache/artifacts"
+    rsync -a --no-owner --no-group --partial --info=progress2 -e "ssh$(quote "${SSH_OPTS[@]}")" "$tmp/up/" "$TARGET:$BASE/cache/artifacts/"
+  fi
+  ctl setup "$@"
 }
 
 cmd_tunnel() {
@@ -184,7 +210,8 @@ case "$cmd" in
   pull) cmd_pull "$@" ;;
   run) connect; ctl exec "$@" ;;
   ssh) load_conf; exec ssh -t "${SSH_OPTS[@]}" "$TARGET" ;;
-  setup | models | status | logs | start | stop | restart | rollback | idle | keep | poweroff) connect; ctl "$cmd" "$@" ;;
+  setup) cmd_setup "$@" ;;
+  models | status | logs | start | stop | restart | rollback | idle | keep | poweroff) connect; ctl "$cmd" "$@" ;;
   help | -h | --help) usage ;;
   *) usage >&2; exit 2 ;;
 esac

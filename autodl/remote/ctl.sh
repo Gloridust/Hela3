@@ -171,18 +171,46 @@ rollback() {
 }
 
 # ---------------------------------------------------------------- one-time setup
-network_turbo() { # AutoDL's proxy for github.com / huggingface.co; only for the current (sub)shell
-  # shellcheck disable=SC1091
-  if [ -f /etc/network_turbo ]; then . /etc/network_turbo >/dev/null 2>&1 || true; fi
+# GitHub is unusable from AutoDL (and its network_turbo proxy was discontinued), so the local CLI
+# downloads what setup needs from there, checks it and uploads it to this directory first.
+ARTIFACTS="$HELA3_BASE/cache/artifacts"
+
+driver_cuda() { # nvidia-smi cannot run in no-GPU mode; the kernel driver's version is still readable
+  local v major
+  v="$({ nvidia-smi 2>/dev/null || true; } | sed -nE 's/.*CUDA (UMD )?Version:[[:space:]]*([0-9]+\.[0-9]+).*/\2/p' | head -n1)"
+  if [ -z "$v" ]; then
+    major="$(sed -nE '1s/.*[^0-9.]([0-9]{3})\.[0-9.]+ .*/\1/p' "${HELA3_NVRM:-/proc/driver/nvidia/version}" 2>/dev/null || true)"
+    if [ "${major:-0}" -ge 580 ]; then v=13.0; elif [ "${major:-0}" -ge 570 ]; then v=12.8; fi
+  fi
+  printf '%s' "$v"
 }
 
-driver_cuda() { { nvidia-smi 2>/dev/null || true; } | sed -nE 's/.*CUDA (UMD )?Version:[[:space:]]*([0-9]+\.[0-9]+).*/\2/p' | head -n1; }
+engine_variant() { local cuda; cuda="$(driver_cuda)"; if [ -n "$cuda" ] && [ "${cuda%%.*}" -ge 13 ]; then echo cu134; else echo cu128; fi; }
 
-fetch_commit() { # url commit dir
-  if [ "$(git -C "$3" rev-parse HEAD 2>/dev/null || true)" = "$2" ]; then return 0; fi
+engine_ready() { # variant
+  [ -x "$TELA_BIN" ] && [ "$(cat "$HELA3_BASE/engine/variant" 2>/dev/null)" = "$1" ] \
+    && [[ "$("$TELA_BIN" --version 2>/dev/null)" == *"$(engine_version)"* ]]
+}
+
+VHS_DIR="$COMFYUI_DIR/custom_nodes/ComfyUI-VideoHelperSuite"
+at_commit() { [ "$(git -C "$1" rev-parse HEAD 2>/dev/null || true)" = "$2" ]; }
+
+needs() { # [--with-motion]: what the local CLI has to fetch from GitHub, one per line
+  local variant; variant="$(engine_variant)"
+  engine_ready "$variant" || echo "tela $variant v$(engine_version)"
+  if [ "${1:-}" = --with-motion ]; then
+    at_commit "$COMFYUI_DIR" "$COMFYUI_COMMIT" || echo "git comfyui https://github.com/comfyanonymous/ComfyUI.git $COMFYUI_COMMIT"
+    at_commit "$VHS_DIR" "$VHS_COMMIT" || echo "git vhs https://github.com/Kosinkadink/ComfyUI-VideoHelperSuite.git $VHS_COMMIT"
+  fi
+}
+
+checkout_artifact() { # name commit dir
+  local src="$ARTIFACTS/$1.git"
+  if at_commit "$3" "$2"; then return 0; fi
+  [ -d "$src" ] || die "缺少 $1 源码；请在自己电脑上执行 hela3-autodl setup --with-motion，由它下载后传上来"
   mkdir -p "$3"
   git -C "$3" init -q
-  git -C "$3" fetch -q --depth 1 "$1" "$2"
+  git -C "$3" fetch -q --depth 1 "file://$src" "$2"
   git -C "$3" checkout -q --detach FETCH_HEAD
 }
 
@@ -190,7 +218,7 @@ setup() {
   lock
   local with_motion=0 a cuda pip_index conda_channel
   for a in "$@"; do case "$a" in --with-motion) with_motion=1 ;; *) die "未知参数 $a" ;; esac; done
-  pip_index="${HELA3_PIP_INDEX:-https://mirrors.aliyun.com/pypi/simple}"
+  pip_index="${HELA3_PIP_INDEX:-https://pypi.tuna.tsinghua.edu.cn/simple}"
   conda_channel="${HELA3_CONDA_CHANNEL:-https://mirrors.tuna.tsinghua.edu.cn/anaconda/cloud/conda-forge}"
   export PIP_NO_CACHE_DIR=1
 
@@ -214,17 +242,14 @@ setup() {
   fi
 
   say "[2/4] Tela 引擎"
-  cuda="$(driver_cuda)"
-  if [ -n "$cuda" ]; then echo "$cuda" > "$HELA3_BASE/config/driver_cuda"
-  else cuda="$(cat "$HELA3_BASE/config/driver_cuda" 2>/dev/null || true)"; fi
-  local variant=cu128
-  if [ -n "$cuda" ] && [ "${cuda%%.*}" -ge 13 ]; then variant=cu134; fi
-  say "  驱动 CUDA ${cuda:-未知（无卡模式，先用兼容性更好的 cu128）} -> $variant"
-  if [ -x "$TELA_BIN" ] && [ "$(cat "$HELA3_BASE/engine/variant" 2>/dev/null)" = "$variant" ] \
-      && [[ "$("$TELA_BIN" --version 2>/dev/null)" == *"$(engine_version)"* ]]; then say "  已安装"
+  local variant asset; variant="$(engine_variant)"; cuda="$(driver_cuda)"
+  say "  驱动 CUDA ${cuda:-未知，用兼容性更好的 cu128} -> $variant"
+  if engine_ready "$variant"; then say "  已安装"
   else
-    (network_turbo; bash "$HELA3_RELEASE/scripts/install_tela.sh" --cuda "$variant" \
-       --version "v$(engine_version)" --install-dir "$HELA3_BASE/engine" --force)
+    asset="$ARTIFACTS/tela-linux-x86_64-$variant.tar.gz"
+    [ -f "$asset" ] || die "缺少引擎安装包；请在自己电脑上执行 hela3-autodl setup，由它下载后传上来"
+    bash "$HELA3_RELEASE/scripts/install_tela.sh" --cuda "$variant" --version "v$(engine_version)" \
+      --install-dir "$HELA3_BASE/engine" --archive "$asset" --force
     echo "$variant" > "$HELA3_BASE/engine/variant"
   fi
 
@@ -249,6 +274,7 @@ mp.Image(image_format=mp.ImageFormat.SRGB, data=np.zeros((8, 8, 3), np.uint8))'
   say "[4/4] 动作迁移用的 ComfyUI"
   if [ "$with_motion" -eq 1 ]; then setup_comfyui "$pip_index"
   else say "  跳过（要用动作迁移请加 --with-motion）"; fi
+  rm -rf "${ARTIFACTS:?}"
   say "安装完成"
 }
 
@@ -262,40 +288,46 @@ COMFYUI_COMMIT=426f5eea52a7ece1dd599fff4cb6cd1f352ddd24 # v0.43.0, the version H
 VHS_COMMIT=4d907bee61e92c2e65af3bd6383a4e4d356126d1
 
 setup_comfyui() {
-  local py="$COMFYUI_DIR/.venv/bin/python" vhs="$COMFYUI_DIR/custom_nodes/ComfyUI-VideoHelperSuite"
+  local py="$COMFYUI_DIR/.venv/bin/python"
   command -v git >/dev/null || die "需要 git"
-  (
-    network_turbo
-    fetch_commit https://github.com/comfyanonymous/ComfyUI.git "$COMFYUI_COMMIT" "$COMFYUI_DIR"
-    fetch_commit https://github.com/Kosinkadink/ComfyUI-VideoHelperSuite.git "$VHS_COMMIT" "$vhs"
-  )
+  checkout_artifact comfyui "$COMFYUI_COMMIT" "$COMFYUI_DIR"
+  checkout_artifact vhs "$VHS_COMMIT" "$VHS_DIR"
   mkdir -p "$COMFYUI_DIR/custom_nodes/h3_tools"
   cp -a "$HELA3_RELEASE/comfyui/h3_tools/." "$COMFYUI_DIR/custom_nodes/h3_tools/"
   # Reuse the image's CUDA 12.8 PyTorch instead of downloading another 3 GB copy.
   [ -x "$py" ] || "$HELA3_PYTHON" -m venv --system-site-packages "$COMFYUI_DIR/.venv"
   "$py" -c 'import torch, torchvision; assert tuple(map(int, torch.version.cuda.split("."))) >= (12, 8)' \
     || die "镜像里没有 CUDA 12.8 以上的 PyTorch；请换成 PyTorch 2.7 / 2.8 + CUDA 12.8 的镜像"
+  # The example workflows are 536 MB, only shown in ComfyUI's own page (it starts without them), and
+  # the Tsinghua mirror does not carry all of their packages.
   "$py" -m pip install -q --disable-pip-version-check -i "$1" \
-    -r "$COMFYUI_DIR/requirements.txt" -r "$vhs/requirements.txt"
+    -r <(grep -v '^comfyui-workflow-templates' "$COMFYUI_DIR/requirements.txt") -r "$VHS_DIR/requirements.txt"
 }
 
 # ---------------------------------------------------------------- models
-pick_endpoint() { # time a ranged download from both sources, print the faster
-  local url_path="sfumato-ai/MiniMax-H3-INT4/resolve/main/dit/minimax-h3-ref2va-int4.safetensors" best="" best_speed=0 name speed
-  for name in turbo mirror; do
-    speed="$(
-      if [ "$name" = turbo ]; then
-        [ -f /etc/network_turbo ] || { echo 0; exit; }
-        network_turbo; host=https://huggingface.co
-      else host=https://hf-mirror.com; fi
-      curl -sL -m 12 -r 0-134217727 -o /dev/null -w '%{speed_download}' "$host/$url_path" || true
-    )"
-    speed="${speed%%.*}"
-    say "  $name: $((${speed:-0} / 1048576)) MB/s" >&2
-    if [ "${speed:-0}" -gt "$best_speed" ]; then best="$name"; best_speed="$speed"; fi
+# hf-mirror is slow (1-3 MB/s) and more connections do not help, so files that ModelScope also has
+# come from there at the same time. Both are checked against the SHA-256 in manifest.json.
+fetch_models() { # ids: runs in the background, resumes partial files
+  local ids="$1" ms rest pass
+  local dl=("$HELA3_PYTHON" "$HELA3_RELEASE/download_models.py" --no-engine)
+  ms="$("$HELA3_PYTHON" - "$HELA3_RELEASE/manifest.json" "$ids" <<'PY'
+import json, sys
+want = sys.argv[2].split(",")
+print(",".join(e["id"] for e in json.load(open(sys.argv[1]))["models"] if e["id"] in want and e.get("modelscope")))
+PY
+)"
+  rest="$(comm -23 <(tr , '\n' <<<"$ids" | sort) <(tr , '\n' <<<"$ms" | sort) | paste -sd,)"
+  export HF_ENDPOINT="${HELA3_HF_ENDPOINT:-https://hf-mirror.com}"
+  for pass in $(seq 1 30); do
+    if [ -n "$ms" ]; then "${dl[@]}" --id "$ms" --yes --hf-endpoint modelscope & fi
+    if [ -n "$rest" ]; then "${dl[@]}" --id "$rest" --yes >"$LOGS/models-mirror.log" 2>&1 & fi
+    wait
+    if "${dl[@]}" --id "$ids" --check; then echo "全部下载完成"; return 0; fi
+    # Anything ModelScope could not deliver is retried from hf-mirror.
+    if [ "$pass" -ge 3 ]; then rest="$ids"; ms=""; fi
+    sleep 20
   done
-  [ -n "$best" ] || die "学术加速和 hf-mirror 都下不动"
-  echo "$best"
+  echo "还有文件没下完，请重新执行 models"; return 1
 }
 
 model_ids() { # sets... -> comma separated manifest ids
@@ -323,7 +355,7 @@ models() { # [--check|--dry-run] sets...
   if [ -n "$mode" ]; then "${dl[@]}" "$mode"; return; fi
 
   lock
-  local need free source
+  local need free
   need="$("$HELA3_PYTHON" - "$HELA3_RELEASE" "$ids" <<'PY'
 import os, pathlib, sys
 sys.path.insert(0, sys.argv[1])
@@ -342,14 +374,9 @@ PY
   [ "$need" -gt 0 ] || { say "模型已齐"; return; }
   # 5 GB headroom for outputs and temp files
   [ "$free" -ge $((need + 5000000000)) ] || die "数据盘放不下，请先在 AutoDL 控制台扩容数据盘（会单独计费），或只下载部分模型组"
-  say "测速（每个来源最多 12 秒）"
-  source="${HELA3_MODEL_SOURCE:-$(pick_endpoint)}"
-  if [ "$source" = turbo ]; then network_turbo; else export HF_ENDPOINT=https://hf-mirror.com; fi
-  say "来源：$source。在后台下载，断线不影响；看进度：hela3-autodl logs models"
+  say "在后台从 ModelScope 和 hf-mirror 同时下载，断线不影响；看进度：hela3-autodl models --check"
   # fd 9 stays open in the child, so the lock is held until the download ends
-  setsid nohup "${dl[@]}" --yes >"$LOGS/models.log" 2>&1 </dev/null &
-  sleep 3
-  tail -c 600 "$LOGS/models.log" | tr '\r' '\n'
+  setsid nohup bash "$HERE/ctl.sh" models-run "$ids" >"$LOGS/models.log" 2>&1 </dev/null &
 }
 
 # ---------------------------------------------------------------- info
@@ -357,7 +384,6 @@ report() {
   local cuda mem
   say "GPU:       $(nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader 2>/dev/null || echo '无（无卡模式）')"
   cuda="$(driver_cuda)"
-  if [ -n "$cuda" ]; then echo "$cuda" > "$HELA3_BASE/config/driver_cuda"; fi
   say "驱动 CUDA: ${cuda:-无}（Tela 需要 12.8 以上）"
   say "系统:      $(. /etc/os-release; echo "$PRETTY_NAME")，$(getconf GNU_LIBC_VERSION)（Tela 需要 glibc 2.35 以上）"
   say "Python:    $("$HELA3_PYTHON" --version 2>&1)，PyTorch $("$HELA3_PYTHON" -c 'import torch; print(torch.__version__)' 2>/dev/null || echo 无)"
@@ -429,7 +455,9 @@ case "$cmd" in
   stop) lock; require_idle stop; stop_all; undrain; say "已停止" ;;
   restart) lock; require_idle restart; stop_all; start_all ;;
   setup) setup "$@" ;;
+  needs) needs "$@" ;;
   models) models "$@" ;;
+  models-run) fetch_models "$1" ;; # internal, started by models
   report) report ;;
   status) status ;;
   idle) idle "$@" ;;
@@ -437,6 +465,7 @@ case "$cmd" in
   poweroff) poweroff_now ;;
   logs)
     case "${1:-webui}" in webui | comfyui | models | idle) ;; *) die "日志：webui comfyui models idle" ;; esac
+    if [ "${1:-}" = models ]; then tail -c 300 "$LOGS/models-mirror.log" 2>/dev/null | tr '\r' '\n' | tail -n 3; fi
     tail -c 6000 "$LOGS/${1:-webui}.log" | tr '\r' '\n' | tail -n 60 ;;
   exec) exec "$@" ;; # run a command inside the Hela3 environment
   *) die "未知命令 $cmd" ;;
