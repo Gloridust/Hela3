@@ -145,6 +145,7 @@ def main():
     ap.add_argument("--video", help="motion / source video (motion, swap)")
     ap.add_argument("--stage1", help="refine: the clip every variant refines")
     ap.add_argument("--scene-photo", help="motion: separate scene picture for the ref and lora variants")
+    ap.add_argument("--pose-video", help="motion: skeleton video for the pose variants, so ComfyUI need not run")
     ap.add_argument("--details", help="description of the person in --photo")
     ap.add_argument("--hint", help="swap: which character to replace")
     ap.add_argument("--frames", type=int, default=124)
@@ -185,6 +186,8 @@ def main():
         alt = "--motion-engine" in extra or "--swap-engine" in extra
         if args.scene_photo and "--motion-engine" in extra:
             cmd += ["--scene-photo", args.scene_photo]
+        if args.pose_video and name.startswith("pose"):
+            cmd += ["--pose-video", args.pose_video]
         if args.details and alt:
             cmd += ["--subject-details", args.details]
         if args.hint and args.suite != "motion":
