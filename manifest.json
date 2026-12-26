@@ -29,7 +29,7 @@
     "motion": "动作迁移：INT8 DiT + ControlNet + ComfyUI SDPose/RT-DETR 模型（约 24 GB，需要本机 ComfyUI）",
     "all": "上面所有组（含动作迁移，约 99 GB）",
     "engine": "Tela 0.5.26 可执行文件（官方 GitHub release，cu128/cu134 自动选择）",
-    "lab": "对照测试用：Motion Transfer / BFS 换人 v1.1 / Viggle Remake / CodecOPSD（不在 all 里；约 27 GB，Viggle 按显卡二选一）"
+    "lab": "对照测试用：Motion Transfer / BFS 换人 v1.1 / Viggle Remake / CodecOPSD（不在 all 里；Viggle 三种格式选一个：INT4、INT8 或 NVFP4）"
   },
   "models": [
     {
@@ -427,6 +427,23 @@
       "sha256": "b1a22f70f03cfa7f8f5337f7c1eba2e3d8431f0994aef27c4d0aa9eba35090de",
       "license": "MiniMax-H3 Community License",
       "note": "--mode swap --swap-engine viggle"
+    },
+    {
+      "id": "viggle-swap-int8",
+      "title": "Viggle Remake Swap INT8 (pruned)",
+      "groups": [
+        "lab"
+      ],
+      "root": "tela",
+      "dest": "diffusion_models/viggle_remake_swap_pruned_int8_convrot.safetensors",
+      "repo": "Viggle/Viggle-Remake",
+      "rev": "7e5be143702dd53b9154482de673b8519ed2d4d6",
+      "path": "int8/viggle_remake_swap_pruned_int8_convrot.safetensors",
+      "size": 20970379616,
+      "sha256": "7ba8cf79f8f09944f743f99b69d85300a70a4bc9493156cb1fff3a68a9716a47",
+      "license": "see LICENSE in the Viggle/Viggle-Remake repo",
+      "note": "--swap-engine viggle with HELA3_VIGGLE_DIT=int8 (24 GB+ GPUs)",
+      "modelscope": true
     },
     {
       "id": "viggle-swap-nvfp4",

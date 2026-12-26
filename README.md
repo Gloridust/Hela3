@@ -159,13 +159,13 @@ tela-motion --mode swap --photo person.png --video dance.mp4 --two-pass --out ~/
 
 ### 3.2.1 候选方案与对照测试（实验，默认不启用）
 
-下面这些还没有实测结论，WebUI 里也没有入口；默认命令不受影响。模型在 `lab` 组里，不包含在 `all` 中（`python3 download_models.py --list` 查看，Viggle 的 INT4 / NVFP4 二选一，NVFP4 只支持 RTX 50 系）。
+下面这些还没有实测结论，WebUI 里也没有入口；默认命令不受影响。模型在 `lab` 组里，不包含在 `all` 中（`python3 download_models.py --list` 查看，Viggle 三种格式选一个，INT8 要 24 GB 以上显存，NVFP4 只支持 RTX 50 系）。
 
 | 用法 | 做法 | 需要 |
 |---|---|---|
 | `--mode motion --motion-engine ref` | 人物图 + 动作视频直接作参考，不提骨架、不用 ControlNet 和 ComfyUI，没有 39 帧上限；`--scene-photo` 换场景，`--pin-first-frame` 把人物图钉成首帧 | 无 |
 | `--mode motion --motion-engine lora` | BFS Motion Transfer v1.0；动作视频按输出尺寸逐帧对齐后作引导 latent（`--extend …:soft`） | `motion-transfer-lora` |
-| `--mode swap --swap-engine viggle` | Viggle Remake Swap，默认叠换人 LoRA 0.6 | `viggle-swap-int4`，或 `viggle-swap-nvfp4` + `HELA3_VIGGLE_DIT=nvfp4` |
+| `--mode swap --swap-engine viggle` | Viggle Remake Swap，默认叠换人 LoRA 0.6 | `viggle-swap-int4`（默认），或 `viggle-swap-int8` / `viggle-swap-nvfp4` 配 `HELA3_VIGGLE_DIT=int8` / `nvfp4` |
 | `--mode swap --swap-engine bfs` | BFS 换人 v1.1，按作者的 `body_swap:` 模板和引导 latent 用法 | `bfs-character-swap-v11` |
 | `--codec-prune` | CodecOPSD 剪掉参考视频的冗余 token 来提速（默认换人、`ref` 引擎可用） | `codecopsd-lora` |
 | `--two-pass --look-stage refine` | 风格 LoRA 只放在第二遍（写实默认 0.35），配合 `--refine-denoise 0.18`–`0.25` | 无 |

@@ -20,6 +20,7 @@ LORA_CODECOPSD = "codecopsd_minimax_h3_ref2va.safetensors"
 
 VIGGLE_CKPT = {
     "int4": ("viggle-remake-swap-int4.safetensors", ["--quant", "dit=w4a8"]),
+    "int8": ("viggle_remake_swap_pruned_int8_convrot.safetensors", ["--quant", "dit=int8"]),
     "nvfp4": ("viggle-remake-swap-nvfp4.safetensors", ["--quant", "attn=fp4"]),  # Blackwell only
 }
 # Tela's viggle-remake preset, spelled out so it does not depend on where presets are installed.
