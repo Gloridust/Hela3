@@ -210,7 +210,7 @@ checkout_artifact() { # name commit dir
   [ -d "$src" ] || die "缺少 $1 源码；请在自己电脑上执行 hela3-autodl setup --with-motion，由它下载后传上来"
   mkdir -p "$3"
   git -C "$3" init -q
-  git -C "$3" -c safe.directory='*' fetch -q --depth 1 "file://$src" "$2"
+  git -C "$3" fetch -q --depth 1 "file://$src" "$2"
   git -C "$3" checkout -q --detach FETCH_HEAD
 }
 

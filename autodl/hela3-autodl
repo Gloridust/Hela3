@@ -174,7 +174,7 @@ cmd_setup() { # GitHub is unusable from the server: fetch those files here, chec
     done <<<"$list"
     say "上传到服务器 ..."
     remote "mkdir -p $BASE/cache/artifacts"
-    rsync -a --partial --info=progress2 -e "ssh$(quote "${SSH_OPTS[@]}")" "$tmp/up/" "$TARGET:$BASE/cache/artifacts/"
+    rsync -a --no-owner --no-group --partial --info=progress2 -e "ssh$(quote "${SSH_OPTS[@]}")" "$tmp/up/" "$TARGET:$BASE/cache/artifacts/"
   fi
   ctl setup "$@"
 }
