@@ -64,7 +64,7 @@ connect() {
   local err
   if ! err="$(remote true 2>&1)"; then
     case "$err" in
-      *"Permission denied"*) die "密钥没被接受。请确认公钥已加到 AutoDL 控制台的「设置密钥登录」，加完后重启过实例。公钥：
+      *"Permission denied"*) die "密钥没被接受。请重新执行 init，按它打印的两种办法之一加公钥。公钥：
 $(cat "$AUTODL_KEY.pub")" ;;
       *"HOST IDENTIFICATION HAS CHANGED"*) die "这个地址换了一台机器。确认是你的新实例后，重新执行 init" ;;
       *) die "连不上实例。请确认它是「运行中」；如果控制台里的 SSH 指令变了，重新执行 init。" ;;
@@ -101,7 +101,12 @@ cmd_init() {
   ssh-keygen -q -R "[$host]:$port" -f "$KNOWN_HOSTS" >/dev/null 2>&1 || true
   say "连接信息已保存到 $CONF"
   say ""
-  say "请把下面这一行公钥加到 AutoDL 控制台：容器实例 -> 设置密钥登录"
+  say "接下来让实例接受这把密钥，二选一："
+  say ""
+  say "1. 马上生效，不用重启（按提示输入控制台里的 SSH 密码，密码只在你自己的终端里输）："
+  say "   ssh-copy-id -i $key.pub -o UserKnownHostsFile=$KNOWN_HOSTS -p $port $user@$host"
+  say ""
+  say "2. 在 AutoDL 控制台「容器实例 -> 设置密钥登录」里加下面这行公钥。以后新建的实例也有效，但已开机的实例要重启："
   cat "$key.pub"
   say ""
   say "加好后执行：autodl/hela3-autodl check"
