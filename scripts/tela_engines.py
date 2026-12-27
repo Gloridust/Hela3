@@ -332,6 +332,8 @@ def build_face(engine, args, *, tela, crop, mask, head, frames, size, base_loras
     else:
         loras, prompt = [f"{LORA_HEAD_SWAP}:1.0:branch"], head_prompt(args.subject_details)
         refs += ["--extend", f"{crop}:{frames}:at=0:no-audio:soft"]
+        if engine == "head-mask":  # hair, neck and background stay on the source while the face is drawn
+            refs += paint + ["--denoise", str(args.face_denoise if args.face_denoise is not None else 1.0)]
     for spec in loras + list(style):
         cmd += ["--lora", spec]
     return cmd + refs + ["--size", f"{size}x{size}", "--frames", str(frames), "--seed", str(args.seed), "--audio", "none"], prompt

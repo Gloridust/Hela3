@@ -11,8 +11,10 @@ Runs in the mask environment (mediapipe + opencv), see TELA_MASK_PYTHON.
 import argparse
 import json
 import os
+import multiprocessing
 import subprocess
 import sys
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 os.environ.setdefault("GLOG_minloglevel", "2")
@@ -82,6 +84,15 @@ class Segmenter:
         self.seg.close()
 
 
+def start_worker(model):
+    global WORKER
+    WORKER = Segmenter(model)
+
+
+def run_worker(img):
+    return WORKER(img)
+
+
 def square(img, cx, cy, side, size):
     """Affine crop of a square around (cx, cy); returns the crop and the frame -> crop matrix."""
     k = size / side
@@ -111,7 +122,10 @@ def cut(args):
         sys.exit(f"the video has only {len(frames)} frames at {FPS} fps from {args.start}s, need {args.frames}")
     H, W = frames[0].shape[:2]
     boxes, last = [], None  # (cx, cy, face height) per frame
-    for img in frames:
+    for i, img in enumerate(frames):
+        if i % 3 and i < len(frames) - 1:  # every third frame is enough to follow a head; the rest is interpolated
+            boxes.append(None)
+            continue
         found = None
         if last is not None:  # look around the previous position first: small faces get full model resolution
             side = last[2] * 3.2
@@ -138,28 +152,38 @@ def cut(args):
         boxes.append(found)
         last = found or last
     seen = [i for i, b in enumerate(boxes) if b]
-    if len(seen) < 0.5 * len(frames):
+    looked = sum(1 for i in range(len(frames)) if i % 3 == 0 or i == len(frames) - 1)
+    if len(seen) < 0.5 * looked:
         sys.exit(2)  # no steady face
     idx = np.arange(len(frames))
     cx, cy, fh = (np.interp(idx, seen, [boxes[i][k] for i in seen]) for k in range(3))
     cx, cy, fh = smooth(cx, 2.5), smooth(cy, 2.5), smooth(fh, 8)
     size = args.size
     crop_out, mask_out = writer(work / "crop.mp4", size, size, 8), writer(work / "mask.mp4", size, size, 8)
-    crops, regions = [], []
-    for i, img in enumerate(frames):
-        side = CLOSE_UP * fh[i]
-        crop, _ = square(img, cx[i], cy[i] - 0.04 * fh[i], side, size)
+    unit = size / CLOSE_UP  # one face height in crop pixels
+    near = np.zeros((size, size), np.uint8)
+    cv2.ellipse(near, (size // 2, int(size / 2 + 0.04 * unit)), (int(0.62 * unit), int(0.68 * unit)), 0, 0, 360, 1, -1)
+    crops = [square(frames[i], cx[i], cy[i] - 0.04 * fh[i], CLOSE_UP * fh[i], size)[0] for i in range(len(frames))]
+    small = [cv2.resize(c, (256, 256), interpolation=cv2.INTER_AREA) for c in crops]  # the model's own resolution
+    with ProcessPoolExecutor(6, mp_context=multiprocessing.get_context("spawn"),
+                             initializer=start_worker, initargs=(args.model,)) as pool:
+        classes = list(pool.map(run_worker, small, chunksize=4))
+    regions = []
+    for crop, cm in zip(crops, classes):
         crop_out.stdin.write(crop.tobytes())
-        cm = cv2.resize(seg(crop), (size, size), interpolation=cv2.INTER_NEAREST)
-        face = cm == FACE
-        near = np.zeros((size, size), np.uint8)
-        unit = size / CLOSE_UP  # one face height in crop pixels
-        cv2.ellipse(near, (size // 2, int(size / 2 + 0.04 * unit)), (int(0.62 * unit), int(0.68 * unit)), 0, 0, 360, 1, -1)
-        face = (face | (cm == ACCESSORY)) & (near > 0)
-        pts = cv2.findNonZero(face.astype(np.uint8))
+        cm = cv2.resize(cm, (size, size), interpolation=cv2.INTER_NEAREST)
         region = np.zeros((size, size), np.uint8)
-        if pts is not None and len(pts) > 50:
-            cv2.fillConvexPoly(region, cv2.convexHull(pts), 1)
+        n, parts, stats, _ = cv2.connectedComponentsWithStats(((cm == FACE) & (near > 0)).astype(np.uint8), connectivity=8)
+        if n > 1:
+            face = (parts == 1 + int(np.argmax(stats[1:, 4]))).astype(np.uint8)  # drops ears, earrings and stray skin
+            hull = np.zeros((size, size), np.uint8)
+            cv2.fillConvexPoly(hull, cv2.convexHull(cv2.findNonZero(face)), 1)
+            x, y, w, h = cv2.boundingRect(face)
+            glasses = (cm == ACCESSORY).astype(np.uint8)
+            glasses[y + int(0.6 * h):] = 0
+            glasses[:, :max(0, x - int(0.1 * w))] = 0
+            glasses[:, x + int(1.1 * w):] = 0
+            region = cv2.bitwise_or(hull, glasses)
         regions.append(region)
     for i in range(len(frames)):
         r = np.maximum.reduce(regions[max(0, i - 1):i + 2])
@@ -176,7 +200,7 @@ def cut(args):
     (work / "track.json").write_text(json.dumps({
         "start": args.start, "frames": len(frames), "size": size,
         "box": [[float(cx[i]), float(cy[i] - 0.04 * fh[i]), float(CLOSE_UP * fh[i])] for i in range(len(frames))]}))
-    print(f"face_track: {len(frames)} frames, face seen in {len(seen)}, face height {fh.min():.0f}-{fh.max():.0f}px of {H}, "
+    print(f"face_track: {len(frames)} frames, face seen in {len(seen)} of {looked} checked, face height {fh.min():.0f}-{fh.max():.0f}px of {H}, "
           f"close-up {size}x{size}", flush=True)
 
 
@@ -186,15 +210,28 @@ def paste(args):
     n, size = t["frames"], t["size"]
     w, h = probe(args.video)
     out = writer(args.out, w, h, args.crf, args.video, t["start"])
-    done = 0
+    done, gain, offset = 0, None, None
     streams = zip(read_frames(args.video, t["start"], n), read_frames(args.rendered, 0, n), read_frames(work / "mask.mp4", 0, n))
     for i, (img, new, mask) in enumerate(streams):
         if new.shape[0] != size:
             new = cv2.resize(new, (size, size), interpolation=cv2.INTER_CUBIC)
         soft = mask[:, :, 0].astype(np.float32) / 255
+        # The model redraws the whole close-up, so the area around the face shows how far its colours drifted.
+        x, y, side = t["box"][i]
+        small = cv2.resize(square(img, x, y, side, size)[0], (160, 160), interpolation=cv2.INTER_AREA).reshape(-1, 3).astype(np.float32)
+        ours = cv2.resize(new, (160, 160), interpolation=cv2.INTER_AREA).reshape(-1, 3).astype(np.float32)
+        ring = cv2.resize(soft, (160, 160), interpolation=cv2.INTER_AREA).reshape(-1) < 0.02
+        near = np.abs(small - ours).max(1) < 60  # skip places where the content differs (hair, collar)
+        if (ring & near).sum() > 500:
+            a, b = small[ring & near], ours[ring & near]
+            k = np.clip((a.std(0) + 1) / (b.std(0) + 1), 0.8, 1.25)
+            o = a.mean(0) - k * b.mean(0)
+            gain = k if gain is None else 0.85 * gain + 0.15 * k
+            offset = o if offset is None else 0.85 * offset + 0.15 * o
+        if gain is not None:
+            new = np.clip(new.astype(np.float32) * gain + offset, 0, 255).astype(np.uint8)
         inner = int(0.05 * size / CLOSE_UP)
         soft = cv2.GaussianBlur(cv2.erode(soft, np.ones((inner, inner), np.uint8)), (0, 0), max(1.0, inner * 0.7))
-        x, y, side = t["box"][i]
         k = side / size
         back = np.array([[k, 0, x - k * size / 2], [0, k, y - k * size / 2]], np.float64)
         flags = cv2.INTER_AREA if k < 1 else cv2.INTER_CUBIC

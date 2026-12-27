@@ -434,9 +434,10 @@ def main():
                          "bfs = BFS Character Swap v1.1 LoRA with guide latents; "
                          "figure = grey-figure motion reference + repaint only the person; "
                          "auto = bfs with the photo cut out on INT8 machines, ref2va elsewhere")
-    ap.add_argument("--face-engine", choices=["repaint", "lora", "lora-mask", "head"], default="repaint",
+    ap.add_argument("--face-engine", choices=["repaint", "lora", "lora-mask", "head", "head-mask"], default="repaint",
                     help="face mode: repaint = redraw the masked face; lora / lora-mask = UntMods FaceSwap LoRA, "
-                         "full close-up or masked; head = BFS Head Swap LoRA")
+                         "full close-up or masked; head / head-mask = BFS Head Swap LoRA with guide latents")
+    ap.add_argument("--face-only-photo", action="store_true", help="face mode: hide the hair of --photo from the model")
     ap.add_argument("--face-pick", choices=["largest", "left", "right", "center"], default="largest",
                     help="face mode: which face to replace when there are several")
     ap.add_argument("--face-size", type=int, default=640, help="face mode: side of the square close-up (multiple of 32)")
@@ -839,7 +840,8 @@ def main():
         work = Path(tempfile.mkdtemp(prefix=".face-", dir=str(out.parent)))
         try:
             head = work / "head.png"
-            rc = run([mask_py, str(here / "person_cutout.py"), str(photo), str(head), "--head"], stage="face-photo")
+            rc = run([mask_py, str(here / "person_cutout.py"), str(photo), str(head), "--head"]
+                     + (["--no-hair"] if args.face_only_photo else []), stage="face-photo")
             if rc == 2:
                 sys.exit("no clear face in --photo")
             if rc == 0:

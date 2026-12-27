@@ -63,6 +63,9 @@ SUITES = {
         "lora": ("FaceSwap LoRA", ["--face-engine", "lora"]),
         "lora-mask": ("FaceSwap LoRA, masked", ["--face-engine", "lora-mask"]),
         "head": ("Head Swap LoRA", ["--face-engine", "head"]),
+        "head-mask": ("Head Swap LoRA, masked", ["--face-engine", "head-mask"]),
+        "head-mask-nohair": ("Head Swap, masked, photo hair hidden", ["--face-engine", "head-mask", "--face-only-photo"]),
+        "head-nohair": ("Head Swap, photo hair hidden", ["--face-engine", "head", "--face-only-photo"]),
     },
     # Speed settings, all on the BFS swap.
     "speed": {

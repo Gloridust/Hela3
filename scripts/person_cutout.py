@@ -26,6 +26,7 @@ def main():
     ap.add_argument("out")
     ap.add_argument("--model", default=str(Path(__file__).resolve().parent / "models/selfie_multi.tflite"))
     ap.add_argument("--head", action="store_true", help="keep only head and shoulders (face swap reference)")
+    ap.add_argument("--no-hair", action="store_true", help="with --head: cover the hair too")
     args = ap.parse_args()
     img = cv2.imread(args.photo)  # BGR, EXIF rotation applied
     if img is None:
@@ -50,6 +51,10 @@ def main():
     # steep but soft edge: loose hair stays, the room does not
     alpha = np.where(keep, np.clip((person - 0.35) / 0.4, 0, 1), 0)[..., None]
     done = np.clip(img * alpha + 150 * (1 - alpha), 0, 255).astype(np.uint8)
+    if args.no_hair:
+        hair = (cv2.resize(classes, (W, H), interpolation=cv2.INTER_NEAREST) == 1).astype(np.float32)
+        hair = cv2.GaussianBlur(hair, (0, 0), max(1.0, W / 600))[..., None]
+        done = np.clip(done * (1 - hair) + 150 * hair, 0, 255).astype(np.uint8)
     if args.head:
         face = cv2.resize(classes, (W, H), interpolation=cv2.INTER_NEAREST) == 3
         ys, xs = np.nonzero(face)
