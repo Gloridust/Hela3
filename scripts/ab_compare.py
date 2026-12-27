@@ -60,6 +60,24 @@ SUITES = {
         "lora-mask": ("FaceSwap LoRA, masked", ["--face-engine", "lora-mask"]),
         "head": ("Head Swap LoRA", ["--face-engine", "head"]),
     },
+    # Speed settings, all on the BFS swap.
+    "speed": {
+        "now": ("as is", []),
+        "fold": ("LoRAs folded", ["--lora-mode", "fold"]),
+        "fold-k15": ("folded, Spark 15%", ["--lora-mode", "fold", "--tela-arg=--spark-topk", "--tela-arg=0.15"]),
+        "fold-k10": ("folded, Spark 10%", ["--lora-mode", "fold", "--tela-arg=--spark-topk", "--tela-arg=0.10"]),
+        "fold-small": ("folded, 0.50 MP", ["--lora-mode", "fold", "--size", "0.50mp"]),
+        "fold-8step": ("folded, Pika 8 steps", ["--lora-mode", "fold", "--preset", "pika8"]),
+    },
+    # Ways to enlarge the same clip (--stage1).
+    "upscale": {
+        "relayvsr": ("RelayVSR x2", ["--mode", "upscale", "--upscale", "relayvsr"]),
+        "seedvr2": ("SeedVR2 3B x2", ["--mode", "upscale", "--upscale", "seedvr2"]),
+        "refvsr": ("TaoMate-RefVSR x2", ["--mode", "upscale", "--upscale", "refvsr"]),
+        "redraw": ("second pass 1.5 MP", ["--mode", "swap", "--two-pass", "--refine-denoise", "0.22", "--lora-mode", "fold"]),
+        "redraw-relay": ("0.92 MP redraw + RelayVSR", ["--mode", "swap", "--two-pass", "--refine-denoise", "0.22",
+                                                       "--refine-size", "0.92mp", "--lora-mode", "fold", "--upscale", "relayvsr"]),
+    },
     # Every variant refines the same stage-1 clip, so only the refine settings differ.
     "refine": {
         "d28": ("now: denoise 0.28", ["--refine-denoise", "0.28"]),
@@ -70,7 +88,8 @@ SUITES = {
     },
 }
 # Mode switches every variant of a suite shares.
-SUITE_ARGS = {"motion": ["--mode", "motion"], "swap": ["--mode", "swap"], "face": ["--mode", "face"], "refine": ["--mode", "swap", "--two-pass"]}
+SUITE_ARGS = {"motion": ["--mode", "motion"], "swap": ["--mode", "swap"], "face": ["--mode", "face"], "refine": ["--mode", "swap", "--two-pass"],
+              "speed": ["--mode", "swap", "--swap-engine", "bfs", "--photo-cutout"], "upscale": []}
 
 
 class VramPeak:
@@ -181,9 +200,9 @@ def main():
     unknown = [n for n in names if n not in variants]
     if unknown:
         ap.error(f"unknown variant {', '.join(unknown)} (choose from {', '.join(variants)})")
-    source = args.stage1 if args.suite == "refine" else args.video
+    source = args.stage1 if args.suite in ("refine", "upscale") else args.video
     if not source:
-        ap.error("--stage1 is required for refine" if args.suite == "refine" else "--video is required")
+        ap.error("--stage1 is required" if args.suite in ("refine", "upscale") else "--video is required")
 
     folder = Path(args.out).expanduser().resolve() / args.suite
     folder.mkdir(parents=True, exist_ok=True)
@@ -195,7 +214,9 @@ def main():
         label, extra = variants[name]
         out = folder / f"{name}.mp4"
         cmd = MOTION + SUITE_ARGS[args.suite] + ["--photo", args.photo, "--seed", str(args.seed), "--out", str(out)]
-        if args.suite == "refine":
+        if args.suite == "upscale" and "upscale" in extra:
+            cmd += ["--video", args.stage1]
+        elif args.suite in ("refine", "upscale"):
             cmd += ["--stage1-video", args.stage1]
             if args.size != "0.70mp":
                 cmd += ["--refine-size", args.size]
@@ -209,7 +230,7 @@ def main():
             cmd += ["--scene-photo", args.scene_photo]
         if args.pose_video and name.startswith("pose"):
             cmd += ["--pose-video", args.pose_video]
-        if args.details and (alt or args.suite == "face"):
+        if args.details and (alt or args.suite in ("face", "speed")):
             cmd += ["--subject-details", args.details]
         if args.hint and args.suite not in ("motion", "face"):
             cmd += ["--hint", args.hint]

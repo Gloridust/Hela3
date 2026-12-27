@@ -515,6 +515,8 @@ def main():
                     help="enlarge the finished clip 2x: relayvsr = fastest; seedvr2 = more skin texture; "
                          "refvsr = redraws detail from --photo (INT8 only)")
     ap.add_argument("--upscale-opts", default="", help="extra upscaler modifiers, e.g. ':detail=0.8'")
+    ap.add_argument("--lora-mode", choices=["branch", "fold"], default="branch",
+                    help="fold merges the LoRAs into INT8 weights while loading, so each step runs faster")
     ap.add_argument("--tela-arg", action="append", default=[], metavar="ARG",
                     help="pass ARG on to `tela render` (repeat; write --tela-arg=--flag), for experiments")
     ap.add_argument("--phone", action="store_true", help="also write a phone/TikTok-finished 1080p version")
@@ -763,6 +765,8 @@ def main():
         cmd = [str(c) for c in cmd]
         if args.tela_arg and cmd[:2] == [str(TELA), "render"] and stage != "upscale":
             cmd = cmd[:2] + args.tela_arg + cmd[2:]
+        if args.lora_mode == "fold":
+            cmd = [c[:-len(":branch")] + ":fold" if c.endswith(":branch") else c for c in cmd]
         if args.dry_run:
             print((f"[{stage}] " if stage else "") + shlex.join(cmd))
             return 0
