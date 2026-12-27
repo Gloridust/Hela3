@@ -45,6 +45,7 @@ SUITES = {
         "viggle": ("Viggle + swap LoRA", ["--swap-engine", "viggle"]),
         "figure": ("grey figure + repaint", ["--swap-engine", "figure"]),
         "refmod2": ("no look + identity x2", ["--look", "natural", "--identity-copies", "2"]),
+        "base-cut": ("look in pass 1, photo cut out", ["--look", "real", "--photo-cutout"]),
         "natural-cut": ("no look, photo cut out", ["--look", "natural", "--photo-cutout"]),
         "bfs-cut": ("BFS, photo cut out", ["--swap-engine", "bfs", "--photo-cutout"]),
         "viggle-cut": ("Viggle, photo cut out", ["--swap-engine", "viggle", "--photo-cutout"]),
