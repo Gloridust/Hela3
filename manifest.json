@@ -29,7 +29,9 @@
     "motion": "动作迁移：INT8 DiT + ControlNet + ComfyUI SDPose/RT-DETR 模型（约 24 GB，需要本机 ComfyUI）",
     "all": "上面所有组（含动作迁移，约 99 GB）",
     "engine": "Tela 0.5.26 可执行文件（官方 GitHub release，cu128/cu134 自动选择）",
-    "lab": "对照测试用：Motion Transfer / BFS 换人 v1.1 / Viggle Remake / CodecOPSD（不在 all 里；Viggle 三种格式选一个：INT4、INT8 或 NVFP4）"
+    "lab": "对照测试用：Motion Transfer / BFS 换人 v1.1 / Viggle Remake / CodecOPSD（不在 all 里；Viggle 三种格式选一个：INT4、INT8 或 NVFP4）",
+    "upscale": "2 倍视频超分：RelayVSR（快）+ SeedVR2 3B（细节更多），约 9.3 GB，不在 all 里",
+    "swap": "角色替换新引擎：BFS Character Swap v1.1 LoRA（81 MB，INT8 底模），不在 all 里"
   },
   "models": [
     {
@@ -399,7 +401,7 @@
       "id": "bfs-character-swap-v11",
       "title": "BFS Character Swap v1.1 LoRA (guide latents)",
       "groups": [
-        "lab"
+        "swap"
       ],
       "root": "tela",
       "dest": "loras/minimax_h3_character_swap_v1.1_ref2va_fro.safetensors",
@@ -510,6 +512,107 @@
       "sha256": "f7f439ad819d257f2c1615fd7bf2b82872f15ad27d1dfc7d831c711c33660d64",
       "license": "MiniMax-H3 Community License (see the TaoMate-RefVSR repo)",
       "note": "--two-pass --refine-mode refvsr (INT8)",
+      "modelscope": true
+    },
+    {
+      "id": "bfs-head-swap",
+      "title": "BFS Head Swap v1.0 LoRA",
+      "groups": [
+        "lab"
+      ],
+      "root": "tela",
+      "dest": "loras/minimax_h3_head_swap_v1.0_r32.safetensors",
+      "repo": "Alissonerdx/Minimax-H3-ComfyUI",
+      "rev": "f72c793d5daefac8fd5a8be6c46a94d1831124ef",
+      "path": "loras/minimax_h3_head_swap_v1.0_r32.safetensors",
+      "size": 310177072,
+      "sha256": "ea97bd1a8178460661055784d63b4cb560732196fd15d5d7f33bfd214b65ab00",
+      "license": "BFS Head Swap License: free incl. commercial videos; no hosted API/SaaS; credit required above US$1M revenue",
+      "note": "--mode face --face-engine head",
+      "modelscope": true
+    },
+    {
+      "id": "untmods-faceswap-lora",
+      "title": "UntMods FaceSwap LoRA",
+      "groups": [
+        "lab"
+      ],
+      "root": "tela",
+      "dest": "loras/SS_FaceSwap_MiniMax_H3_REF2VA.safetensors",
+      "repo": "UntMods/FaceSwap_MiniMaxH3_REF2VA",
+      "rev": "b2a5823ca64bc78d91725fbfcc576095bfceb764",
+      "path": "SS_FaceSwap_MiniMax_H3_REF2VA.safetensors",
+      "size": 65623904,
+      "sha256": "1e032cf519cc143f434e67516d8ad0aacf4c6e146315b2dcc3b1c2800470326d",
+      "license": "apache-2.0",
+      "note": "--mode face --face-engine lora"
+    },
+    {
+      "id": "relayvsr-x2-int8",
+      "title": "RelayVSR x2 INT8",
+      "groups": [
+        "upscale"
+      ],
+      "root": "tela",
+      "dest": "diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors",
+      "repo": "Comfy-Org/RelayVSR",
+      "rev": "202c35eb0a5bb64b7017d5a09ea9acea87b7a081",
+      "path": "diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors",
+      "size": 5163295248,
+      "sha256": "240e75e0c17cf2845d559b25254a230ff7458f81449d7a8c5e7e3fb8275c7b3c",
+      "license": "apache-2.0",
+      "note": "--upscale relayvsr",
+      "modelscope": true
+    },
+    {
+      "id": "relayvsr-vae-x2",
+      "title": "RelayVSR Flash VAE x2",
+      "groups": [
+        "upscale"
+      ],
+      "root": "tela",
+      "dest": "vae/relayvsr_flash_vae_x2_fp32.safetensors",
+      "repo": "Comfy-Org/RelayVSR",
+      "rev": "202c35eb0a5bb64b7017d5a09ea9acea87b7a081",
+      "path": "vae/relayvsr_flash_vae_x2_fp32.safetensors",
+      "size": 127759464,
+      "sha256": "b5bb0339acb5b52545911ea29a51b4c5b805776a779222b5a14591571f42e21c",
+      "license": "apache-2.0",
+      "note": "--upscale relayvsr",
+      "modelscope": true
+    },
+    {
+      "id": "seedvr2-3b-int8",
+      "title": "SeedVR2 3B INT8",
+      "groups": [
+        "upscale"
+      ],
+      "root": "tela",
+      "dest": "diffusion_models/seedvr2_3b_int8_convrot.safetensors",
+      "repo": "Comfy-Org/SeedVR2",
+      "rev": "a31b4bb015e3c4c5e0f518cfbe071c808e3929ce",
+      "path": "diffusion_models/seedvr2_3b_int8_convrot.safetensors",
+      "size": 3458259704,
+      "sha256": "c3dec8bcc5916843a8a858572970597462e1f2dc598d6dfd818f6cd40f53a157",
+      "license": "apache-2.0",
+      "note": "--upscale seedvr2",
+      "modelscope": true
+    },
+    {
+      "id": "seedvr2-vae",
+      "title": "SeedVR2 VAE fp16",
+      "groups": [
+        "upscale"
+      ],
+      "root": "tela",
+      "dest": "vae/seedvr2_ema_vae_fp16.safetensors",
+      "repo": "Comfy-Org/SeedVR2",
+      "rev": "a31b4bb015e3c4c5e0f518cfbe071c808e3929ce",
+      "path": "vae/seedvr2_ema_vae_fp16.safetensors",
+      "size": 501324814,
+      "sha256": "20678548f420d98d26f11442d3528f8b8c94e57ee046ef93dbb7633da8612ca1",
+      "license": "apache-2.0",
+      "note": "--upscale seedvr2",
       "modelscope": true
     }
   ],

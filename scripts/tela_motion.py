@@ -424,13 +424,13 @@ def main():
                          "face = 换脸（只换面部，其余像素取自原视频）；"
                          "upscale = 只放大 --video（配合 --upscale）；"
                          "outfit/background = legacy CLI modes")
-    ap.add_argument("--motion-engine", choices=["auto", "pose", "ref", "lora"], default="pose",
-                    help="motion: pose = skeleton + ControlNet (default, needs ComfyUI); "
+    ap.add_argument("--motion-engine", choices=["auto", "pose", "ref", "lora"], default="auto",
+                    help="motion: pose = skeleton + ControlNet (needs ComfyUI); "
                          "ref = photo + raw video as references, no skeleton; "
                          "lora = BFS Motion Transfer LoRA with guide latents; "
                          "auto = ref on INT8 machines, pose elsewhere")
-    ap.add_argument("--swap-engine", choices=["auto", "ref2va", "viggle", "bfs", "figure"], default="ref2va",
-                    help="swap: ref2va = default; viggle = Viggle Remake Swap checkpoint; "
+    ap.add_argument("--swap-engine", choices=["auto", "ref2va", "viggle", "bfs", "figure"], default="auto",
+                    help="swap: ref2va = the clip as reference video; viggle = Viggle Remake Swap checkpoint; "
                          "bfs = BFS Character Swap v1.1 LoRA with guide latents; "
                          "figure = grey-figure motion reference + repaint only the person; "
                          "auto = bfs with the photo cut out on INT8 machines, ref2va elsewhere")
@@ -582,7 +582,9 @@ def main():
     if args.mode == "swap" and n_photos < 1:
         sys.exit("--photo is required in swap mode")
     auto_swap = args.swap_engine == "auto"
-    plain = args.preset != "anyflow" and not args.two_pass and not args.pose_video and not args.face_fix
+    plain = (args.preset != "anyflow" and not args.two_pass and not args.pose_video and not args.face_fix
+             and not (args.mode == "swap" and (args.codec_prune or args.character_swap is not None
+                                               or args.sequential_swap is False)))
     args.motion_engine, args.swap_engine = tela_engines.resolve_auto(
         args.mode, args.motion_engine, args.swap_engine, models=MODELS, int8=VIDEO_DIT == "int8", plain=plain)
     if auto_swap and args.swap_engine == "bfs":

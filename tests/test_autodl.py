@@ -160,5 +160,25 @@ class EngineVariant(unittest.TestCase):
         self.assertEqual(self.variant(""), "cu128")
 
 
+class AutoEngine(unittest.TestCase):
+    def pick(self, mode, int8, lora=True, plain=True):
+        engines = load("tela_engines")
+        with tempfile.TemporaryDirectory() as d:
+            if lora:
+                (Path(d) / "loras").mkdir()
+                (Path(d) / "loras" / engines.LORA_BFS_SWAP).touch()
+            return engines.resolve_auto(mode, "auto", "auto", models=Path(d), int8=int8, plain=plain)
+
+    def test_int8_machines_get_the_new_engines(self):
+        self.assertEqual(self.pick("motion", True), ("ref", "ref2va"))
+        self.assertEqual(self.pick("swap", True), ("pose", "bfs"))
+
+    def test_everything_else_keeps_the_old_route(self):
+        for case in ({"int8": False}, {"int8": True, "plain": False}):
+            self.assertEqual(self.pick("motion", **case), ("pose", "ref2va"))
+            self.assertEqual(self.pick("swap", **case), ("pose", "ref2va"))
+        self.assertEqual(self.pick("swap", True, lora=False), ("pose", "ref2va"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -29,8 +29,8 @@ SINGULARITY = "Minimax-h3_Singularity_ref2va_v3_pruned_int8.safetensors"
 # name -> (label on the video, extra tela-motion arguments)
 SUITES = {
     "motion": {
-        "pose": ("now: skeleton + ControlNet", ["--look", "real"]),
-        "pose-facefix": ("now + face fix", ["--look", "real", "--face-fix"]),
+        "pose": ("now: skeleton + ControlNet", ["--motion-engine", "pose", "--look", "real"]),
+        "pose-facefix": ("now + face fix", ["--motion-engine", "pose", "--look", "real", "--face-fix"]),
         "ref": ("ref: no skeleton", ["--motion-engine", "ref"]),
         "ref-look": ("ref + realism LoRA", ["--motion-engine", "ref", "--look", "real"]),
         "ref-fold": ("ref, LoRAs folded", ["--motion-engine", "ref", "--lora-mode", "fold"]),
@@ -40,21 +40,21 @@ SUITES = {
         "lora": ("Motion Transfer LoRA", ["--motion-engine", "lora"]),
     },
     "swap": {
-        "base": ("now: look in pass 1", ["--look", "real"]),
-        "natural": ("no look LoRA", ["--look", "natural"]),
-        "codec": ("no look + CodecOPSD", ["--look", "natural", "--codec-prune"]),
+        "base": ("now: look in pass 1", ["--swap-engine", "ref2va", "--look", "real"]),
+        "natural": ("no look LoRA", ["--swap-engine", "ref2va", "--look", "natural"]),
+        "codec": ("no look + CodecOPSD", ["--swap-engine", "ref2va", "--look", "natural", "--codec-prune"]),
         "bfs": ("BFS v1.1 guide latents", ["--swap-engine", "bfs"]),
         "viggle": ("Viggle + swap LoRA", ["--swap-engine", "viggle"]),
         "figure": ("grey figure + repaint", ["--swap-engine", "figure"]),
-        "refmod2": ("no look + identity x2", ["--look", "natural", "--identity-copies", "2"]),
-        "base-cut": ("look in pass 1, photo cut out", ["--look", "real", "--photo-cutout"]),
-        "natural-cut": ("no look, photo cut out", ["--look", "natural", "--photo-cutout"]),
+        "refmod2": ("no look + identity x2", ["--swap-engine", "ref2va", "--look", "natural", "--identity-copies", "2"]),
+        "base-cut": ("look in pass 1, photo cut out", ["--swap-engine", "ref2va", "--look", "real", "--photo-cutout"]),
+        "natural-cut": ("no look, photo cut out", ["--swap-engine", "ref2va", "--look", "natural", "--photo-cutout"]),
         "bfs-cut": ("BFS, photo cut out", ["--swap-engine", "bfs", "--photo-cutout"]),
         "bfs-look": ("BFS cut out + realism LoRA", ["--swap-engine", "bfs", "--photo-cutout", "--look", "real"]),
         "bfs-fold": ("BFS cut out, LoRAs folded", ["--swap-engine", "bfs", "--photo-cutout", "--lora-mode", "fold"]),
         "viggle-cut": ("Viggle, photo cut out", ["--swap-engine", "viggle", "--photo-cutout"]),
         "figure-cut": ("grey figure, photo cut out", ["--swap-engine", "figure", "--photo-cutout"]),
-        "sing": ("Singularity V3, no look", ["--look", "natural", "--base-model", SINGULARITY]),
+        "sing": ("Singularity V3, no look", ["--swap-engine", "ref2va", "--look", "natural", "--base-model", SINGULARITY]),
         "viggle-only": ("Viggle alone", ["--swap-engine", "viggle", "--character-swap", "0"]),
     },
     "face": {
@@ -229,8 +229,8 @@ def main():
             if args.suite != "face":
                 cmd += ["--size", args.size]
         cmd += extra
-        alt = "--motion-engine" in extra or "--swap-engine" in extra
-        if args.scene_photo and "--motion-engine" in extra:
+        alt = ("--motion-engine" in extra or "--swap-engine" in extra) and not {"pose", "ref2va"} & set(extra)
+        if args.scene_photo and "--motion-engine" in extra and "pose" not in extra:
             cmd += ["--scene-photo", args.scene_photo]
         if args.pose_video and name.startswith("pose"):
             cmd += ["--pose-video", args.pose_video]
