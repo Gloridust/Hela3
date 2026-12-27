@@ -22,6 +22,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 from pathlib import Path
 
@@ -417,10 +418,11 @@ def main():
                     help="location/appearance hint for the corresponding --photo, e.g. 'the man on the left in black' (repeatable)")
     ap.add_argument("--video", "-v", help="dance / motion reference video (becomes <Video 1>)")
     ap.add_argument("--out", "-o", default=None, help="output mp4")
-    ap.add_argument("--mode", choices=["swap", "motion", "face", "outfit", "background"], default="swap",
+    ap.add_argument("--mode", choices=["swap", "motion", "face", "upscale", "outfit", "background"], default="swap",
                     help="swap = 角色替换（保留视频场景/构图/动作，把人物换成照片人物）；"
                          "motion = 动作迁移（只借视频动作，保留原图人物/服装/环境）；"
                          "face = 换脸（只换面部，其余像素取自原视频）；"
+                         "upscale = 只放大 --video（配合 --upscale）；"
                          "outfit/background = legacy CLI modes")
     ap.add_argument("--motion-engine", choices=["pose", "ref", "lora"], default="pose",
                     help="motion: pose = skeleton + ControlNet (default, needs ComfyUI); "
@@ -509,6 +511,12 @@ def main():
     ap.add_argument("--ram-budget", default=None)
     ap.add_argument("--ref-cache", choices=["auto", "off", "dna"], default=None)
     ap.add_argument("--preview", default="off", help="Tela --preview (default off for scripts; auto/on for live HUD)")
+    ap.add_argument("--upscale", choices=["none", "relayvsr", "seedvr2", "refvsr"], default="none",
+                    help="enlarge the finished clip 2x: relayvsr = fastest; seedvr2 = more skin texture; "
+                         "refvsr = redraws detail from --photo (INT8 only)")
+    ap.add_argument("--upscale-opts", default="", help="extra upscaler modifiers, e.g. ':detail=0.8'")
+    ap.add_argument("--tela-arg", action="append", default=[], metavar="ARG",
+                    help="pass ARG on to `tela render` (repeat; write --tela-arg=--flag), for experiments")
     ap.add_argument("--phone", action="store_true", help="also write a phone/TikTok-finished 1080p version")
     ap.add_argument("--crf", type=int, default=None)
     # two-pass refine options
@@ -606,7 +614,11 @@ def main():
     if n_photos > 1:
         defaults = default_hints(n_photos)
         hints = [str(h).strip() or defaults[i] for i, h in enumerate(hints)]
-    if args.mode in ("outfit", "background", "motion", "face"):
+    if args.mode == "upscale" and args.upscale == "none":
+        args.upscale = "relayvsr"
+    if args.upscale == "refvsr" and (VIDEO_DIT != "int8" or n_photos != 1):
+        sys.exit("--upscale refvsr needs exactly one --photo and HELA3_VIDEO_DIT=int8")
+    if args.mode in ("outfit", "background", "motion", "face", "upscale"):
         hints = [""]
     masked_outfit = (args.mode == "outfit")
     photo = photos[0] if photos else None
@@ -748,11 +760,17 @@ def main():
         return env
 
     def run(cmd, env=None, stage=None):
+        cmd = [str(c) for c in cmd]
+        if args.tela_arg and cmd[:2] == [str(TELA), "render"] and stage != "upscale":
+            cmd = cmd[:2] + args.tela_arg + cmd[2:]
         if args.dry_run:
             print((f"[{stage}] " if stage else "") + shlex.join(cmd))
             return 0
         print((f"[{stage}] " if stage else "") + shlex.join(cmd), flush=True)
-        return subprocess.run(cmd, env=env).returncode
+        started = time.time()
+        rc = subprocess.run(cmd, env=env).returncode
+        print(f"[time] {stage or 'step'} {time.time() - started:.1f}s", flush=True)
+        return rc
 
     def prepare_garment_ref():
         """Clothing-only cutout for outfit mode (fallback to original on flat-lay/product photos)."""
@@ -833,6 +851,9 @@ def main():
         finally:
             shutil.rmtree(work, ignore_errors=True)
         final_out = out
+
+    elif args.mode == "upscale":
+        final_out = video
 
     # ---------------- alternative engines (scripts/tela_engines.py) ----------------
     elif engine:
@@ -1462,6 +1483,28 @@ def main():
         final_out = out
 
     # ---------------- optional phone finish ----------------
+    # ---------------- 2x upscaling ----------------
+    if args.upscale != "none":
+        big = out.with_name("." + out.stem + ".2x.mp4")
+        cmd = [TELA, "render", "--vram-budget", args.vram_budget]
+        if args.upscale == "refvsr":
+            text = (default_refine_prompt(hints) if args.mode != "upscale" else
+                    "Restore the clip in high resolution. The person is the one in <Picture 1>: keep exactly the same face, "
+                    "hair, clothing, movement, framing, background and light as the clip, with crisp natural skin, "
+                    "hair strands and fabric texture.")
+            cmd += ["--checkpoint", CKPT_VIDEO, "--quant", QUANT_VIDEO, "--spark", "on", "--cfg", "1.0", "--preview", "off",
+                    "--lora", f"{tela_engines.LORA_REFVSR}:1.0", "--ref", f"{photo}:0.92mp", "--canvas", str(final_out),
+                    "--latent-upscaler", f"{tela_engines.UPSAMPLER_REFVSR}:x2{args.upscale_opts}", "--seed", str(args.seed),
+                    "--prompt", "@" + str(write_prompt(text, ".upscale.prompt.txt"))]
+        else:
+            cmd += ["-i", str(final_out), "--upscaler", f"{args.upscale}:x2{args.upscale_opts}"]
+        rc = run(cmd + ["-o", str(big)], env=base_env(), stage="upscale")
+        if rc:
+            sys.exit(rc)
+        if not args.dry_run:
+            os.replace(big, out)
+        final_out = out
+
     if args.phone:
         if args.dry_run:
             print(f"[phone] would run ffmpeg phone look on {final_out}")
