@@ -434,7 +434,7 @@ def main():
                          "bfs = BFS Character Swap v1.1 LoRA with guide latents; mt2 = Motion Transfer v2.0 LoRA; "
                          "figure = grey-figure motion reference + repaint only the person; "
                          "auto = bfs with the photo cut out on INT8 machines, ref2va elsewhere")
-    ap.add_argument("--face-engine", choices=["repaint", "lora", "lora-mask", "head", "head-mask"], default="repaint",
+    ap.add_argument("--face-engine", choices=["repaint", "lora", "lora-mask", "head", "head-mask", "face-guide"], default="repaint",
                     help="face mode: repaint = redraw the masked face; lora / lora-mask = UntMods FaceSwap LoRA, "
                          "full close-up or masked; head / head-mask = BFS Head Swap LoRA with guide latents")
     ap.add_argument("--face-only-photo", action="store_true", help="face mode: hide the hair of --photo from the model")
@@ -1529,12 +1529,32 @@ def main():
                     "--latent-upscaler", f"{tela_engines.UPSAMPLER_REFVSR}:x2{args.upscale_opts}", "--seed", str(args.seed),
                     "--prompt", "@" + str(write_prompt(text, ".upscale.prompt.txt"))]
         else:
-            cmd += ["-i", str(final_out), "--upscaler", f"{args.upscale}:x2{args.upscale_opts}"]
+            # RelayVSR works on 4k+1 frames and drops the rest, so hold the last frame a little longer and trim later.
+            padded = out.with_name("." + out.stem + ".pad.mp4")
+            if run(["ffmpeg", "-v", "error", "-y", "-i", str(final_out), "-vf", "tpad=stop_mode=clone:stop=4", "-an",
+                    "-c:v", "libx264", "-crf", "6", "-preset", "veryfast", "-pix_fmt", "yuv420p", str(padded)],
+                   stage="upscale-prepare") != 0:
+                sys.exit("could not read the clip to upscale")
+            atexit.register(lambda: padded.unlink(missing_ok=True))
+            cmd += ["-i", str(padded), "--upscaler", f"{args.upscale}:x2{args.upscale_opts}", "--crf", "6"]
         rc = run(cmd + ["-o", str(big)], env=base_env(), stage="upscale")
         if rc:
             sys.exit(rc)
         if not args.dry_run:
-            os.replace(big, out)
+            if args.upscale == "refvsr":
+                os.replace(big, out)
+            else:
+                count = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries",
+                                        "stream=nb_read_packets", "-of", "csv=p=0", str(final_out)],
+                                       capture_output=True, text=True, check=True).stdout.strip().strip(",")
+                done = out.with_name("." + out.stem + ".done.mp4")
+                rc = run(["ffmpeg", "-v", "error", "-y", "-i", str(big), "-i", str(final_out), "-map", "0:v", "-map", "1:a?",
+                          "-frames:v", count, "-c:v", "libx264", "-crf", str(args.crf or 16), "-preset", "fast",
+                          "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart", str(done)], stage="upscale-finish")
+                big.unlink(missing_ok=True)
+                if rc != 0:
+                    sys.exit("could not finish the upscaled clip")
+                os.replace(done, out)
         final_out = out
 
     if args.phone:

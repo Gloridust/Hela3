@@ -323,8 +323,8 @@
           <label for="upscale">2 倍超分</label>
           <select id="upscale">
             <option value="" selected>不超分</option>
-            <option value="relayvsr">快速（RelayVSR）</option>
-            <option value="seedvr2">更多皮肤细节（SeedVR2，较慢）</option>
+            <option value="relayvsr">RelayVSR（推荐，几秒完成）</option>
+            <option value="seedvr2">SeedVR2（慢约 10 倍，画质接近）</option>
           </select>
         </div>
         <div class="field" id="facePickField" style="display:none">
@@ -350,6 +350,7 @@
             <div class="field">
               <label for="size">输出分辨率</label>
               <select id="size">
+                <option value="0.50mp">0.50mp 更快（建议配合超分）</option>
                 <option value="0.70mp" selected>0.70mp（推荐）</option>
                 <option value="0.92mp">0.92mp 更清晰（更慢）</option>
               </select>
@@ -747,7 +748,7 @@ function setMode(mode) {
   $('facePickField').style.display = mode === 'face' ? '' : 'none';
   const up = $('upscale');
   up.options[0].disabled = mode === 'upscale';
-  if (mode === 'upscale' && !up.value) up.value = 'relayvsr';
+  if (mode === 'upscale' && !up.value) up.value = Array.from(up.options).find(o => o.value && !o.disabled)?.value || '';
   $('videoStepTitle').textContent = mode === 'upscale' ? '上传要放大的视频' : mode === 'motion' ? '上传动作视频（只借用动作）' : '上传参考视频（保留场景、构图和动作）';
   $('videoHelp').textContent = mode === 'motion'
     ? '视频只提供动作和节奏（有原声会自动保留到成片）；视频里的场景、人物和服装不会进入成片。参考图尽量与动作视频景别接近；长动作会自动分段并拼接，最多约 27 秒（651 帧）。'
@@ -817,6 +818,7 @@ function updateSubmitHint() {
   if ((state.mode === 'outfit' || state.mode === 'background') && !currentModeRef()) {
     blockers.push(state.mode === 'outfit' ? '还需上传服装参考图' : '还需上传背景参考图');
   }
+  if (state.mode === 'upscale' && !$('upscale').value) blockers.push('超分模型还没下载');
   if (state.uploading) blockers.push('正在上传…');
   if (state.adultChecked && state.adultModuleId && !state.selectedModules.has(state.adultModuleId)) {
     blockers.push('成人向模块下载中…');
@@ -1329,6 +1331,11 @@ async function refreshJobs() {
 
 // Default size comes from the machine profile (webui.py fills the placeholder).
 (function () {
+  const upscalers = '__HELA3_UPSCALERS__'.split(',');
+  for (const o of $('upscale').options) {
+    if (o.value && !upscalers.includes(o.value)) { o.disabled = true; o.textContent += '（模型未下载）'; }
+  }
+  if (upscalers.includes('relayvsr')) $('upscale').value = 'relayvsr';
   const def = '__HELA3_DEFAULT_SIZE__';
   if ([...$('size').options].some(o => o.value === def)) $('size').value = def;
 })();

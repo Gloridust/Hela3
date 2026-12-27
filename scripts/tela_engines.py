@@ -323,6 +323,27 @@ def face_prompt(details=None):
             "on the new face, and it blends into the original hair, ears and neck. Photorealistic skin, no flicker.")
 
 
+def face_guide_prompt(details=None):
+    """head_swap template narrowed to the face: the hair stays with the original person."""
+    text = head_prompt(details)
+    for old, new in (
+        ("including the complete head, facial identity, facial structure, head shape, hairstyle, hairline, skin appearance, "
+         "proportions, and all distinctive visual features", "meaning the face only: facial identity, facial structure, eyes, "
+         "eyebrows, nose, lips, skin appearance, glasses if worn, and all distinctive facial features"),
+        ("whose body, neck, clothing,", "whose hairstyle, hairline, fringe, ears, body, neck, clothing,"),
+        ("Replace only the entire head of <Subject 2>", "Replace only the face of <Subject 2>"),
+        ("Preserve the source video's body,", "Preserve the source video's hairstyle, hairline, body,"),
+        ("the complete head identity from <Picture 1> is", "the facial identity from <Picture 1> is"),
+        ("preserved - body, neck position,", "preserved - hairstyle, body, neck position,"),
+        ("only the original head is replaced", "only the original face is replaced"),
+        ("only the subject's head appearance is modified", "only the subject's face is modified"),
+        ("facial geometry, hairstyle, head size and skin", "facial geometry and skin"),
+    ):
+        assert old in text, old
+        text = text.replace(old, new)
+    return text
+
+
 def head_prompt(details=None):
     """head_swap template of the LoRA author, shortened to its fixed parts; {details} describes the new head."""
     who = _details(details, "person")
@@ -373,7 +394,8 @@ def build_face(engine, args, *, tela, crop, mask, head, frames, size, base_loras
         loras, prompt = [f"{LORA_FACE_SWAP}:1.0:branch"], "Faceswap"
         refs += ["--ref", str(crop)] + paint + ["--denoise", str(args.face_denoise if args.face_denoise is not None else 1.0)]
     else:
-        loras, prompt = [f"{LORA_HEAD_SWAP}:1.0:branch"], head_prompt(args.subject_details)
+        loras, prompt = [f"{LORA_HEAD_SWAP}:1.0:branch"], (
+            face_guide_prompt if engine == "face-guide" else head_prompt)(args.subject_details)
         refs += ["--extend", f"{crop}:{frames}:at=0:no-audio:soft"]
         if engine == "head-mask":  # hair, neck and background stay on the source while the face is drawn
             refs += paint + ["--denoise", str(args.face_denoise if args.face_denoise is not None else 1.0)]

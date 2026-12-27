@@ -374,6 +374,17 @@ def run_capture(cmd, timeout=120, job_id=None):
 
 # ---------------------------------------------------------------- job runner
 
+UPSCALER_FILES = {"relayvsr": "relayvsr_x2_lightx2v_int8_convrot.safetensors", "seedvr2": "seedvr2_3b_int8_convrot.safetensors"}
+
+
+def models_dir():
+    return Path(os.environ.get("TELA_MODELS") or os.path.expanduser("~/.tela/models")).expanduser()
+
+
+def ready_upscalers():
+    return [name for name, f in UPSCALER_FILES.items() if (models_dir() / "diffusion_models" / f).exists()]
+
+
 def job_engine(p):
     """Which engine a motion or swap job uses; "classic" in the form keeps the older route."""
     if p["mode"] not in ("motion", "swap"):
@@ -381,7 +392,7 @@ def job_engine(p):
     plain = p.get("engine", "auto") != "classic" and p.get("preset") != "anyflow"
     motion, swap = tela_engines.resolve_auto(
         p["mode"], "auto", "auto", int8=(os.environ.get("HELA3_VIDEO_DIT") or "int4").lower() == "int8", plain=plain,
-        models=Path(os.environ.get("TELA_MODELS") or os.path.expanduser("~/.tela/models")).expanduser())
+        models=models_dir())
     return motion if p["mode"] == "motion" else swap
 
 
@@ -825,7 +836,8 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if path in ("/", "/index.html"):
                 body = HTML_FILE.read_text(encoding="utf-8").replace(
-                    "__HELA3_DEFAULT_SIZE__", DEFAULT_SIZE).encode("utf-8")
+                    "__HELA3_DEFAULT_SIZE__", DEFAULT_SIZE).replace(
+                    "__HELA3_UPSCALERS__", ",".join(ready_upscalers())).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(body)))
@@ -1158,6 +1170,9 @@ class Handler(BaseHTTPRequestHandler):
             upscale = "relayvsr"
         if upscale not in ("", "relayvsr", "seedvr2"):
             self.send_error_json(400, "upscale 无效")
+            return
+        if upscale and upscale not in ready_upscalers():
+            self.send_error_json(400, "超分模型还没下载：python3 download_models.py upscale --yes")
             return
         face_pick = str(body.get("face_pick") or "largest")
         if face_pick not in ("largest", "left", "right", "center"):

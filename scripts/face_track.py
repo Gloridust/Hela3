@@ -210,7 +210,7 @@ def paste(args):
     n, size = t["frames"], t["size"]
     w, h = probe(args.video)
     out = writer(args.out, w, h, args.crf, args.video, t["start"])
-    done, gain, offset = 0, None, None
+    done, gain, offset, tone = 0, None, None, None
     streams = zip(read_frames(args.video, t["start"], n), read_frames(args.rendered, 0, n), read_frames(work / "mask.mp4", 0, n))
     for i, (img, new, mask) in enumerate(streams):
         if new.shape[0] != size:
@@ -230,6 +230,14 @@ def paste(args):
             offset = o if offset is None else 0.85 * offset + 0.15 * o
         if gain is not None:
             new = np.clip(new.astype(np.float32) * gain + offset, 0, 255).astype(np.uint8)
+        # The neck and ears stay, so the new skin has to sit in the same light: move its average colour towards the source's.
+        inside = soft > 0.9
+        if inside.any() and args.skin > 0:
+            src = cv2.cvtColor(square(img, x, y, side, size)[0], cv2.COLOR_BGR2LAB).astype(np.float32)
+            lab = cv2.cvtColor(new, cv2.COLOR_BGR2LAB).astype(np.float32)
+            shift = np.median(src[inside], 0) - np.median(lab[inside], 0)
+            tone = shift if tone is None else 0.9 * tone + 0.1 * shift
+            new = cv2.cvtColor(np.clip(lab + args.skin * tone, 0, 255).astype(np.uint8), cv2.COLOR_LAB2BGR)
         inner = int(0.05 * size / CLOSE_UP)
         soft = cv2.GaussianBlur(cv2.erode(soft, np.ones((inner, inner), np.uint8)), (0, 0), max(1.0, inner * 0.7))
         k = side / size
@@ -264,6 +272,7 @@ def main():
     p.add_argument("work")
     p.add_argument("rendered")
     p.add_argument("out")
+    p.add_argument("--skin", type=float, default=0.75, help="0-1: how far the new skin tone moves to the original one")
     p.add_argument("--crf", type=int, default=14)
     args = ap.parse_args()
     cut(args) if args.cmd == "cut" else paste(args)
