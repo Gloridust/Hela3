@@ -200,10 +200,11 @@ def resolve_auto(mode, motion_engine, swap_engine, *, models, int8, plain=True):
     """Turn "auto" into an engine. The newer ones were tested with the INT8 model only, so INT4 machines keep
     the older route; so does a request that uses an option the new engines lack (plain=False)."""
     new = int8 and plain
+    v2 = (models / "loras" / LORA_MOTION_V2).exists()
     if motion_engine == "auto":
-        motion_engine = "ref" if new and mode == "motion" else "pose"
+        motion_engine = ("ref-v2" if v2 else "ref") if new and mode == "motion" else "pose"
     if swap_engine == "auto":
-        swap_engine = "bfs" if new and mode == "swap" and (models / "loras" / LORA_BFS_SWAP).exists() else "ref2va"
+        swap_engine = "mt2" if new and mode == "swap" and v2 else "ref2va"
     return motion_engine, swap_engine
 
 
@@ -224,7 +225,7 @@ def validate(args, n_photos):
         sys.exit("--codec-prune works with --mode swap (ref2va engine) and --motion-engine ref")
     if not (alt_motion or alt_swap):
         return None
-    if n_photos != 1 and args.swap_engine != "bfs":
+    if n_photos != 1 and args.swap_engine not in ("bfs", "mt2"):
         sys.exit("this engine takes exactly one --photo")
     if args.two_pass:
         sys.exit("render with this engine first, then refine it with: "

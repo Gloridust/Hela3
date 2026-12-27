@@ -423,8 +423,8 @@ def build_motion_cmd(job, out_path, pose_video=None):
         cmd += ["--mode", "upscale"]
     elif mode == "two-pass":
         cmd += ["--two-pass"]
-    if mode == "swap" and engine == "bfs":
-        cmd += ["--swap-engine", "bfs", "--photo-cutout"]
+    if mode == "swap" and engine == "mt2":
+        cmd += ["--swap-engine", "mt2", "--photo-cutout"]
     elif mode == "swap" and len(photos) > 1:
         if p.get("sequential_swap", True):
             cmd += ["--sequential-swap"]
@@ -663,8 +663,8 @@ def run_job(job_id):
             "[motion]": "动作迁移推理中", "[motion-pose]": "提取动作骨架中",
             "[motion-split]": "动作迁移推理中", "[motion-stitch]": "动作迁移推理中",
             "[motion-face]": "人脸精修中",
-            "[photo-cutout]": "人物抠图中", "[guide]": "准备参考视频中", "[swap-bfs]": "角色替换中",
-            "[motion-ref]": "动作迁移推理中", "[face-photo]": "识别人脸中", "[face-track]": "跟踪视频人脸中",
+            "[photo-cutout]": "人物抠图中", "[guide]": "准备参考视频中", "[swap-mt2]": "角色替换中",
+            "[motion-ref": "动作迁移推理中", "[face-photo]": "识别人脸中", "[face-track]": "跟踪视频人脸中", "[face-still]": "准备新脸中",
             "[face-repaint]": "换脸中", "[face-lora": "换脸中", "[face-head]": "换脸中", "[face-paste]": "贴回原视频中",
             "[upscale]": "2 倍超分中",
             "[swap]": "推理中", "[phone]": "手机质感后处理中",

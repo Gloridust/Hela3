@@ -166,12 +166,13 @@ class AutoEngine(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             if lora:
                 (Path(d) / "loras").mkdir()
-                (Path(d) / "loras" / engines.LORA_BFS_SWAP).touch()
+                (Path(d) / "loras" / engines.LORA_MOTION_V2).touch()
             return engines.resolve_auto(mode, "auto", "auto", models=Path(d), int8=int8, plain=plain)
 
     def test_int8_machines_get_the_new_engines(self):
-        self.assertEqual(self.pick("motion", True), ("ref", "ref2va"))
-        self.assertEqual(self.pick("swap", True), ("pose", "bfs"))
+        self.assertEqual(self.pick("motion", True), ("ref-v2", "ref2va"))
+        self.assertEqual(self.pick("swap", True), ("pose", "mt2"))
+        self.assertEqual(self.pick("motion", True, lora=False), ("ref", "ref2va"))
 
     def test_everything_else_keeps_the_old_route(self):
         for case in ({"int8": False}, {"int8": True, "plain": False}):
