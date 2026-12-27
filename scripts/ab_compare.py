@@ -29,6 +29,8 @@ SINGULARITY = "Minimax-h3_Singularity_ref2va_v3_pruned_int8.safetensors"
 # name -> (label on the video, extra tela-motion arguments)
 SUITES = {
     "motion": {
+        "standard": ("default + 2x", ["--look", "real", "--upscale", "relayvsr"]),
+        "fast": ("0.50 MP + 2x", ["--look", "real", "--upscale", "relayvsr", "--size", "0.50mp"]),
         "pose": ("now: skeleton + ControlNet", ["--motion-engine", "pose", "--look", "real"]),
         "pose-facefix": ("now + face fix", ["--motion-engine", "pose", "--look", "real", "--face-fix"]),
         "ref": ("ref: no skeleton", ["--motion-engine", "ref"]),
@@ -42,6 +44,8 @@ SUITES = {
         "lora": ("Motion Transfer LoRA", ["--motion-engine", "lora"]),
     },
     "swap": {
+        "standard": ("default + 2x", ["--look", "real", "--upscale", "relayvsr"]),
+        "fast": ("0.50 MP + 2x", ["--look", "real", "--upscale", "relayvsr", "--size", "0.50mp"]),
         "base": ("now: look in pass 1", ["--swap-engine", "ref2va", "--look", "real"]),
         "natural": ("no look LoRA", ["--swap-engine", "ref2va", "--look", "natural"]),
         "codec": ("no look + CodecOPSD", ["--swap-engine", "ref2va", "--look", "natural", "--codec-prune"]),
@@ -61,6 +65,7 @@ SUITES = {
         "viggle-only": ("Viggle alone", ["--swap-engine", "viggle", "--character-swap", "0"]),
     },
     "face": {
+        "standard": ("default + 2x", ["--look", "real", "--upscale", "relayvsr"]),
         "repaint": ("repaint 0.8", ["--face-engine", "repaint"]),
         "repaint-1": ("repaint 1.0", ["--face-engine", "repaint", "--face-denoise", "1.0"]),
         "lora": ("FaceSwap LoRA", ["--face-engine", "lora"]),
