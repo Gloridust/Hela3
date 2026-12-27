@@ -174,7 +174,7 @@ tela-motion --mode swap --photo person.png --video dance.mp4 --two-pass --out ~/
 | 动作迁移 | `ref-v2` | 照片 + 动作视频直接作参考，加 Motion Transfer v2.0 LoRA；不提骨架，不用 ComfyUI | 旧的骨架方案在两组素材上手势都不对；新方案逐帧跟得上，还省掉约 31 秒提骨架 |
 | 角色替换 | `mt2` | 照片先抠掉背景，再用同一个 LoRA；多人时所有照片一次生成 | 旧方案换不掉人，或前几秒仍是原来的人；照片不抠图时，照片里的房间会替换掉视频场景 |
 | 换脸 | `--face-engine head` | 跟踪人脸裁出特写 → BFS Head Swap LoRA 重画 → 校正肤色，只把面部贴回原视频 | 五官、眼镜最像，张嘴和视线跟着原片；`repaint` 会丢表情，UntMods FaceSwap LoRA 基本没换成 |
-| 2 倍超分 | `--upscale relayvsr` | RelayVSR INT8 | 5 秒视频约 11 秒做完；SeedVR2 画质接近但慢约 10 倍，TaoMate-RefVSR 出现橙色色块 |
+| 2 倍超分 | `--upscale relayvsr` | RelayVSR INT8 | 5 秒视频约 12 秒做完；SeedVR2 画质接近但慢约 10 倍，TaoMate-RefVSR 出现橙色色块 |
 
 已知局限：
 
@@ -183,7 +183,7 @@ tela-motion --mode swap --photo person.png --video dance.mp4 --two-pass --out ~/
 - **多人替换**要写清楚每张照片换谁：`--photo a.png --hint "the cat on the left" --photo b.png --hint "the cat on the right"`。
 - 以上结论来自两三组素材、每组一两个随机种子，换素材时请先出一条短片确认。
 
-更快：`--size 0.50mp --upscale relayvsr`，耗时约为默认的六成，成片仍在 1000×1800 以上。LoRA 默认预先合并进 INT8 权重（`--lora-mode fold`，画面不变，快约 7%）。Spark 稀疏度再调低没有变快。
+更快：`--size 0.50mp --upscale relayvsr`，5 秒片从 55–64 秒降到 41–49 秒，成片仍有 1024×1856。LoRA 默认预先合并进 INT8 权重（`--lora-mode fold`，画面不变，快约 7%）。Spark 稀疏度再调低没有变快。
 
 其余引擎保留在命令行里，供对照（模型在 `lab` 组，`python3 download_models.py --list` 查看）：
 
@@ -192,7 +192,7 @@ tela-motion --mode swap --photo person.png --video dance.mp4 --two-pass --out ~/
 | `--motion-engine ref` | 同 `ref-v2`，不加 LoRA | 5 秒内和 `ref-v2` 接近 |
 | `--motion-engine lora` | Motion Transfer v1.0，引导 latent | 背景变成视频的场景，慢约八成 |
 | `--motion-engine pose` | 骨架 + ControlNet（INT4 机器的默认） | 手势不准 |
-| `--swap-engine bfs` | BFS Character Swap v1.1，引导 latent | 换得准，但慢约七成，会多出手表、身材偏壮 |
+| `--swap-engine bfs` | BFS Character Swap v1.1，引导 latent | 换得准，但渲染慢约八成，会多出手表、身材偏壮 |
 | `--swap-engine viggle` | Viggle Remake Swap | 脸偏向原视频人物 |
 | `--swap-engine figure` | 参考 OpenJutsu：原人物变成灰色人偶，只重画人物区域 | 女生组好，男生组手的位置错 |
 | `--codec-prune` | CodecOPSD 剪参考 token | 一组素材完全失败，省的时间也不多 |

@@ -350,7 +350,7 @@ model_ids() { # sets... -> comma separated manifest ids
 models() { # [--check|--dry-run] sets...
   local mode="" sets=() a ids
   for a in "$@"; do case "$a" in --check | --dry-run) mode="$a" ;; *) sets+=("$a") ;; esac; done
-  [ "${#sets[@]}" -gt 0 ] || sets=(video image motion)
+  [ "${#sets[@]}" -gt 0 ] || sets=(video upscale image)
   ids="$(model_ids "${sets[@]}")"
   local dl=("$HELA3_PYTHON" "$HELA3_RELEASE/download_models.py" --id "$ids" --no-engine)
   if [ -n "$mode" ]; then "${dl[@]}" "$mode"; return; fi
