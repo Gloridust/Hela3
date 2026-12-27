@@ -22,6 +22,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 import time
 import urllib.request
 from pathlib import Path
@@ -847,16 +848,17 @@ def main():
         work = Path(tempfile.mkdtemp(prefix=".face-", dir=str(out.parent)))
         try:
             head = work / "head.png"
-            rc = run([mask_py, str(here / "person_cutout.py"), str(photo), str(head), "--head"]
-                     + (["--no-hair"] if args.face_only_photo else []), stage="face-photo")
-            if rc == 2:
+            with ThreadPoolExecutor(2) as pool:  # both are CPU work; the GPU waits for them
+                photo_job = pool.submit(run, [mask_py, str(here / "person_cutout.py"), str(photo), str(head), "--head"]
+                                        + (["--no-hair"] if args.face_only_photo else []), stage="face-photo")
+                track_job = pool.submit(run, [mask_py, str(here / "face_track.py"), "cut", str(video), str(work), "--frames",
+                                              str(frames), "--size", str(args.face_size), "--pick", args.face_pick],
+                                        stage="face-track")
+            if photo_job.result() == 2:
                 sys.exit("no clear face in --photo")
-            if rc == 0:
-                rc = run([mask_py, str(here / "face_track.py"), "cut", str(video), str(work), "--frames", str(frames),
-                          "--size", str(args.face_size), "--pick", args.face_pick], stage="face-track")
-                if rc == 2:
-                    sys.exit("no steady face in the video")
-            if rc:
+            if track_job.result() == 2:
+                sys.exit("no steady face in the video")
+            if photo_job.result() or track_job.result():
                 sys.exit("preparing the face swap failed")
             keep = args.face_engine.startswith("head-keep")
             second = None

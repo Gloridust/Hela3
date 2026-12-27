@@ -3,9 +3,9 @@
 Hela3 把本机跑 **Tela MiniMax-H3**（`sfumato-ai/tela` v0.5.26）所需的自研脚本、WebUI、遮罩工具、预设、systemd 服务模板和**模型清单 / 一键下载器**收拢到一个仓库里；以后都维护这个仓库。
 
 - 输入：参考图片、动作/参考视频、人物/服装/背景参考图；也支持纯文字/多图参考生图。
-- 视频两种主玩法：**动作迁移**（保留图片的人物、服装和场景，只借用视频动作与原声）与**角色替换**（沿用视频场景、构图、动作和原声，只把人物换成图片人物；支持单人/多人）。
+- 视频三条线路：**动作迁移**（保留照片的人物、服装和场景，只借用视频的动作与原声）、**角色替换**（保留视频的场景、构图、动作和原声，把人物换成照片里的人，支持多人）、**换脸**（只改面部，头发、身体、衣服和背景都取自原视频）。三条线路都可以再做 2 倍超分，也可以单独放大一段视频。
 - 图片：T2I / 写真 / 人物换装 / 背景替换 / 自由多图。换装和换场景建议先在图片页做好新图，再到视频页做动作迁移。
-- 进阶/旧版：视频两段锁脸、人物换装、背景替换仍保留在 `tela-motion` CLI 里；WebUI 只展示两个视频主玩法，避免概念过多。WebUI 不展示 Sentinel7/h3 扩展包列表，只在高级设置里提供一个「成人向模块（一键启用）」开关。
+- 进阶/旧版：视频两段锁脸、人物换装、背景替换仍保留在 `tela-motion` CLI 里；WebUI 只展示三条主线路和视频超分。WebUI 不展示 Sentinel7/h3 扩展包列表，只在高级设置里提供一个「成人向模块（一键启用）」开关。
 - 目标机器：Linux x86_64 + NVIDIA GPU，默认按 **RTX 3060 12 GB / 30 GB 内存** 调优（`--vram-budget 6gb`，同一时间只跑一个 GPU 任务）。
 - **大模型不进 git**：仓库只带小脚本与 ~24 MB 的 MediaPipe 遮罩模型；视频/图片大模型通过 `download_models.py` 一键下载，支持断点续传、SHA-256 校验、`HF_ENDPOINT` 镜像、分组下载。
 - 本仓库是后续维护的唯一源头（旧 `~/tools/tela` 仅作为历史备份，install.sh 之后命令行与 WebUI 都使用本仓库代码）。
@@ -26,7 +26,9 @@ bash install.sh --with-tela
 
 # 3) 下载模型（核心 60 GB + 风格 0.5 GB；可先 --dry-run 看计划）
 python3 download_models.py core styles --yes
-# 动作迁移还需要 24 GB 姿态/ControlNet 模型 + 本机 ComfyUI（已装过 ComfyUI 才需要）
+# 24 GB 以上显存、用 INT8 底模的机器：动作迁移 / 角色替换 / 换脸的新方案（0.7 GB）和 2 倍超分（9.3 GB）
+# python3 download_models.py v2 upscale --yes
+# 12 GB 显卡的动作迁移还需要 24 GB 姿态/ControlNet 模型 + 本机 ComfyUI（已装过 ComfyUI 才需要）
 # python3 download_models.py motion --yes
 # bash scripts/setup_comfyui_motion.sh --yes
 
@@ -62,6 +64,8 @@ python3 download_models.py --list                 # 查看分组、模型 id、�
 | `styles` | Realism People、IG/TikTok Aesthetic、Handheld、Character Swap v1.5 LoRA | ~0.5 GB |
 | `motion` | 动作迁移：INT8 Ref2VA DiT + Fun ControlNet Union 2.0（`~/.tela/models`）+ SDPose / RT-DETR（`ComfyUI/models`） | ~24 GB |
 | `optional` | AnyFlow2 Ref2VA/T2VA LoRA、3D Latent Upscaler、Turbo LoRA（可选） | ~7 GB |
+| `v2` | 新方案的 LoRA：Motion Transfer v2.0 + Head Swap（需要 INT8 底模，不在 `all` 里） | 0.7 GB |
+| `upscale` | 2 倍超分：RelayVSR + SeedVR2 3B（不在 `all` 里） | 9.3 GB |
 | `all` | 以上全部（含动作迁移）+ Tela 引擎（已装则跳过） | ~99 GB |
 | `engine` | Tela v0.5.26 可执行文件（官方 GitHub release；按驱动自动选 cu134/cu128，SHA-256 校验） | ~0.5–0.6 GB |
 
@@ -117,13 +121,17 @@ tela-image --recipe free --ref a.png --ref b.png --prompt "..." --size portrait 
 ### 3.2 视频（`tela-motion`）
 
 ```bash
+# 换脸（只换面部；照片要五官清楚）和 2 倍超分
+tela-motion --mode face --photo face.png --video clip.mp4 --upscale relayvsr --out ~/tela-output/face.mp4
+tela-motion --mode upscale --video clip.mp4 --out ~/tela-output/clip-2x.mp4
+
 # 角色替换（沿用视频场景/构图/动作/原声，把角色换成参考图角色；也可替换猫/动物等）
 tela-motion --mode swap --photo person.png --video dance.mp4 --out ~/tela-output/swap.mp4
 # 指定替换对象（猫/动物/动画或画面里有多人时建议写 --hint；单人也可用）
 tela-motion --mode swap --photo person.png --hint "the cat on the left wearing a straw hat" \
   --video twocats.mp4 --out ~/tela-output/cat-to-person.mp4
 
-# 动作迁移（保留图片人物/服装/场景，只借用视频动作与原声；需要 ComfyUI + motion 模型）
+# 动作迁移（保留图片人物/服装/场景，只借用视频动作与原声；INT4 机器需要 ComfyUI + motion 模型）
 tela-motion --mode motion --photo image.png --video dance.mp4 --out ~/tela-output/motion.mp4
 # 动作迁移 + 人脸精修（二次裁剪重绘脸部，约多 1–2 分钟；WebUI 默认开启）
 tela-motion --mode motion --photo image.png --video dance.mp4 --face-fix --out ~/tela-output/motion-facefix.mp4
@@ -155,38 +163,49 @@ tela-motion --mode swap --photo person.png --video dance.mp4 --two-pass --out ~/
 - **动作迁移的参考图要选全身/半身、景别与动作视频接近的图**（实测 `colgirl.png` 全身图 + 全身舞：房间/床/窗帘、人物、衣服全程保持不变，动作跟随视频）；如果拿大头自拍特写配全身舞，图片里本来就没有完整身体和场景，模型只能自己补画看不到的部分，无法保证原背景原服装完全不变。
 - 角色替换支持人类、猫/动物、动画/装扮角色：内置提示词不再限定「人」，而是按 `--hint` 找到要替换的角色并完整换成参考图角色；`--hint` 单人也可使用（例如 `the cat on the left wearing a straw hat`），背景保持视频原场景，不会复制参考图的房间。实测 `twocats.mp4` 两只猫可分别换成两个人物。
 - 多人替换默认**逐个替换**（多张照片按顺序一轮替换一张，上一轮结果作为下一轮视频）：每张照片只绑定一个 `--hint` 目标，避免一次多图时只换到一个/身份混合；耗时按人数线性增加。`--single-pass-swap` 可改回一次生成（更快，人类双人画面通常也可用）。未写 `--hint` 时 2 人默认左/右，3 人左/中/右，4 人按 #1–#4。
-- **WebUI 视频页**只保留两个大按钮：**动作迁移**（1 张参考图 + 1 段动作视频）和**角色替换**（1–4 张角色照片 + 1 段参考视频，支持猫等非人角色；单人也可填位置/替换对象，多人默认勾选「多人逐个替换」）；默认「真人实拍 · 手机质感」（`--look real` + `--phone` 1080×1920），输出 `0.70mp`、默认约 3 秒；高级设置里默认勾选「人脸精修」（动作迁移二次重绘脸部），预设、精确帧数、种子、自定义 Prompt 和「成人向模块（一键启用）」也都在高级设置里。
+- **WebUI 视频页**有四个按钮：**换脸**（1 张人脸照片 + 1 段视频）、**视频超分**（1 段视频）、**动作迁移**（1 张参考图 + 1 段动作视频）和**角色替换**（1–4 张角色照片 + 1 段参考视频，支持猫等非人角色；单人也可填位置/替换对象，多人默认勾选「多人逐个替换」）；默认「真人实拍 · 手机质感」（`--look real` + `--phone` 1080×1920），输出 `0.70mp`、默认约 3 秒；高级设置里默认勾选「人脸精修」（动作迁移二次重绘脸部），预设、精确帧数、种子、自定义 Prompt 和「成人向模块（一键启用）」也都在高级设置里。
 
-### 3.2.1 候选方案与对照测试（实验，默认不启用）
+### 3.2.1 引擎选择与实测结论
 
-下面这些还没有实测结论，WebUI 里也没有入口；默认命令不受影响。模型在 `lab` 组里，不包含在 `all` 中（`python3 download_models.py --list` 查看，Viggle 三种格式选一个，INT8 要 24 GB 以上显存，NVFP4 只支持 RTX 50 系）。
+`--motion-engine` 和 `--swap-engine` 默认是 `auto`：底模为 INT8（`HELA3_VIDEO_DIT=int8`，5090 配置档就是）且下载了 `v2` 组时用新方案；INT4 机器（3060 默认）保持原来的做法，因为新方案没有在 INT4 上测过。WebUI 高级设置里可以勾选「使用旧方案」。
 
-| 用法 | 做法 | 需要 |
+| 线路 | 新方案（默认） | 做法 | 为什么选它 |
+|---|---|---|---|
+| 动作迁移 | `ref-v2` | 照片 + 动作视频直接作参考，加 Motion Transfer v2.0 LoRA；不提骨架，不用 ComfyUI | 旧的骨架方案在两组素材上手势都不对；新方案逐帧跟得上，还省掉约 31 秒提骨架 |
+| 角色替换 | `mt2` | 照片先抠掉背景，再用同一个 LoRA；多人时所有照片一次生成 | 旧方案换不掉人，或前几秒仍是原来的人；照片不抠图时，照片里的房间会替换掉视频场景 |
+| 换脸 | `--face-engine head` | 跟踪人脸裁出特写 → BFS Head Swap LoRA 重画 → 校正肤色，只把面部贴回原视频 | 五官、眼镜最像，张嘴和视线跟着原片；`repaint` 会丢表情，UntMods FaceSwap LoRA 基本没换成 |
+| 2 倍超分 | `--upscale relayvsr` | RelayVSR INT8 | 5 秒视频约 11 秒做完；SeedVR2 画质接近但慢约 10 倍，TaoMate-RefVSR 出现橙色色块 |
+
+已知局限：
+
+- **动作迁移超过约 6 秒**（141 帧）时，动作视频的房间会压过照片的房间，所以长片自动先把动作视频的背景抹灰（`--plain-motion`）。10 秒实测能保住照片那种房间，但家具会有出入；要求场景严格一致时，每段控制在 5 秒左右。
+- **换脸**：照片里有刘海或鬓发时，会带一点到脸侧；脸被手挡住、转到侧后方时，那几帧可能不自然。选发际线清楚的正脸照最好。视频里有多张脸时用 `--face-pick left|right|center`。
+- **多人替换**要写清楚每张照片换谁：`--photo a.png --hint "the cat on the left" --photo b.png --hint "the cat on the right"`。
+- 以上结论来自两三组素材、每组一两个随机种子，换素材时请先出一条短片确认。
+
+更快：`--size 0.50mp --upscale relayvsr`，耗时约为默认的六成，成片仍在 1000×1800 以上。LoRA 默认预先合并进 INT8 权重（`--lora-mode fold`，画面不变，快约 7%）。Spark 稀疏度再调低没有变快。
+
+其余引擎保留在命令行里，供对照（模型在 `lab` 组，`python3 download_models.py --list` 查看）：
+
+| 用法 | 做法 | 实测 |
 |---|---|---|
-| `--mode motion --motion-engine ref` | 人物图 + 动作视频直接作参考，不提骨架、不用 ControlNet 和 ComfyUI，没有 39 帧上限；`--scene-photo` 换场景，`--pin-first-frame` 把人物图钉成首帧 | 无 |
-| `--mode motion --motion-engine lora` | BFS Motion Transfer v1.0；动作视频按输出尺寸逐帧对齐后作引导 latent（`--extend …:soft`） | `motion-transfer-lora` |
-| `--mode swap --swap-engine viggle` | Viggle Remake Swap，默认叠换人 LoRA 0.6 | `viggle-swap-int4`（默认），或 `viggle-swap-int8` / `viggle-swap-nvfp4` 配 `HELA3_VIGGLE_DIT=int8` / `nvfp4` |
-| `--mode swap --swap-engine bfs` | BFS 换人 v1.1，按作者的 `body_swap:` 模板和引导 latent 用法 | `bfs-character-swap-v11` |
-| `--mode swap --swap-engine figure` | 参考 OpenJutsu：先把原人物变成灰色人偶，只留动作；再只重画人物区域，画面其他部分保持原片 | 无（要求画面里有一个清晰的人） |
-| `--base-model <文件名>` | 换底模，例如 Singularity V3（作者称改进远景脸、减少皮肤油光） | 自行下载 `Minimax-h3_Singularity_ref2va_v3_pruned_int8.safetensors`（[DataifyResearch](https://huggingface.co/DataifyResearch/Minimax-h3_Singularity_V3)，该仓库没写许可证，商用前请自行确认） |
-| `--photo-cutout` | 换人前先把人物照的背景抠成灰色，避免照片里的房间替换掉视频场景 | 无 |
-| `--identity-copies 2` | 把人物照预先编码成 RefMod，在原图之外再注入几份，加强身份（思路来自 los-tela-node 的 RefMod 节点） | 无 |
-| `--codec-prune` | CodecOPSD 剪掉参考视频的冗余 token 来提速（默认换人、`ref` 引擎可用） | `codecopsd-lora` |
-| `--two-pass --look-stage refine` | 风格 LoRA 只放在第二遍（写实默认 0.35），配合 `--refine-denoise 0.18`–`0.25` | 无 |
-| `--two-pass --refine-mode refvsr` | 第二遍改用 TaoMate-RefVSR：参考人物照，两步放大到 2 倍 | `refvsr-adapter`、`refvsr-upsampler`，且 `HELA3_VIDEO_DIT=int8` |
-| `--two-pass --stage1-video x.mp4` | 跳过第一遍，直接精修现成的片子（也可以用来精修 `ref` / `lora` 的结果） | 无 |
+| `--motion-engine ref` | 同 `ref-v2`，不加 LoRA | 5 秒内和 `ref-v2` 接近 |
+| `--motion-engine lora` | Motion Transfer v1.0，引导 latent | 背景变成视频的场景，慢约八成 |
+| `--motion-engine pose` | 骨架 + ControlNet（INT4 机器的默认） | 手势不准 |
+| `--swap-engine bfs` | BFS Character Swap v1.1，引导 latent | 换得准，但慢约七成，会多出手表、身材偏壮 |
+| `--swap-engine viggle` | Viggle Remake Swap | 脸偏向原视频人物 |
+| `--swap-engine figure` | 参考 OpenJutsu：原人物变成灰色人偶，只重画人物区域 | 女生组好，男生组手的位置错 |
+| `--codec-prune` | CodecOPSD 剪参考 token | 一组素材完全失败，省的时间也不多 |
+| `--base-model <文件名>` | 换底模，例如 Singularity V3 | 没有测 |
+| `--two-pass --stage1-video x.mp4` | 对现成的片子再精修一遍 | 比直接超分更糊 |
 
-`--subject-details "young woman, slim build, long black hair, white tank top"` 给人物一段从头到脚的描述，`bfs` 尤其依赖它。以上引擎目前只接受一张 `--photo`。
-
-BFS 两个 LoRA 可以商用出片，但不允许做成在线 API / SaaS；年收入超过 100 万美元的组织商用需要署名。
+BFS 的 Motion Transfer、Character Swap、Head Swap LoRA 可以商用出片，但不允许做成在线 API / SaaS；年收入超过 100 万美元的组织商用需要署名。换脸和换人只用于你有权使用的照片和视频。
 
 同一段素材跑多个方案，记录耗时、峰值显存，并拼成带标注的对比视频：
 
 ```bash
-python3 scripts/ab_compare.py motion --photo person.png --video dance.mp4 --frames 124 --out ~/tela-output/ab
-python3 scripts/ab_compare.py swap   --photo person.png --video dance.mp4 --details "..." --out ~/tela-output/ab
-python3 scripts/ab_compare.py refine --photo person.png --stage1 ~/tela-output/ab/swap/natural.mp4 --out ~/tela-output/ab
-# --list 只看命令；--only pose,ref 只跑部分；已完成的会跳过
+python3 scripts/ab_compare.py swap --photo person.png --video dance.mp4 --only standard,fast,bfs-cut --out ~/tela-output/ab
+# 套件：motion swap face speed upscale refine；--list 只看命令；已完成的会跳过
 ```
 
 ### 3.3 常驻服务、WebUI 与输出
@@ -211,7 +230,10 @@ Hela3/
 ├── hela3.py / ~/.local/bin/hela3  # 统一入口（install/download/start/status/doctor/webui/update）
 ├── scripts/
 │   ├── tela_motion.py       # 视频 motion/swap（并保留 legacy two-pass/outfit/background）
-│   ├── tela_engines.py      # 候选引擎（ref / Motion Transfer / Viggle / BFS），由 tela_motion.py 调用
+│   ├── tela_engines.py      # 各引擎的命令与提示词（Motion Transfer / 换脸 / BFS / Viggle），由 tela_motion.py 调用
+│   ├── face_track.py        # 换脸：跟踪人脸裁特写、生成遮罩、校色贴回
+│   ├── person_cutout.py     # 把照片里的人物抠到灰底 / 裁出头像
+│   ├── person_only.py       # 长动作视频：只留人物，背景抹灰
 │   ├── grey_figure.py       # figure 引擎：把人物变成灰色人偶并生成重绘遮罩
 │   ├── ab_compare.py        # 同一素材跑多个方案，出对比视频和耗时/显存表
 │   ├── extract_pose.py      # ComfyUI SDPose/RT-DETR 动作骨架提取（motion 模式用）

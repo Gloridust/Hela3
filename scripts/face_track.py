@@ -24,7 +24,7 @@ import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 
 if hasattr(os, "sched_setaffinity"):  # see grey_figure.py
-    os.sched_setaffinity(0, sorted(os.sched_getaffinity(0))[:8])
+    os.sched_setaffinity(0, sorted(os.sched_getaffinity(0))[:16])
 cv2.setNumThreads(4)
 
 FPS = 24
@@ -165,7 +165,7 @@ def cut(args):
     cv2.ellipse(near, (size // 2, int(size / 2 + 0.04 * unit)), (int(0.62 * unit), int(0.68 * unit)), 0, 0, 360, 1, -1)
     crops = [square(frames[i], cx[i], cy[i] - 0.04 * fh[i], CLOSE_UP * fh[i], size)[0] for i in range(len(frames))]
     small = [cv2.resize(c, (256, 256), interpolation=cv2.INTER_AREA) for c in crops]  # the model's own resolution
-    with ProcessPoolExecutor(6, mp_context=multiprocessing.get_context("spawn"),
+    with ProcessPoolExecutor(max(2, min(12, (os.cpu_count() or 4) - 4)), mp_context=multiprocessing.get_context("spawn"),
                              initializer=start_worker, initargs=(args.model,)) as pool:
         classes = list(pool.map(run_worker, small, chunksize=4))
     regions, front = [], []
@@ -224,7 +224,8 @@ def paste(args):
         soft = mask[:, :, 0].astype(np.float32) / 255
         # The model redraws the whole close-up, so the area around the face shows how far its colours drifted.
         x, y, side = t["box"][i]
-        small = cv2.resize(square(img, x, y, side, size)[0], (160, 160), interpolation=cv2.INTER_AREA).reshape(-1, 3).astype(np.float32)
+        crop = square(img, x, y, side, size)[0]
+        small = cv2.resize(crop, (160, 160), interpolation=cv2.INTER_AREA).reshape(-1, 3).astype(np.float32)
         ours = cv2.resize(new, (160, 160), interpolation=cv2.INTER_AREA).reshape(-1, 3).astype(np.float32)
         ring = cv2.resize(soft, (160, 160), interpolation=cv2.INTER_AREA).reshape(-1) < 0.02
         near = np.abs(small - ours).max(1) < 60  # skip places where the content differs (hair, collar)
@@ -235,25 +236,33 @@ def paste(args):
             gain = k if gain is None else 0.85 * gain + 0.15 * k
             offset = o if offset is None else 0.85 * offset + 0.15 * o
         if gain is not None:
-            new = np.clip(new.astype(np.float32) * gain + offset, 0, 255).astype(np.uint8)
+            table = np.clip(np.arange(256)[:, None] * gain + offset + 0.5, 0, 255).astype(np.uint8)
+            new = cv2.LUT(new, table[:, None])
         # The neck and ears stay, so the new skin has to sit in the same light: move its average colour towards the source's.
-        inside = soft > 0.9
+        inside = soft[::4, ::4] > 0.9
         if inside.any() and args.skin > 0:
-            src = cv2.cvtColor(square(img, x, y, side, size)[0], cv2.COLOR_BGR2LAB).astype(np.float32)
-            lab = cv2.cvtColor(new, cv2.COLOR_BGR2LAB).astype(np.float32)
-            shift = np.median(src[inside], 0) - np.median(lab[inside], 0)
+            src = cv2.cvtColor(crop[::4, ::4].copy(), cv2.COLOR_BGR2LAB)[inside].astype(np.float32)
+            lab = cv2.cvtColor(new, cv2.COLOR_BGR2LAB)
+            shift = np.median(src, 0) - np.median(lab[::4, ::4][inside].astype(np.float32), 0)
             tone = shift if tone is None else 0.9 * tone + 0.1 * shift
-            new = cv2.cvtColor(np.clip(lab + args.skin * tone, 0, 255).astype(np.uint8), cv2.COLOR_LAB2BGR)
+            table = np.clip(np.arange(256)[:, None] + args.skin * tone + 0.5, 0, 255).astype(np.uint8)
+            new = cv2.cvtColor(cv2.LUT(lab, table[:, None]), cv2.COLOR_LAB2BGR)
         inner = int(0.05 * size / CLOSE_UP)
         soft = cv2.GaussianBlur(cv2.erode(soft, np.ones((inner, inner), np.uint8)), (0, 0), max(1.0, inner * 0.7))
         k = side / size
-        back = np.array([[k, 0, x - k * size / 2], [0, k, y - k * size / 2]], np.float64)
+        # Only the square around the face changes; everything else is copied as it is.
+        x0, y0 = max(0, int(x - side / 2) - 2), max(0, int(y - side / 2) - 2)
+        x1, y1 = min(w, int(x + side / 2) + 3), min(h, int(y + side / 2) + 3)
+        back = np.array([[k, 0, x - k * size / 2 - x0], [0, k, y - k * size / 2 - y0]], np.float64)
         flags = cv2.INTER_AREA if k < 1 else cv2.INTER_CUBIC
-        a = cv2.warpAffine(soft, back, (w, h), flags=cv2.INTER_LINEAR)[..., None]
+        a = cv2.warpAffine(soft, back, (x1 - x0, y1 - y0), flags=cv2.INTER_LINEAR)[..., None]
         if k < 0.7:  # avoid aliasing when a large close-up goes onto a small face
             new = cv2.GaussianBlur(new, (0, 0), 0.4 / k)
-        face = cv2.warpAffine(new, back, (w, h), flags=flags, borderMode=cv2.BORDER_REPLICATE)
-        out.stdin.write(np.clip(img * (1 - a) + face * a + 0.5, 0, 255).astype(np.uint8).tobytes())
+        face = cv2.warpAffine(new, back, (x1 - x0, y1 - y0), flags=flags, borderMode=cv2.BORDER_REPLICATE)
+        img = img.copy()
+        roi = img[y0:y1, x0:x1]
+        roi[:] = np.clip(roi * (1 - a) + face * a + 0.5, 0, 255).astype(np.uint8)
+        out.stdin.write(img.tobytes())
         done += 1
     out.stdin.close()
     if out.wait() or done < n:
