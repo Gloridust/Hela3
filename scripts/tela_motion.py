@@ -440,6 +440,8 @@ def main():
                          "(ref/lora/viggle/bfs engines; bfs relies on it)")
     ap.add_argument("--pin-first-frame", action="store_true",
                     help="motion ref engine: also pin --photo as the first frame")
+    ap.add_argument("--identity-copies", type=int, default=0, metavar="N",
+                    help="also inject N copies (1-10) of the person as a pre-encoded RefMod to weigh identity more")
     ap.add_argument("--codec-prune", action="store_true",
                     help="CodecOPSD: drop redundant reference-video tokens for speed (needs its LoRA)")
     ap.add_argument("--outfit-photo", default=None, help="garment/outfit reference image for --mode outfit (clothing-only reference; preserves source performer)")
@@ -552,6 +554,9 @@ def main():
     if args.mode == "swap" and n_photos < 1:
         sys.exit("--photo is required in swap mode")
     engine = tela_engines.validate(args, n_photos)
+    if args.identity_copies and (not 0 <= args.identity_copies <= 10 or n_photos != 1 or args.two_pass
+                                 or args.mode not in ("motion", "swap") or (args.mode == "motion" and not engine)):
+        sys.exit("--identity-copies takes 1-10 and works with one --photo, for swap or --motion-engine ref/lora")
     if args.base_model:
         if args.swap_engine == "viggle":
             sys.exit("--base-model does not apply to --swap-engine viggle, which has its own model")
@@ -671,6 +676,17 @@ def main():
             del cmd[i:i + 2]
         cmd += ["--lora", f"{tela_engines.LORA_CODECOPSD}:1.0:ref", "--ref-tokens", "codec"]
 
+    def identity_boost(cmd):
+        """Bake --photo into a RefMod (VAE only, < 4 GB) and add it next to the raw reference."""
+        if args.identity_copies <= 0:
+            return
+        ref_mod = out.with_name("." + out.stem + ".identity.safetensors")
+        if run([TELA, "refmod", "--ref", f"{photo}:1mp", "--concept", "character", "--retention", "fully_preserved",
+                "--dtype", "bf16", "-o", str(ref_mod)], stage="refmod") != 0:
+            sys.exit("could not encode the identity RefMod")
+        atexit.register(lambda: ref_mod.unlink(missing_ok=True))
+        cmd += ["--refmod", f"{ref_mod}:1.0:{args.identity_copies}"]
+
     def with_trigger(text, look=True):
         prefix = []
         lower = text.lower()
@@ -776,6 +792,7 @@ def main():
                 engine, args, tela=TELA, video=video, photo=photo, scene=scene_photo, frames=frames,
                 size=(W, H), guide=guide, has_audio=has_audio, hint=hints[0], base_loras=base,
                 style=style_loras(), char_swap_lora=LORA_CHAR_SWAP, ckpt=CKPT_VIDEO, ckpt_quant=QUANT_VIDEO)
+            identity_boost(cmd)
             if args.audio == "auto":
                 # "forced" copies <Video 1>'s soundtrack; guide-latent engines have no <Video 1>
                 src = str(video) if engine in ("lora", "bfs", "figure") else "forced"
@@ -1317,6 +1334,7 @@ def main():
         if char_swap > 0:
             add_lora(cmd, f"{LORA_CHAR_SWAP}:{char_swap}:branch")
         codec_prune(cmd)
+        identity_boost(cmd)
         garment_ref = prepare_garment_ref() if args.mode == "outfit" else None
         if args.mode == "background":
             cmd += ["--ref", f"{edit_ref}:0.92mp",

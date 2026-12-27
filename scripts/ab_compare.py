@@ -44,6 +44,7 @@ SUITES = {
         "bfs": ("BFS v1.1 guide latents", ["--swap-engine", "bfs"]),
         "viggle": ("Viggle + swap LoRA", ["--swap-engine", "viggle"]),
         "figure": ("grey figure + repaint", ["--swap-engine", "figure"]),
+        "refmod2": ("no look + identity x2", ["--look", "natural", "--identity-copies", "2"]),
         "sing": ("Singularity V3, no look", ["--look", "natural", "--base-model", SINGULARITY]),
         "viggle-only": ("Viggle alone", ["--swap-engine", "viggle", "--character-swap", "0"]),
     },
