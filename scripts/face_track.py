@@ -168,7 +168,7 @@ def cut(args):
     with ProcessPoolExecutor(6, mp_context=multiprocessing.get_context("spawn"),
                              initializer=start_worker, initargs=(args.model,)) as pool:
         classes = list(pool.map(run_worker, small, chunksize=4))
-    regions = []
+    regions, front = [], []
     for crop, cm in zip(crops, classes):
         crop_out.stdin.write(crop.tobytes())
         cm = cv2.resize(cm, (size, size), interpolation=cv2.INTER_NEAREST)
@@ -184,6 +184,12 @@ def cut(args):
             glasses[:, :max(0, x - int(0.1 * w))] = 0
             glasses[:, x + int(1.1 * w):] = 0
             region = cv2.bitwise_or(hull, glasses)
+            # A frontal, uncovered face: large, and its skin centred between its own left and right edge.
+            sharp = cv2.Laplacian(cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)[y:y + h, x:x + w], cv2.CV_64F).var()
+            tilt = abs(np.nonzero(face)[1].mean() - (x + w / 2)) / w
+            front.append(face.sum() * min(1.0, sharp / 60) * (1 - 2 * tilt))
+        else:
+            front.append(0)
         regions.append(region)
     for i in range(len(frames)):
         r = np.maximum.reduce(regions[max(0, i - 1):i + 2])
@@ -198,7 +204,7 @@ def cut(args):
         if p.wait():
             sys.exit("writing the close-up failed")
     (work / "track.json").write_text(json.dumps({
-        "start": args.start, "frames": len(frames), "size": size,
+        "start": args.start, "frames": len(frames), "size": size, "best": int(np.argmax(front)),
         "box": [[float(cx[i]), float(cy[i] - 0.04 * fh[i]), float(CLOSE_UP * fh[i])] for i in range(len(frames))]}))
     print(f"face_track: {len(frames)} frames, face seen in {len(seen)} of {looked} checked, face height {fh.min():.0f}-{fh.max():.0f}px of {H}, "
           f"close-up {size}x{size}", flush=True)

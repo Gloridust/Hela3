@@ -375,7 +375,7 @@ non_diegetic_music:
 N/A"""
 
 
-def build_face(engine, args, *, tela, crop, mask, head, frames, size, base_loras, style, ckpt, ckpt_quant):
+def build_face(engine, args, *, tela, crop, mask, head, frames, size, base_loras, style, ckpt, ckpt_quant, photo=None):
     """Face swap on the steady close-up made by face_track.py; only the masked face is pasted back afterwards."""
     cmd = [tela, "render", "--checkpoint", ckpt, "--quant", ckpt_quant, "--spark", "on",
            "--vram-budget", args.vram_budget, "--preview", args.preview]
@@ -396,6 +396,10 @@ def build_face(engine, args, *, tela, crop, mask, head, frames, size, base_loras
     else:
         loras, prompt = [f"{LORA_HEAD_SWAP}:1.0:branch"], (
             face_guide_prompt if engine == "face-guide" else head_prompt)(args.subject_details)
+        if photo is not None:  # head = the new face already drawn under the original hair; photo = the real face
+            refs += ["--ref", f"{photo}:0.6mp"]
+            prompt = prompt.replace("including the complete head,", "with the hairstyle and hairline of <Picture 1> and the facial "
+                                    "features of the same person in <Picture 2>, including the complete head,", 1)
         refs += ["--extend", f"{crop}:{frames}:at=0:no-audio:soft"]
         if engine == "head-mask":  # hair, neck and background stay on the source while the face is drawn
             refs += paint + ["--denoise", str(args.face_denoise if args.face_denoise is not None else 1.0)]

@@ -434,7 +434,7 @@ def main():
                          "bfs = BFS Character Swap v1.1 LoRA with guide latents; mt2 = Motion Transfer v2.0 LoRA; "
                          "figure = grey-figure motion reference + repaint only the person; "
                          "auto = bfs with the photo cut out on INT8 machines, ref2va elsewhere")
-    ap.add_argument("--face-engine", choices=["repaint", "lora", "lora-mask", "head", "head-mask", "face-guide"], default="repaint",
+    ap.add_argument("--face-engine", choices=["repaint", "lora", "lora-mask", "head", "head-mask", "face-guide", "head-keep", "head-keep2"], default="repaint",
                     help="face mode: repaint = redraw the masked face; lora / lora-mask = UntMods FaceSwap LoRA, "
                          "full close-up or masked; head / head-mask = BFS Head Swap LoRA with guide latents")
     ap.add_argument("--face-only-photo", action="store_true", help="face mode: hide the hair of --photo from the model")
@@ -855,8 +855,28 @@ def main():
                     sys.exit("no steady face in the video")
             if rc:
                 sys.exit("preparing the face swap failed")
+            keep = args.face_engine.startswith("head-keep")
+            second = None
+            if keep:  # draw the new face under the original hair on a few frames; that picture then leads the whole clip
+                best = json.loads((work / "track.json").read_text())["best"] if not args.dry_run else 0
+                best = max(0, min(best, frames - 5))
+                for name in ("crop", "mask"):
+                    if run(["ffmpeg", "-v", "error", "-y", "-i", str(work / f"{name}.mp4"), "-vf",
+                            f"trim=start_frame={best}:end_frame={best + 5},setpts=PTS-STARTPTS", "-c:v", "libx264", "-crf", "6",
+                            str(work / f"still-{name}.mp4")], stage="face-still") != 0:
+                        sys.exit("preparing the face swap failed")
+                cmd, text = tela_engines.build_face(
+                    "repaint", args, tela=TELA, crop=work / "still-crop.mp4", mask=work / "still-mask.mp4", head=head,
+                    frames=5, size=args.face_size, base_loras=turbo_args(), style=[], ckpt=CKPT_VIDEO, ckpt_quant=QUANT_VIDEO)
+                if run(cmd + ["--prompt", "@" + str(write_prompt(text, ".still.prompt.txt")), "--crf", "6", "-o",
+                              str(work / "still.mp4")], env=base_env(), stage="face-still") != 0:
+                    sys.exit("drawing the first face failed")
+                if run(["ffmpeg", "-v", "error", "-y", "-i", str(work / "still.mp4"), "-vf", "select=eq(n\\,2)", "-frames:v", "1",
+                        str(work / "still.png")], stage="face-still") != 0:
+                    sys.exit("drawing the first face failed")
+                second, head = (head if args.face_engine == "head-keep2" else None), work / "still.png"
             cmd, default_prompt = tela_engines.build_face(
-                args.face_engine, args, tela=TELA, crop=work / "crop.mp4", mask=work / "mask.mp4", head=head,
+                "head" if keep else args.face_engine, args, photo=second, tela=TELA, crop=work / "crop.mp4", mask=work / "mask.mp4", head=head,
                 frames=frames, size=args.face_size, base_loras=turbo_args(), style=style_loras(),
                 ckpt=CKPT_VIDEO, ckpt_quant=QUANT_VIDEO)
             prompt_file = get_prompt(args.prompt, args.prompt_file, default_prompt, ".prompt.txt")

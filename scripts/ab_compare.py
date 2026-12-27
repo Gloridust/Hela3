@@ -65,6 +65,8 @@ SUITES = {
         "lora": ("FaceSwap LoRA", ["--face-engine", "lora"]),
         "lora-mask": ("FaceSwap LoRA, masked", ["--face-engine", "lora-mask"]),
         "head": ("Head Swap LoRA", ["--face-engine", "head"]),
+        "keep": ("Head Swap, original hair first", ["--face-engine", "head-keep"]),
+        "keep2": ("Head Swap, original hair first + photo", ["--face-engine", "head-keep2"]),
         "guide": ("Head Swap, face-only prompt", ["--face-engine", "face-guide"]),
         "guide-nohair": ("Head Swap, face-only prompt, photo hair hidden", ["--face-engine", "face-guide", "--face-only-photo"]),
         "head-mask": ("Head Swap LoRA, masked", ["--face-engine", "head-mask"]),
