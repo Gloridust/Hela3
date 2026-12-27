@@ -9,6 +9,8 @@ the exact original image on the opening frame.
 import argparse
 import subprocess
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 import cv2
 import numpy as np
@@ -39,6 +41,28 @@ def detect_faces(gray, frontal, profile):
                          for x, y, ww, hh in faces)
             break
     return found
+
+
+def detect_all(frames):
+    """detect_faces for every frame, one frame per core.
+
+    A single cascade call scales poorly across cores, while frames are independent. OpenCV's own
+    thread count already honours the container's CPU quota, so use it as the number of workers.
+    """
+    workers = max(1, cv2.getNumThreads())
+    local = threading.local()  # CascadeClassifier is not thread-safe
+
+    def detect(frame):
+        if not hasattr(local, "cascades"):
+            local.cascades = make_cascades()
+        return detect_faces(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), *local.cascades)
+
+    cv2.setNumThreads(1)
+    try:
+        with ThreadPoolExecutor(workers) as pool:
+            return list(pool.map(detect, frames))
+    finally:
+        cv2.setNumThreads(workers)
 
 
 def pick_start(found, width, height):
@@ -89,18 +113,17 @@ def main():
     width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
     height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
 
-    frontal, profile = make_cascades()
     frames = []
-    boxes = []
-    cur = None
     while True:
         ok, frame = cap.read()
         if not ok:
             break
-        idx = len(frames)
         frames.append(frame)
-        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        found = detect_faces(gray, frontal, profile)
+    cap.release()
+
+    boxes = []
+    cur = None
+    for idx, found in enumerate(detect_all(frames)):
         if cur is None:
             if idx not in skip:
                 cur = pick_start(found, width, height)
@@ -108,7 +131,6 @@ def main():
         else:
             cur = track_next(found, cur, width, height)
             boxes.append(None if idx in skip else cur)
-    cap.release()
 
     if not frames:
         sys.exit("no video frames decoded")
