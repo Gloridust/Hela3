@@ -167,8 +167,11 @@ tela-motion --mode swap --photo person.png --video dance.mp4 --two-pass --out ~/
 | `--mode motion --motion-engine lora` | BFS Motion Transfer v1.0；动作视频按输出尺寸逐帧对齐后作引导 latent（`--extend …:soft`） | `motion-transfer-lora` |
 | `--mode swap --swap-engine viggle` | Viggle Remake Swap，默认叠换人 LoRA 0.6 | `viggle-swap-int4`（默认），或 `viggle-swap-int8` / `viggle-swap-nvfp4` 配 `HELA3_VIGGLE_DIT=int8` / `nvfp4` |
 | `--mode swap --swap-engine bfs` | BFS 换人 v1.1，按作者的 `body_swap:` 模板和引导 latent 用法 | `bfs-character-swap-v11` |
+| `--mode swap --swap-engine figure` | 参考 OpenJutsu：先把原人物变成灰色人偶，只留动作；再只重画人物区域，画面其他部分保持原片 | 无（要求画面里有一个清晰的人） |
+| `--base-model <文件名>` | 换底模，例如 Singularity V3（作者称改进远景脸、减少皮肤油光） | 自行下载 `Minimax-h3_Singularity_ref2va_v3_pruned_int8.safetensors`（[DataifyResearch](https://huggingface.co/DataifyResearch/Minimax-h3_Singularity_V3)，该仓库没写许可证，商用前请自行确认） |
 | `--codec-prune` | CodecOPSD 剪掉参考视频的冗余 token 来提速（默认换人、`ref` 引擎可用） | `codecopsd-lora` |
 | `--two-pass --look-stage refine` | 风格 LoRA 只放在第二遍（写实默认 0.35），配合 `--refine-denoise 0.18`–`0.25` | 无 |
+| `--two-pass --refine-mode refvsr` | 第二遍改用 TaoMate-RefVSR：参考人物照，两步放大到 2 倍 | `refvsr-adapter`、`refvsr-upsampler`，且 `HELA3_VIDEO_DIT=int8` |
 | `--two-pass --stage1-video x.mp4` | 跳过第一遍，直接精修现成的片子（也可以用来精修 `ref` / `lora` 的结果） | 无 |
 
 `--subject-details "young woman, slim build, long black hair, white tank top"` 给人物一段从头到脚的描述，`bfs` 尤其依赖它。以上引擎目前只接受一张 `--photo`。
@@ -207,6 +210,7 @@ Hela3/
 ├── scripts/
 │   ├── tela_motion.py       # 视频 motion/swap（并保留 legacy two-pass/outfit/background）
 │   ├── tela_engines.py      # 候选引擎（ref / Motion Transfer / Viggle / BFS），由 tela_motion.py 调用
+│   ├── grey_figure.py       # figure 引擎：把人物变成灰色人偶并生成重绘遮罩
 │   ├── ab_compare.py        # 同一素材跑多个方案，出对比视频和耗时/显存表
 │   ├── extract_pose.py      # ComfyUI SDPose/RT-DETR 动作骨架提取（motion 模式用）
 │   ├── face_mask.py         # 人脸遮罩生成（OpenCV Haar，供 motion --face-fix 的 Tela --facefix 使用）

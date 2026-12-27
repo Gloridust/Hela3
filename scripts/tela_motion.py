@@ -408,6 +408,7 @@ def write_white_png(path):
 
 
 def main():
+    global CKPT_VIDEO, CKPT_INT8  # --base-model
     ap = argparse.ArgumentParser(description="Tela MiniMax-H3 video (motion transfer / character replacement)")
     ap.add_argument("--photo", "-p", action="append", default=[],
                     help="person reference photo (repeat for multi-person: becomes <Picture 1>, <Picture 2>, ...). "
@@ -424,9 +425,13 @@ def main():
                     help="motion: pose = skeleton + ControlNet (default, needs ComfyUI); "
                          "ref = photo + raw video as references, no skeleton; "
                          "lora = BFS Motion Transfer LoRA with guide latents")
-    ap.add_argument("--swap-engine", choices=["ref2va", "viggle", "bfs"], default="ref2va",
+    ap.add_argument("--swap-engine", choices=["ref2va", "viggle", "bfs", "figure"], default="ref2va",
                     help="swap: ref2va = default; viggle = Viggle Remake Swap checkpoint; "
-                         "bfs = BFS Character Swap v1.1 LoRA with guide latents")
+                         "bfs = BFS Character Swap v1.1 LoRA with guide latents; "
+                         "figure = grey-figure motion reference + repaint only the person")
+    ap.add_argument("--base-model", default=None,
+                    help="Ref2VA checkpoint to use instead of the standard one (same precision as HELA3_VIDEO_DIT), "
+                         "e.g. Minimax-h3_Singularity_ref2va_v3_pruned_int8.safetensors")
     ap.add_argument("--scene-photo", default=None,
                     help="motion ref/lora engines: separate scene picture (default: the scene of --photo)")
     ap.add_argument("--subject-details", default=None,
@@ -494,8 +499,9 @@ def main():
     ap.add_argument("--phone", action="store_true", help="also write a phone/TikTok-finished 1080p version")
     ap.add_argument("--crf", type=int, default=None)
     # two-pass refine options
-    ap.add_argument("--refine-mode", choices=["canvas", "latent"], default="canvas",
+    ap.add_argument("--refine-mode", choices=["canvas", "latent", "refvsr"], default="canvas",
                     help="canvas (default/recommended): --canvas stage1 + --size + --denoise 0.28 + HD LoRA; "
+                         "refvsr: TaoMate-RefVSR, two steps to twice the size (needs HELA3_VIDEO_DIT=int8); "
                          "latent: --latent-upscaler conv3d refine with --canvas + white --mask (also reruns stage1 DiT)")
     ap.add_argument("--refine-size", default="1.5mp", help="refine target: e.g. 1.5mp or 1080x1920")
     ap.add_argument("--refine-denoise", type=float, default=0.28)
@@ -546,6 +552,12 @@ def main():
     if args.mode == "swap" and n_photos < 1:
         sys.exit("--photo is required in swap mode")
     engine = tela_engines.validate(args, n_photos)
+    if args.base_model:
+        if args.swap_engine == "viggle":
+            sys.exit("--base-model does not apply to --swap-engine viggle, which has its own model")
+        CKPT_VIDEO = args.base_model
+        if args.mode == "motion" and VIDEO_DIT == "int8":
+            CKPT_INT8 = args.base_model
     stage1_given = None
     if args.stage1_video:
         if not args.two_pass:
@@ -751,16 +763,22 @@ def main():
         work = Path(tempfile.mkdtemp(prefix=".engine-", dir=str(out.parent)))
         try:
             guide = work / "guide.mp4"
-            if engine in ("lora", "bfs"):
+            if engine in ("lora", "bfs", "figure"):
                 if run(tela_engines.guide_clip_cmd(video, guide, W, H, frames), stage="guide") != 0:
                     sys.exit("could not prepare the guide clip")
+            if engine == "figure":
+                mask_py = os.environ.get("TELA_MASK_PYTHON") or default_mask_python()
+                here = Path(__file__).resolve().parent
+                if run([mask_py, str(here / "grey_figure.py"), str(guide), str(here / "models/selfie_multi.tflite"),
+                        str(work / "figure.mp4"), str(work / "mask.mp4")], stage="figure") != 0:
+                    sys.exit("could not cut out the person (this engine needs one clearly visible person)")
             cmd, default_prompt = tela_engines.build(
                 engine, args, tela=TELA, video=video, photo=photo, scene=scene_photo, frames=frames,
                 size=(W, H), guide=guide, has_audio=has_audio, hint=hints[0], base_loras=base,
                 style=style_loras(), char_swap_lora=LORA_CHAR_SWAP, ckpt=CKPT_VIDEO, ckpt_quant=QUANT_VIDEO)
             if args.audio == "auto":
                 # "forced" copies <Video 1>'s soundtrack; guide-latent engines have no <Video 1>
-                src = str(video) if engine in ("lora", "bfs") else "forced"
+                src = str(video) if engine in ("lora", "bfs", "figure") else "forced"
                 cmd += ["--audio", src if has_audio else "none"]
             elif args.audio == "path":
                 if not args.audio_file:
@@ -1090,15 +1108,21 @@ def main():
         if args.ram_budget:
             cmd2 += ["--ram-budget", args.ram_budget]
         hd = args.refine_hd_lora
-        cmd2 += ["--lora", f"{LORA_PIKA8_HD}:{hd}:branch"]
-        cmd2 += ["--sampler", args.refine_sampler, "--cfg", "1.0", "--shift", "12/3",
-                 "--steps", str(args.refine_steps)]
+        if args.refine_mode == "refvsr":
+            # The upscaler file sets denoise 0.5 and two Euler steps; the HD LoRA and sampler flags do not apply.
+            if VIDEO_DIT != "int8":
+                sys.exit("--refine-mode refvsr needs the INT8 model (HELA3_VIDEO_DIT=int8)")
+            cmd2 += ["--quant", QUANT_VIDEO, "--cfg", "1.0", "--lora", f"{tela_engines.LORA_REFVSR}:1.0"]
+        else:
+            cmd2 += ["--lora", f"{LORA_PIKA8_HD}:{hd}:branch"]
+            cmd2 += ["--sampler", args.refine_sampler, "--cfg", "1.0", "--shift", "12/3",
+                     "--steps", str(args.refine_steps)]
         for spec in (list(args.extra_lora) if look_first else style_loras()):
             add_lora(cmd2, spec)
         for p in photos:
             cmd2 += ["--ref", f"{p}:0.92mp"]
         cmd2 += ["--canvas", str(stage1)]
-        # Without a guide video Tela would generate a new soundtrack; keep pass 1's.
+        # Tela keeps the canvas soundtrack by itself; spelled out so --audio none also works here.
         stage1_audio = has_audio if args.audio == "auto" else args.audio != "none"
         cmd2 += ["--audio", str(stage1) if stage1_audio else "none"]
         if args.refine_mode == "latent":
@@ -1108,6 +1132,8 @@ def main():
             cmd2 += ["--mask", str(white_mask)]
             cmd2 += ["--latent-upscaler",
                      f"{LATENT_UPSCALER}:denoise={args.refine_denoise}:steps={args.refine_steps}:sampler={args.refine_sampler}:size={refine_size}"]
+        elif args.refine_mode == "refvsr":
+            cmd2 += ["--latent-upscaler", f"{tela_engines.UPSAMPLER_REFVSR}:x2"]
         else:
             cmd2 += ["--size", refine_size, "--denoise", str(args.refine_denoise)]
         if args.frames:

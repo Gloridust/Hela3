@@ -477,6 +477,40 @@
       "license": "MiniMax-H3 Community License",
       "note": "--codec-prune",
       "modelscope": true
+    },
+    {
+      "groups": [
+        "lab"
+      ],
+      "root": "tela",
+      "id": "refvsr-adapter",
+      "title": "TaoMate-RefVSR adapter LoRA",
+      "dest": "loras/taomate_refvsr_adapter.safetensors",
+      "repo": "TaoLiveAIGC/TaoMate-RefVSR",
+      "rev": "af5609462769ef88096229319e75963ed65e4c79",
+      "path": "adapter.safetensors",
+      "size": 2480974048,
+      "sha256": "c23399f5b9d848308f9620cbb2f62b711f797b379d649d5b00df3c4061b71f86",
+      "license": "MiniMax-H3 Community License (see the TaoMate-RefVSR repo)",
+      "note": "--two-pass --refine-mode refvsr (INT8)",
+      "modelscope": true
+    },
+    {
+      "groups": [
+        "lab"
+      ],
+      "root": "tela",
+      "id": "refvsr-upsampler",
+      "title": "TaoMate-RefVSR latent upsampler",
+      "dest": "latent_upscale_models/taomate_refvsr_upsampler.safetensors",
+      "repo": "TaoLiveAIGC/TaoMate-RefVSR",
+      "rev": "af5609462769ef88096229319e75963ed65e4c79",
+      "path": "upsampler.safetensors",
+      "size": 1382224896,
+      "sha256": "f7f439ad819d257f2c1615fd7bf2b82872f15ad27d1dfc7d831c711c33660d64",
+      "license": "MiniMax-H3 Community License (see the TaoMate-RefVSR repo)",
+      "note": "--two-pass --refine-mode refvsr (INT8)",
+      "modelscope": true
     }
   ],
   "bundled": [

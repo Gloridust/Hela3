@@ -10,12 +10,17 @@ Character swap (--mode swap --swap-engine ...):
   viggle  Viggle Remake Swap checkpoint + H3 Character Swap v1.5 LoRA.
   bfs     BFS Character Swap v1.1 LoRA the way its author trained it: guide latents and the
           one-line body_swap prompt.
+  figure  The motion reference is the clip with the person turned into a grey figure (scripts/grey_figure.py),
+          so nothing of the original look can leak; only the person's area of the clip is repainted.
+          Method from OpenJutsu (github.com/D3voz/openjutsu, MIT).
 """
 import os
 import sys
 
 LORA_MOTION_TRANSFER = "minimax_h3_motion_transfer_v1.0_ref2va.safetensors"
 LORA_BFS_SWAP = "minimax_h3_character_swap_v1.1_ref2va_fro.safetensors"
+LORA_REFVSR = "taomate_refvsr_adapter.safetensors"
+UPSAMPLER_REFVSR = "taomate_refvsr_upsampler.safetensors"
 LORA_CODECOPSD = "codecopsd_minimax_h3_ref2va.safetensors"
 
 VIGGLE_CKPT = {
@@ -104,6 +109,27 @@ def bfs_swap_prompt(details=None):
     )
 
 
+def figure_prompt(has_audio, details=None):
+    who = _details(details, "person")
+    return f"""subject_definitions:
+<Subject 1>: The {who} shown in <Picture 1>, with the exact face, hair, skin tone, body build, clothing and accessories of <Picture 1>.
+<Video 1>: The motion guide, in which the performer is shown as a smooth grey figure. The grey figure supplies movement only; face, hair, skin and clothing come from <Picture 1>.
+
+summary:
+[video editing + reference] <Subject 1> takes the place of the grey figure and performs the same movements in the same surroundings, with the same camera and timing.
+
+retention_analysis:
+<Subject 1> (throughout [Shot 1]): facial identity, hair, skin tone, body build, complete outfit and accessories fully_preserved from <Picture 1>.
+<Video 1> (throughout [Shot 1]): location, props, lighting, camera movement and framing fully_preserved; body pose, gestures, fingers, head turns, gaze, expression and mouth shapes attribute_transfer from the grey figure to <Subject 1>.
+
+detailed_description:
+[Shot 1] <Subject 1> moves exactly like the grey figure, at the same moments, through the last frame. The surroundings light the face, hair and clothing with matching direction, brightness and color, and the edges blend naturally into the background. Skin, hair and fabric look real in every frame, with no grey left anywhere.
+
+overall_soundscape: {SOUNDTRACK if has_audio else NO_SOUNDTRACK}
+
+non_diegetic_music: N/A"""
+
+
 def viggle_prompt(has_audio, hint="", details=None):
     """Remake wants a description of the finished video, not an instruction."""
     who = _details(details, "person")
@@ -151,7 +177,7 @@ def validate(args, n_photos):
     if args.face_fix:
         sys.exit("--face-fix belongs to the pose engine; refine this engine's result with "
                  "--mode swap --two-pass --stage1-video <that result>")
-    if args.preset not in (None, "pika", "pika8") and (alt_swap or args.motion_engine == "lora"):
+    if args.preset not in (None, "pika", "pika8") and (args.swap_engine in ("viggle", "bfs") or args.motion_engine == "lora"):
         sys.exit("this engine supports --preset pika or pika8 only")
     return args.motion_engine if alt_motion else args.swap_engine
 
@@ -194,7 +220,13 @@ def build(engine, args, *, tela, video, photo, scene, frames, size, guide, has_a
     else:
         cmd = head + ["--checkpoint", ckpt, "--quant", ckpt_quant] + common + list(base_loras)
         refs = ["--ref", f"{photo}:0.92mp"]
-        if engine == "ref":
+        if engine == "figure":
+            refs += ["--ref", str(guide.with_name("figure.mp4")), "--canvas", str(guide),
+                     "--mask", f"{guide.with_name('mask.mp4')}:feather=8", "--denoise", "1.0"]
+            if args.character_swap:
+                loras.append(f"{char_swap_lora}:{args.character_swap}:branch")
+            prompt = figure_prompt(has_audio, details)
+        elif engine == "ref":
             if args.character_swap:
                 loras.append(f"{char_swap_lora}:{args.character_swap}:branch")
             if scene:

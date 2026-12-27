@@ -24,6 +24,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 MOTION = [sys.executable, str(HERE / "tela_motion.py")]
 
+SINGULARITY = "Minimax-h3_Singularity_ref2va_v3_pruned_int8.safetensors"
+
 # name -> (label on the video, extra tela-motion arguments)
 SUITES = {
     "motion": {
@@ -32,6 +34,7 @@ SUITES = {
         "ref": ("ref: no skeleton", ["--motion-engine", "ref"]),
         "ref-pin": ("ref + first frame", ["--motion-engine", "ref", "--pin-first-frame"]),
         "ref-codec": ("ref + CodecOPSD", ["--motion-engine", "ref", "--codec-prune"]),
+        "ref-sing": ("ref + Singularity V3", ["--motion-engine", "ref", "--base-model", SINGULARITY]),
         "lora": ("Motion Transfer LoRA", ["--motion-engine", "lora"]),
     },
     "swap": {
@@ -40,6 +43,8 @@ SUITES = {
         "codec": ("no look + CodecOPSD", ["--look", "natural", "--codec-prune"]),
         "bfs": ("BFS v1.1 guide latents", ["--swap-engine", "bfs"]),
         "viggle": ("Viggle + swap LoRA", ["--swap-engine", "viggle"]),
+        "figure": ("grey figure + repaint", ["--swap-engine", "figure"]),
+        "sing": ("Singularity V3, no look", ["--look", "natural", "--base-model", SINGULARITY]),
         "viggle-only": ("Viggle alone", ["--swap-engine", "viggle", "--character-swap", "0"]),
     },
     # Every variant refines the same stage-1 clip, so only the refine settings differ.
@@ -47,6 +52,7 @@ SUITES = {
         "d28": ("now: denoise 0.28", ["--refine-denoise", "0.28"]),
         "d22": ("denoise 0.22", ["--refine-denoise", "0.22"]),
         "d22-real": ("0.22 + realism 0.35", ["--refine-denoise", "0.22", "--look", "real", "--look-stage", "refine"]),
+        "refvsr": ("TaoMate-RefVSR x2", ["--refine-mode", "refvsr"]),
         "d18-real": ("0.18 + realism 0.35", ["--refine-denoise", "0.18", "--look", "real", "--look-stage", "refine"]),
     },
 }
