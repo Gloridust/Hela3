@@ -93,14 +93,17 @@ non_diegetic_music:
 N/A"""
 
 
-def bfs_swap_prompt(details=None):
-    """v1.1 body_swap template, verbatim from the LoRA author; only {details} is filled in."""
+def bfs_swap_prompt(details=None, hint=""):
+    """v1.1 body_swap template of the LoRA author; {details} is filled in, and {hint} says whom to replace in a group."""
+    hint = (hint or "").strip()
+    only = (f"only {hint} is replaced, every other character stays exactly as in the guide video: the face, "
+            if hint else "only the main subject of the guide video is replaced: its face, ")
     return (
         f"body_swap: subject_definitions: <Subject 1> is the {_details(details, 'person')} shown in <Picture 1>, "
         "whose identity, face, head, hair or fur, skin, body shape, proportions and clothing define the character "
         "in the target video. The guide video provides the scene and the performance: its background, environment, "
         "lighting, camera, framing, body pose, hand and arm movement, head rotation, gaze direction, lip movement "
-        "and facial expression, frame by frame; only the main subject of the guide video is replaced: its face, "
+        f"and facial expression, frame by frame; {only}"
         "hair, body and clothing become <Subject 1>.  summary: [video generation + reference] Replace the guide "
         "subject with <Subject 1>, keeping the scene, camera and the complete motion and performance of the guide "
         "video.  detailed_description: [Shot 1] <Subject 1> takes the exact place of the guide subject and moves "
@@ -154,6 +157,17 @@ overall_soundscape: {SOUNDTRACK if has_audio else NO_SOUNDTRACK}
 non_diegetic_music: N/A"""
 
 
+def resolve_auto(mode, motion_engine, swap_engine, *, models, int8, plain=True):
+    """Turn "auto" into an engine. The newer ones were tested with the INT8 model only, so INT4 machines keep
+    the older route; so does a request that uses an option the new engines lack (plain=False)."""
+    new = int8 and plain
+    if motion_engine == "auto":
+        motion_engine = "ref" if new and mode == "motion" else "pose"
+    if swap_engine == "auto":
+        swap_engine = "bfs" if new and mode == "swap" and (models / "loras" / LORA_BFS_SWAP).exists() else "ref2va"
+    return motion_engine, swap_engine
+
+
 def validate(args, n_photos):
     """Reject combinations that would silently ignore something the user asked for."""
     alt_motion = args.mode == "motion" and args.motion_engine != "pose"
@@ -171,7 +185,7 @@ def validate(args, n_photos):
         sys.exit("--codec-prune works with --mode swap (ref2va engine) and --motion-engine ref")
     if not (alt_motion or alt_swap):
         return None
-    if n_photos != 1:
+    if n_photos != 1 and args.swap_engine != "bfs":
         sys.exit("this engine takes exactly one --photo")
     if args.two_pass:
         sys.exit("render with this engine first, then refine it with: "
@@ -250,7 +264,7 @@ def build(engine, args, *, tela, video, photo, scene, frames, size, guide, has_a
             else:
                 strength = 1.0 if args.character_swap is None else args.character_swap
                 loras.append(f"{LORA_BFS_SWAP}:{strength}:branch")
-                prompt = bfs_swap_prompt(details)
+                prompt = bfs_swap_prompt(details, hint)
     for spec in loras + list(style):
         cmd += ["--lora", spec]
     cmd += refs + ["--size", f"{w}x{h}", "--frames", str(frames), "--seed", str(args.seed)]

@@ -424,14 +424,16 @@ def main():
                          "face = 换脸（只换面部，其余像素取自原视频）；"
                          "upscale = 只放大 --video（配合 --upscale）；"
                          "outfit/background = legacy CLI modes")
-    ap.add_argument("--motion-engine", choices=["pose", "ref", "lora"], default="pose",
+    ap.add_argument("--motion-engine", choices=["auto", "pose", "ref", "lora"], default="pose",
                     help="motion: pose = skeleton + ControlNet (default, needs ComfyUI); "
                          "ref = photo + raw video as references, no skeleton; "
-                         "lora = BFS Motion Transfer LoRA with guide latents")
-    ap.add_argument("--swap-engine", choices=["ref2va", "viggle", "bfs", "figure"], default="ref2va",
+                         "lora = BFS Motion Transfer LoRA with guide latents; "
+                         "auto = ref on INT8 machines, pose elsewhere")
+    ap.add_argument("--swap-engine", choices=["auto", "ref2va", "viggle", "bfs", "figure"], default="ref2va",
                     help="swap: ref2va = default; viggle = Viggle Remake Swap checkpoint; "
                          "bfs = BFS Character Swap v1.1 LoRA with guide latents; "
-                         "figure = grey-figure motion reference + repaint only the person")
+                         "figure = grey-figure motion reference + repaint only the person; "
+                         "auto = bfs with the photo cut out on INT8 machines, ref2va elsewhere")
     ap.add_argument("--face-engine", choices=["repaint", "lora", "lora-mask", "head"], default="repaint",
                     help="face mode: repaint = redraw the masked face; lora / lora-mask = UntMods FaceSwap LoRA, "
                          "full close-up or masked; head = BFS Head Swap LoRA")
@@ -579,6 +581,12 @@ def main():
             sys.exit("--face-size must be a multiple of 32 between 256 and 1024")
     if args.mode == "swap" and n_photos < 1:
         sys.exit("--photo is required in swap mode")
+    auto_swap = args.swap_engine == "auto"
+    plain = args.preset != "anyflow" and not args.two_pass and not args.pose_video and not args.face_fix
+    args.motion_engine, args.swap_engine = tela_engines.resolve_auto(
+        args.mode, args.motion_engine, args.swap_engine, models=MODELS, int8=VIDEO_DIT == "int8", plain=plain)
+    if auto_swap and args.swap_engine == "bfs":
+        args.photo_cutout = True  # otherwise the photo's room replaces the scene of the video
     engine = tela_engines.validate(args, n_photos)
     if args.identity_copies and (not 0 <= args.identity_copies <= 10 or n_photos != 1 or args.two_pass
                                  or args.mode not in ("motion", "swap") or (args.mode == "motion" and not engine)):
@@ -886,9 +894,21 @@ def main():
                 if run([mask_py, str(here / "grey_figure.py"), str(guide), str(here / "models/selfie_multi.tflite"),
                         str(work / "figure.mp4"), str(work / "mask.mp4")], stage="figure") != 0:
                     sys.exit("could not cut out the person (this engine needs one clearly visible person)")
+            for i, person in enumerate(photos[:-1]):  # several people: one at a time, each on the previous result
+                step = work / f"person{i + 1}.mp4"
+                cmd, text = tela_engines.build(
+                    engine, args, tela=TELA, video=video, photo=person, scene=None, frames=frames, size=(W, H),
+                    guide=guide, has_audio=has_audio, hint=hints[i], base_loras=base,
+                    style=style_loras(), char_swap_lora=LORA_CHAR_SWAP, ckpt=CKPT_VIDEO, ckpt_quant=QUANT_VIDEO)
+                rc = run(cmd + ["--audio", "none", "--prompt", "@" + str(write_prompt(text, f".person{i + 1}.prompt.txt")),
+                                "--crf", "8", "-o", str(step)], env=base_env(), stage=f"{args.mode}-{engine}")
+                if rc != 0:
+                    sys.exit(rc)
+                guide = step
             cmd, default_prompt = tela_engines.build(
-                engine, args, tela=TELA, video=video, photo=photo, scene=scene_photo, frames=frames,
-                size=(W, H), guide=guide, has_audio=has_audio, hint=hints[0], base_loras=base,
+                engine, args, tela=TELA, video=video, photo=photos[-1], scene=scene_photo, frames=frames,
+                size=(W, H), guide=guide, has_audio=has_audio,
+                hint=hints[-1], base_loras=base,
                 style=style_loras(), char_swap_lora=LORA_CHAR_SWAP, ckpt=CKPT_VIDEO, ckpt_quant=QUANT_VIDEO)
             identity_boost(cmd)
             if args.audio == "auto":
