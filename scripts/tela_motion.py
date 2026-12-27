@@ -440,6 +440,9 @@ def main():
                          "(ref/lora/viggle/bfs engines; bfs relies on it)")
     ap.add_argument("--pin-first-frame", action="store_true",
                     help="motion ref engine: also pin --photo as the first frame")
+    ap.add_argument("--photo-cutout", action="store_true",
+                    help="put the person of --photo on plain grey first, so the photo's room cannot replace the "
+                         "video's scene (swaps)")
     ap.add_argument("--identity-copies", type=int, default=0, metavar="N",
                     help="also inject N copies (1-10) of the person as a pre-encoded RefMod to weigh identity more")
     ap.add_argument("--codec-prune", action="store_true",
@@ -628,6 +631,23 @@ def main():
             stem += "-2p"
         out = (OUT_ROOT / stem).with_suffix(".mp4")
     out.parent.mkdir(parents=True, exist_ok=True)
+
+    if args.photo_cutout:
+        if args.mode != "swap":
+            sys.exit("--photo-cutout only applies to --mode swap")
+        cutter = Path(__file__).resolve().with_name("person_cutout.py")
+        for i, source in enumerate(photos):
+            cut = out.with_name(f".{out.stem}.person{i + 1}.png")
+            cmd = [os.environ.get("TELA_MASK_PYTHON") or default_mask_python(), str(cutter), str(source), str(cut)]
+            print("[photo-cutout] " + shlex.join(cmd), flush=True)
+            rc = 0 if args.dry_run else subprocess.run(cmd).returncode
+            if rc == 2:
+                continue  # no clear person: use the photo as it is
+            if rc:
+                sys.exit("cutting out the person failed")
+            photos[i] = cut
+            atexit.register(lambda path=cut: path.unlink(missing_ok=True))
+        photo = photos[0]
 
     # outfit: masked inpaint keeps the source performer as canvas and updates only clothes.
     # background: background image alone is <Picture 1> via canvas/mask inpaint.

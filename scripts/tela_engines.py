@@ -119,11 +119,11 @@ summary:
 [video editing + reference] <Subject 1> takes the place of the grey figure and performs the same movements in the same surroundings, with the same camera and timing.
 
 retention_analysis:
-<Subject 1> (throughout [Shot 1]): facial identity, hair, skin tone, body build, complete outfit and accessories fully_preserved from <Picture 1>.
+<Subject 1> (throughout [Shot 1]): facial identity, hair, skin tone, body build, complete outfit and accessories fully_preserved from <Picture 1>; the hairstyle, its length and how it falls come from <Picture 1>, not from the outline of the grey figure.
 <Video 1> (throughout [Shot 1]): location, props, lighting, camera movement and framing fully_preserved; body pose, gestures, fingers, head turns, gaze, expression and mouth shapes attribute_transfer from the grey figure to <Subject 1>.
 
 detailed_description:
-[Shot 1] <Subject 1> moves exactly like the grey figure, at the same moments, through the last frame. The surroundings light the face, hair and clothing with matching direction, brightness and color, and the edges blend naturally into the background. Skin, hair and fabric look real in every frame, with no grey left anywhere.
+[Shot 1] <Subject 1> moves exactly like the grey figure, at the same moments, through the last frame. Light falls on the face, hair and clothing the way it falls on the grey figure, with the same bright and dark sides, so the face is clearly lit wherever the figure is bright; the edges blend naturally into the background. Skin, hair and fabric look real in every frame, with no grey left anywhere.
 
 overall_soundscape: {SOUNDTRACK if has_audio else NO_SOUNDTRACK}
 

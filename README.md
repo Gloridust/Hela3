@@ -169,6 +169,7 @@ tela-motion --mode swap --photo person.png --video dance.mp4 --two-pass --out ~/
 | `--mode swap --swap-engine bfs` | BFS 换人 v1.1，按作者的 `body_swap:` 模板和引导 latent 用法 | `bfs-character-swap-v11` |
 | `--mode swap --swap-engine figure` | 参考 OpenJutsu：先把原人物变成灰色人偶，只留动作；再只重画人物区域，画面其他部分保持原片 | 无（要求画面里有一个清晰的人） |
 | `--base-model <文件名>` | 换底模，例如 Singularity V3（作者称改进远景脸、减少皮肤油光） | 自行下载 `Minimax-h3_Singularity_ref2va_v3_pruned_int8.safetensors`（[DataifyResearch](https://huggingface.co/DataifyResearch/Minimax-h3_Singularity_V3)，该仓库没写许可证，商用前请自行确认） |
+| `--photo-cutout` | 换人前先把人物照的背景抠成灰色，避免照片里的房间替换掉视频场景 | 无 |
 | `--identity-copies 2` | 把人物照预先编码成 RefMod，在原图之外再注入几份，加强身份（思路来自 los-tela-node 的 RefMod 节点） | 无 |
 | `--codec-prune` | CodecOPSD 剪掉参考视频的冗余 token 来提速（默认换人、`ref` 引擎可用） | `codecopsd-lora` |
 | `--two-pass --look-stage refine` | 风格 LoRA 只放在第二遍（写实默认 0.35），配合 `--refine-denoise 0.18`–`0.25` | 无 |
