@@ -33,6 +33,7 @@ SUITES = {
         "pose-facefix": ("now + face fix", ["--motion-engine", "pose", "--look", "real", "--face-fix"]),
         "ref": ("ref: no skeleton", ["--motion-engine", "ref"]),
         "ref-v2": ("ref + Motion Transfer v2.0", ["--motion-engine", "ref-v2", "--lora-mode", "fold"]),
+        "ref-v2-plain": ("Motion Transfer v2.0, clip background greyed", ["--motion-engine", "ref-v2", "--plain-motion"]),
         "ref-look": ("ref + realism LoRA", ["--motion-engine", "ref", "--look", "real"]),
         "ref-fold": ("ref, LoRAs folded", ["--motion-engine", "ref", "--lora-mode", "fold"]),
         "ref-pin": ("ref + first frame", ["--motion-engine", "ref", "--pin-first-frame"]),

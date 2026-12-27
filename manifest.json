@@ -31,7 +31,7 @@
     "engine": "Tela 0.5.26 可执行文件（官方 GitHub release，cu128/cu134 自动选择）",
     "lab": "对照测试用：Motion Transfer / BFS 换人 v1.1 / Viggle Remake / CodecOPSD（不在 all 里；Viggle 三种格式选一个：INT4、INT8 或 NVFP4）",
     "upscale": "2 倍视频超分：RelayVSR（快）+ SeedVR2 3B（细节更多），约 9.3 GB，不在 all 里",
-    "v2": "动作迁移和角色替换的新引擎：BFS Motion Transfer v2.0 LoRA（395 MB，INT8 底模），不在 all 里"
+    "v2": "新引擎的 LoRA：Motion Transfer v2.0（动作迁移、角色替换）+ Head Swap v1.0（换脸），共约 0.7 GB，需要 INT8 底模，不在 all 里"
   },
   "models": [
     {
@@ -518,7 +518,7 @@
       "id": "bfs-head-swap",
       "title": "BFS Head Swap v1.0 LoRA",
       "groups": [
-        "lab"
+        "v2"
       ],
       "root": "tela",
       "dest": "loras/minimax_h3_head_swap_v1.0_r32.safetensors",
@@ -528,7 +528,7 @@
       "size": 310177072,
       "sha256": "ea97bd1a8178460661055784d63b4cb560732196fd15d5d7f33bfd214b65ab00",
       "license": "BFS Head Swap License: free incl. commercial videos; no hosted API/SaaS; credit required above US$1M revenue",
-      "note": "--mode face --face-engine head",
+      "note": "--mode face",
       "modelscope": true
     },
     {

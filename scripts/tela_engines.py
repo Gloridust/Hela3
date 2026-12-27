@@ -68,6 +68,36 @@ overall_soundscape: {"Matches <Audio 1> verbatim with synchronized movement." if
 non_diegetic_music: N/A"""
 
 
+def group_swap_prompt(has_audio, hints):
+    """Motion Transfer v2.0 with one picture per person: every subject names the character it replaces."""
+    n = len(hints)
+    who = "\n".join(f"<Subject {i}> is the person or character shown in <Picture {i}>." for i in range(1, n + 1))
+    edit = " ".join(f"Replace {h} in <Video 1> with <Subject {i}>." for i, h in enumerate(hints, 1))
+    keep = "\n".join(f"<Subject {i}>: attribute_transfer" for i in range(1, n + 1))
+    acts = " ".join(f"<Subject {i}> takes the place of {h} and makes the same movements, gestures, head turns and expressions at "
+                    f"the same moments, with the face, hair, body and clothing of <Picture {i}>." for i, h in enumerate(hints, 1))
+    return f"""motion_transfer:
+subject_definitions:
+{who}
+<Video 1> is the source video to edit.
+
+summary:
+[video editing] {edit} They are {n} different characters and all of them are visible. None of the replaced characters remains. The location, background, props, lighting and camera of <Video 1> stay the same.
+
+retention_analysis:
+{keep}
+<Video 1>: partially_preserved - background, props, lighting, camera and timing stay
+
+detailed_description:
+[Shot 1] In the location of <Video 1>, {acts} Anything the replaced characters held is now held by the new ones.
+
+overall_soundscape:
+{"The original soundtrack of <Video 1> plays unchanged." if has_audio else "N/A"}
+
+non_diegetic_music:
+N/A"""
+
+
 def motion_v2_prompt(has_audio, keep_scene, details=None, hint=""):
     """Motion Transfer v2.0 format (docs/motion-transfer-v2.md of the LoRA). keep_scene: True = swap the person in
     the clip, False = the photo supplies the scene as well."""
@@ -247,7 +277,7 @@ def guide_clip_cmd(video, out, w, h, frames):
 
 
 def build(engine, args, *, tela, video, photo, scene, frames, size, guide, has_audio, hint,
-          base_loras, style, char_swap_lora, ckpt, ckpt_quant):
+          base_loras, style, char_swap_lora, ckpt, ckpt_quant, more_photos=()):
     """Return the tela command (without --prompt/-o) and the default prompt.
 
     base_loras: preset flags (turbo LoRA + sampler) from tela_motion; style: extra LoRA specs.
@@ -284,8 +314,11 @@ def build(engine, args, *, tela, video, photo, scene, frames, size, guide, has_a
             prompt = figure_prompt(has_audio, details)
         elif engine in ("ref-v2", "mt2"):
             loras.append(f"{LORA_MOTION_V2}:1.0:branch")
+            for p in more_photos:
+                refs += ["--ref", f"{p}:0.92mp"]
             refs += ["--ref", str(video)]
-            prompt = motion_v2_prompt(has_audio, engine == "mt2", details, hint)
+            prompt = (group_swap_prompt(has_audio, hint) if more_photos
+                      else motion_v2_prompt(has_audio, engine == "mt2", details, hint))
         elif engine == "ref":
             if args.character_swap:
                 loras.append(f"{char_swap_lora}:{args.character_swap}:branch")

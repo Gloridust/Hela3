@@ -429,14 +429,17 @@ def main():
                          "ref = photo + raw video as references, no skeleton; "
                          "ref-v2 = ref + Motion Transfer v2.0 LoRA; lora = Motion Transfer v1.0 LoRA with guide latents; "
                          "auto = ref-v2 on INT8 machines, pose elsewhere")
+    ap.add_argument("--plain-motion", action=argparse.BooleanOptionalAction, default=None,
+                    help="motion (ref engines): grey out the background of --video so that it cannot replace the photo's scene "
+                         "(default: on for clips longer than 141 frames)")
     ap.add_argument("--swap-engine", choices=["auto", "ref2va", "viggle", "bfs", "mt2", "figure"], default="auto",
                     help="swap: ref2va = the clip as reference video; viggle = Viggle Remake Swap checkpoint; "
                          "bfs = BFS Character Swap v1.1 LoRA with guide latents; mt2 = Motion Transfer v2.0 LoRA; "
                          "figure = grey-figure motion reference + repaint only the person; "
                          "auto = mt2 with the photo cut out on INT8 machines, ref2va elsewhere")
-    ap.add_argument("--face-engine", choices=["repaint", "lora", "lora-mask", "head", "head-mask", "face-guide", "head-keep", "head-keep2"], default="repaint",
-                    help="face mode: repaint = redraw the masked face; lora / lora-mask = UntMods FaceSwap LoRA, "
-                         "full close-up or masked; head / head-mask = BFS Head Swap LoRA with guide latents")
+    ap.add_argument("--face-engine", choices=["repaint", "lora", "lora-mask", "head", "head-mask", "face-guide", "head-keep", "head-keep2"], default="head",
+                    help="face mode: head (default) = BFS Head Swap LoRA on a close-up, only the face is pasted back; repaint = redraw the masked face; lora / lora-mask = UntMods FaceSwap LoRA, "
+                         "full close-up or masked; the other head-*/face-* values are test variants, see README")
     ap.add_argument("--face-only-photo", action="store_true", help="face mode: hide the hair of --photo from the model")
     ap.add_argument("--face-pick", choices=["largest", "left", "right", "center"], default="largest",
                     help="face mode: which face to replace when there are several")
@@ -910,6 +913,8 @@ def main():
         else:
             W, H = (int(x) for x in size_arg.lower().split("x"))
         base = turbo_args() if engine != "viggle" else []
+        if args.plain_motion is None:
+            args.plain_motion = frames > 141
         work = Path(tempfile.mkdtemp(prefix=".engine-", dir=str(out.parent)))
         try:
             guide = work / "guide.mp4"
@@ -923,7 +928,15 @@ def main():
                         str(work / "figure.mp4"), str(work / "mask.mp4")], stage="figure") != 0:
                     sys.exit("could not cut out the person (this engine needs one clearly visible person)")
             source = video
-            for i, person in enumerate(photos[:-1]):  # several people: one at a time, each on the previous result
+            group = engine == "mt2" and n_photos > 1  # all pictures in one render
+            if engine in ("ref", "ref-v2") and args.plain_motion:
+                mask_py = os.environ.get("TELA_MASK_PYTHON") or default_mask_python()
+                rc = run([mask_py, str(Path(__file__).resolve().parent / "person_only.py"), str(video), str(work / "performer.mp4"),
+                          "--frames", str(frames)], stage="performer")
+                if rc not in (0, 2):
+                    sys.exit("could not cut the performer out of the clip")
+                source = video if rc == 2 else work / "performer.mp4"
+            for i, person in enumerate([] if group else photos[:-1]):  # several people: one at a time, each on the previous result
                 step = work / f"person{i + 1}.mp4"
                 cmd, text = tela_engines.build(
                     engine, args, tela=TELA, video=source, photo=person, scene=None, frames=frames, size=(W, H),
@@ -935,9 +948,9 @@ def main():
                     sys.exit(rc)
                 guide = source = step
             cmd, default_prompt = tela_engines.build(
-                engine, args, tela=TELA, video=source, photo=photos[-1], scene=scene_photo, frames=frames,
+                engine, args, tela=TELA, video=source, photo=photos[0 if group else -1], more_photos=photos[1:] if group else (), scene=scene_photo, frames=frames,
                 size=(W, H), guide=guide, has_audio=has_audio,
-                hint=hints[-1], base_loras=base,
+                hint=hints if group else hints[-1], base_loras=base,
                 style=style_loras(), char_swap_lora=LORA_CHAR_SWAP, ckpt=CKPT_VIDEO, ckpt_quant=QUANT_VIDEO)
             identity_boost(cmd)
             if args.audio == "auto":
