@@ -424,14 +424,14 @@ def main():
                          "face = 换脸（只换面部，其余像素取自原视频）；"
                          "upscale = 只放大 --video（配合 --upscale）；"
                          "outfit/background = legacy CLI modes")
-    ap.add_argument("--motion-engine", choices=["auto", "pose", "ref", "lora"], default="auto",
+    ap.add_argument("--motion-engine", choices=["auto", "pose", "ref", "ref-v2", "lora"], default="auto",
                     help="motion: pose = skeleton + ControlNet (needs ComfyUI); "
                          "ref = photo + raw video as references, no skeleton; "
-                         "lora = BFS Motion Transfer LoRA with guide latents; "
+                         "ref-v2 = ref + Motion Transfer v2.0 LoRA; lora = Motion Transfer v1.0 LoRA with guide latents; "
                          "auto = ref on INT8 machines, pose elsewhere")
-    ap.add_argument("--swap-engine", choices=["auto", "ref2va", "viggle", "bfs", "figure"], default="auto",
+    ap.add_argument("--swap-engine", choices=["auto", "ref2va", "viggle", "bfs", "mt2", "figure"], default="auto",
                     help="swap: ref2va = the clip as reference video; viggle = Viggle Remake Swap checkpoint; "
-                         "bfs = BFS Character Swap v1.1 LoRA with guide latents; "
+                         "bfs = BFS Character Swap v1.1 LoRA with guide latents; mt2 = Motion Transfer v2.0 LoRA; "
                          "figure = grey-figure motion reference + repaint only the person; "
                          "auto = bfs with the photo cut out on INT8 machines, ref2va elsewhere")
     ap.add_argument("--face-engine", choices=["repaint", "lora", "lora-mask", "head", "head-mask"], default="repaint",
@@ -881,7 +881,7 @@ def main():
         size_arg = args.size or ("0.57mp" if engine == "viggle" else "0.70mp")
         if size_arg.endswith("mp"):
             # ref: the photo decides the framing; the others follow the video frame by frame
-            shape = probe(scene_photo or photo) if engine == "ref" else vinfo
+            shape = probe(scene_photo or photo) if engine in ("ref", "ref-v2") else vinfo
             W, H = pixels_for(float(size_arg[:-2]), shape["w"], shape["h"])
         else:
             W, H = (int(x) for x in size_arg.lower().split("x"))

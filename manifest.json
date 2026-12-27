@@ -614,6 +614,23 @@
       "license": "apache-2.0",
       "note": "--upscale seedvr2",
       "modelscope": true
+    },
+    {
+      "id": "motion-transfer-v2-lora",
+      "title": "BFS Motion Transfer v2.0 LoRA (fro99)",
+      "groups": [
+        "lab"
+      ],
+      "root": "tela",
+      "dest": "loras/minimax_h3_motion_transfer_v2.0_ref2va_fro99.safetensors",
+      "repo": "Alissonerdx/Minimax-H3-ComfyUI",
+      "rev": "f72c793d5daefac8fd5a8be6c46a94d1831124ef",
+      "path": "loras/minimax_h3_motion_transfer_v2.0_ref2va_fro99.safetensors",
+      "size": 394662688,
+      "sha256": "6e0f027257cb066002c315c18b7a0b5946402ae8189c8d43b567937fc45ff119",
+      "license": "BFS Motion Transfer License: free incl. commercial videos; no hosted API/SaaS; credit required above US$1M revenue",
+      "note": "--motion-engine ref-v2 / --swap-engine mt2",
+      "modelscope": true
     }
   ],
   "bundled": [

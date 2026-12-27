@@ -18,6 +18,7 @@ import os
 import sys
 
 LORA_MOTION_TRANSFER = "minimax_h3_motion_transfer_v1.0_ref2va.safetensors"
+LORA_MOTION_V2 = "minimax_h3_motion_transfer_v2.0_ref2va_fro99.safetensors"
 LORA_BFS_SWAP = "minimax_h3_character_swap_v1.1_ref2va_fro.safetensors"
 LORA_FACE_SWAP = "SS_FaceSwap_MiniMax_H3_REF2VA.safetensors"
 LORA_HEAD_SWAP = "minimax_h3_head_swap_v1.0_r32.safetensors"
@@ -65,6 +66,44 @@ detailed_description:
 overall_soundscape: {"Matches <Audio 1> verbatim with synchronized movement." if has_audio else NO_SOUNDTRACK}
 
 non_diegetic_music: N/A"""
+
+
+def motion_v2_prompt(has_audio, keep_scene, details=None, hint=""):
+    """Motion Transfer v2.0 format (docs/motion-transfer-v2.md of the LoRA). keep_scene: True = swap the person in
+    the clip, False = the photo supplies the scene as well."""
+    who = _details(details, "person")
+    target = (hint or "").strip() or "the performer"
+    if keep_scene:
+        scene, edit = "", (f"Replace {target} in <Video 1> with <Subject 1>. The location, background, props, lighting, camera "
+                           "and every other person of <Video 1> stay the same.")
+        keep = "<Video 1>: partially_preserved - background, lighting, camera and timing stay, the performer is replaced"
+        place = "In the location of <Video 1>"
+    else:
+        scene = "\n<Subject 2> is the location behind the person in <Picture 1>, with its background, objects, colors and light."
+        edit = (f"Replace {target} in <Video 1> with <Subject 1> and the location of <Video 1> with <Subject 2>. "
+                "Only the motion, timing and framing of <Video 1> stay.")
+        keep = "<Subject 2>: fully_preserved\n<Video 1>: attribute_transfer - body motion, gestures, expression and timing only"
+        place = "In <Subject 2>"
+    return f"""motion_transfer:
+subject_definitions:
+<Subject 1> is the {who}, shown in <Picture 1>.{scene}
+<Video 1> is the source video to edit.
+
+summary:
+[video editing] {edit}
+
+retention_analysis:
+<Subject 1>: attribute_transfer
+{keep}
+
+detailed_description:
+[Shot 1] {place}, <Subject 1> performs the poses, steps, arm and hand gestures, head turns, gaze and facial expressions of {target}, in the same order and at the same moments, from the first frame to the last. Face, hair, body build and clothing are those of <Picture 1> in every frame; nothing of the original performer's look remains.
+
+overall_soundscape:
+{"The original soundtrack of <Video 1> plays unchanged." if has_audio else "N/A"}
+
+non_diegetic_music:
+N/A"""
 
 
 def motion_lora_prompt(has_audio, has_scene, details=None):
@@ -242,6 +281,10 @@ def build(engine, args, *, tela, video, photo, scene, frames, size, guide, has_a
             if args.character_swap:
                 loras.append(f"{char_swap_lora}:{args.character_swap}:branch")
             prompt = figure_prompt(has_audio, details)
+        elif engine in ("ref-v2", "mt2"):
+            loras.append(f"{LORA_MOTION_V2}:1.0:branch")
+            refs += ["--ref", str(video)]
+            prompt = motion_v2_prompt(has_audio, engine == "mt2", details, hint)
         elif engine == "ref":
             if args.character_swap:
                 loras.append(f"{char_swap_lora}:{args.character_swap}:branch")
