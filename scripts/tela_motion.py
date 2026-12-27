@@ -518,8 +518,9 @@ def main():
                     help="enlarge the finished clip 2x: relayvsr = fastest; seedvr2 = more skin texture; "
                          "refvsr = redraws detail from --photo (INT8 only)")
     ap.add_argument("--upscale-opts", default="", help="extra upscaler modifiers, e.g. ':detail=0.8'")
-    ap.add_argument("--lora-mode", choices=["branch", "fold"], default="branch",
-                    help="fold merges the LoRAs into INT8 weights while loading, so each step runs faster")
+    ap.add_argument("--lora-mode", choices=["auto", "branch", "fold"], default="auto",
+                    help="fold merges the LoRAs into INT8 weights while loading, so each step runs faster "
+                         "(auto: fold for the newer engines and face swap on INT8)")
     ap.add_argument("--tela-arg", action="append", default=[], metavar="ARG",
                     help="pass ARG on to `tela render` (repeat; write --tela-arg=--flag), for experiments")
     ap.add_argument("--phone", action="store_true", help="also write a phone/TikTok-finished 1080p version")
@@ -591,6 +592,9 @@ def main():
     if auto_swap and args.swap_engine == "bfs":
         args.photo_cutout = True  # otherwise the photo's room replaces the scene of the video
     engine = tela_engines.validate(args, n_photos)
+    if args.lora_mode == "auto":
+        newer = (engine and engine != "viggle") or args.mode == "face"
+        args.lora_mode = "fold" if newer and VIDEO_DIT == "int8" else "branch"
     if args.identity_copies and (not 0 <= args.identity_copies <= 10 or n_photos != 1 or args.two_pass
                                  or args.mode not in ("motion", "swap") or (args.mode == "motion" and not engine)):
         sys.exit("--identity-copies takes 1-10 and works with one --photo, for swap or --motion-engine ref/lora")
