@@ -53,6 +53,13 @@ SUITES = {
         "sing": ("Singularity V3, no look", ["--look", "natural", "--base-model", SINGULARITY]),
         "viggle-only": ("Viggle alone", ["--swap-engine", "viggle", "--character-swap", "0"]),
     },
+    "face": {
+        "repaint": ("repaint 0.8", ["--face-engine", "repaint"]),
+        "repaint-1": ("repaint 1.0", ["--face-engine", "repaint", "--face-denoise", "1.0"]),
+        "lora": ("FaceSwap LoRA", ["--face-engine", "lora"]),
+        "lora-mask": ("FaceSwap LoRA, masked", ["--face-engine", "lora-mask"]),
+        "head": ("Head Swap LoRA", ["--face-engine", "head"]),
+    },
     # Every variant refines the same stage-1 clip, so only the refine settings differ.
     "refine": {
         "d28": ("now: denoise 0.28", ["--refine-denoise", "0.28"]),
@@ -63,7 +70,7 @@ SUITES = {
     },
 }
 # Mode switches every variant of a suite shares.
-SUITE_ARGS = {"motion": ["--mode", "motion"], "swap": ["--mode", "swap"], "refine": ["--mode", "swap", "--two-pass"]}
+SUITE_ARGS = {"motion": ["--mode", "motion"], "swap": ["--mode", "swap"], "face": ["--mode", "face"], "refine": ["--mode", "swap", "--two-pass"]}
 
 
 class VramPeak:
@@ -193,16 +200,18 @@ def main():
             if args.size != "0.70mp":
                 cmd += ["--refine-size", args.size]
         else:
-            cmd += ["--video", args.video, "--frames", str(args.frames), "--size", args.size]
+            cmd += ["--video", args.video, "--frames", str(args.frames)]
+            if args.suite != "face":
+                cmd += ["--size", args.size]
         cmd += extra
         alt = "--motion-engine" in extra or "--swap-engine" in extra
         if args.scene_photo and "--motion-engine" in extra:
             cmd += ["--scene-photo", args.scene_photo]
         if args.pose_video and name.startswith("pose"):
             cmd += ["--pose-video", args.pose_video]
-        if args.details and alt:
+        if args.details and (alt or args.suite == "face"):
             cmd += ["--subject-details", args.details]
-        if args.hint and args.suite != "motion":
+        if args.hint and args.suite not in ("motion", "face"):
             cmd += ["--hint", args.hint]
         if args.list:
             print(f"# {name}: {label}\n{shlex.join(cmd)}")

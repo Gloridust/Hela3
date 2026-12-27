@@ -19,6 +19,8 @@ import sys
 
 LORA_MOTION_TRANSFER = "minimax_h3_motion_transfer_v1.0_ref2va.safetensors"
 LORA_BFS_SWAP = "minimax_h3_character_swap_v1.1_ref2va_fro.safetensors"
+LORA_FACE_SWAP = "SS_FaceSwap_MiniMax_H3_REF2VA.safetensors"
+LORA_HEAD_SWAP = "minimax_h3_head_swap_v1.0_r32.safetensors"
 LORA_REFVSR = "taomate_refvsr_adapter.safetensors"
 UPSAMPLER_REFVSR = "taomate_refvsr_upsampler.safetensors"
 LORA_CODECOPSD = "codecopsd_minimax_h3_ref2va.safetensors"
@@ -253,3 +255,69 @@ def build(engine, args, *, tela, video, photo, scene, frames, size, guide, has_a
         cmd += ["--lora", spec]
     cmd += refs + ["--size", f"{w}x{h}", "--frames", str(frames), "--seed", str(args.seed)]
     return cmd, prompt
+
+
+def face_prompt(details=None):
+    who = _details(details, "person")
+    return (f"<Subject 1> is the {who} in <Picture 1>. Close-up video of the same shot with only the face changed: "
+            "the face of <Subject 1> with the exact facial features of <Picture 1>: face shape, eyes, eyelids, eyebrows, nose, "
+            "lips, skin tone, facial hair, and glasses if worn in <Picture 1>. The expression, gaze, blinking, mouth shapes "
+            "and head pose follow the original performance frame by frame. The light, color and focus of the shot fall "
+            "on the new face, and it blends into the original hair, ears and neck. Photorealistic skin, no flicker.")
+
+
+def head_prompt(details=None):
+    """head_swap template of the LoRA author, shortened to its fixed parts; {details} describes the new head."""
+    who = _details(details, "person")
+    return f"""head_swap:
+
+subject_definitions:
+<Subject 1> is the reference head identity from <Picture 1>, including the complete head, facial identity, facial structure, head shape, hairstyle, hairline, skin appearance, proportions, and all distinctive visual features.
+Facial details of <Subject 1>:
+{who}
+<Subject 2> is the original person in <Video 1>, whose body, neck, clothing, pose, motion, timing, and interaction with the environment must remain unchanged.
+<Video 1> is the source video for the target video edit, providing the original body performance, motion, camera movement, framing, timing, lighting, environment, and temporal structure.
+
+summary:
+[video editing + reference generation]
+The target video is an edited version of <Video 1>. Replace only the entire head of <Subject 2> with the reference head identity defined by <Subject 1> from <Picture 1>. Preserve the source video's body, clothing, performance, motion, camera behavior, environment, lighting, timing, and composition.
+
+retention_analysis:
+<Subject 1> (appears throughout the target video): attribute_transfer - the complete head identity from <Picture 1> is transferred consistently onto the body of <Subject 2>.
+<Subject 2> (appears throughout the target video): partially_preserved - body, neck position, clothing, pose, motion and gestures are preserved, while only the original head is replaced.
+<Video 1> (entire target timeline): partially_preserved - only the subject's head appearance is modified.
+
+detailed_description:
+The transferred head follows the original head motion and performance of <Subject 2> throughout <Video 1>, including head rotation, tilt, facial orientation, gaze direction, expression and mouth shapes. Preserve the lighting conditions of <Video 1> on the transferred head. The identity, facial geometry, hairstyle, head size and skin appearance of <Subject 1> remain stable. Prevent identity drift, morphing, texture crawling and flicker.
+
+overall_soundscape:
+Preserve the original audiovisual timing of <Video 1>.
+
+non_diegetic_music:
+N/A"""
+
+
+def build_face(engine, args, *, tela, crop, mask, head, frames, size, base_loras, style, ckpt, ckpt_quant):
+    """Face swap on the steady close-up made by face_track.py; only the masked face is pasted back afterwards."""
+    cmd = [tela, "render", "--checkpoint", ckpt, "--quant", ckpt_quant, "--spark", "on",
+           "--vram-budget", args.vram_budget, "--preview", args.preview]
+    if args.ram_budget:
+        cmd += ["--ram-budget", args.ram_budget]
+    cmd += list(base_loras)
+    refs = ["--ref", f"{head}:0.6mp"]
+    paint = ["--canvas", str(crop), "--mask", f"{mask}:feather=8"]
+    prompt, loras = face_prompt(args.subject_details), []
+    if engine == "repaint":
+        refs += paint + ["--denoise", str(args.face_denoise if args.face_denoise is not None else 0.8)]
+    elif engine == "lora":
+        loras, prompt = [f"{LORA_FACE_SWAP}:1.0:branch"], "Faceswap"
+        refs += ["--ref", str(crop)]
+    elif engine == "lora-mask":
+        loras, prompt = [f"{LORA_FACE_SWAP}:1.0:branch"], "Faceswap"
+        refs += ["--ref", str(crop)] + paint + ["--denoise", str(args.face_denoise if args.face_denoise is not None else 1.0)]
+    else:
+        loras, prompt = [f"{LORA_HEAD_SWAP}:1.0:branch"], head_prompt(args.subject_details)
+        refs += ["--extend", f"{crop}:{frames}:at=0:no-audio:soft"]
+    for spec in loras + list(style):
+        cmd += ["--lora", spec]
+    return cmd + refs + ["--size", f"{size}x{size}", "--frames", str(frames), "--seed", str(args.seed), "--audio", "none"], prompt

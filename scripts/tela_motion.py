@@ -417,9 +417,10 @@ def main():
                     help="location/appearance hint for the corresponding --photo, e.g. 'the man on the left in black' (repeatable)")
     ap.add_argument("--video", "-v", help="dance / motion reference video (becomes <Video 1>)")
     ap.add_argument("--out", "-o", default=None, help="output mp4")
-    ap.add_argument("--mode", choices=["swap", "motion", "outfit", "background"], default="swap",
+    ap.add_argument("--mode", choices=["swap", "motion", "face", "outfit", "background"], default="swap",
                     help="swap = 角色替换（保留视频场景/构图/动作，把人物换成照片人物）；"
                          "motion = 动作迁移（只借视频动作，保留原图人物/服装/环境）；"
+                         "face = 换脸（只换面部，其余像素取自原视频）；"
                          "outfit/background = legacy CLI modes")
     ap.add_argument("--motion-engine", choices=["pose", "ref", "lora"], default="pose",
                     help="motion: pose = skeleton + ControlNet (default, needs ComfyUI); "
@@ -429,6 +430,13 @@ def main():
                     help="swap: ref2va = default; viggle = Viggle Remake Swap checkpoint; "
                          "bfs = BFS Character Swap v1.1 LoRA with guide latents; "
                          "figure = grey-figure motion reference + repaint only the person")
+    ap.add_argument("--face-engine", choices=["repaint", "lora", "lora-mask", "head"], default="repaint",
+                    help="face mode: repaint = redraw the masked face; lora / lora-mask = UntMods FaceSwap LoRA, "
+                         "full close-up or masked; head = BFS Head Swap LoRA")
+    ap.add_argument("--face-pick", choices=["largest", "left", "right", "center"], default="largest",
+                    help="face mode: which face to replace when there are several")
+    ap.add_argument("--face-size", type=int, default=640, help="face mode: side of the square close-up (multiple of 32)")
+    ap.add_argument("--face-denoise", type=float, default=None, help="face mode: repaint 0.8, lora-mask 1.0 by default")
     ap.add_argument("--base-model", default=None,
                     help="Ref2VA checkpoint to use instead of the standard one (same precision as HELA3_VIDEO_DIT), "
                          "e.g. Minimax-h3_Singularity_ref2va_v3_pruned_int8.safetensors")
@@ -554,6 +562,11 @@ def main():
         edit_ref = Path(args.background_photo).expanduser().resolve()
         if not edit_ref.exists():
             sys.exit(f"background photo not found: {edit_ref}")
+    if args.mode == "face":
+        if n_photos != 1:
+            sys.exit("--mode face takes exactly one --photo with a clear face")
+        if args.face_size % 32 or not 256 <= args.face_size <= 1024:
+            sys.exit("--face-size must be a multiple of 32 between 256 and 1024")
     if args.mode == "swap" and n_photos < 1:
         sys.exit("--photo is required in swap mode")
     engine = tela_engines.validate(args, n_photos)
@@ -593,11 +606,11 @@ def main():
     if n_photos > 1:
         defaults = default_hints(n_photos)
         hints = [str(h).strip() or defaults[i] for i, h in enumerate(hints)]
-    if args.mode in ("outfit", "background", "motion"):
+    if args.mode in ("outfit", "background", "motion", "face"):
         hints = [""]
     masked_outfit = (args.mode == "outfit")
     photo = photos[0] if photos else None
-    if args.mode in ("swap", "motion", "outfit", "background") and not args.video:
+    if not args.video:
         sys.exit(f"--video is required in {args.mode} mode")
     video = Path(args.video).expanduser().resolve() if args.video else None
     if video and not video.exists():
@@ -771,8 +784,58 @@ def main():
     if not args.dry_run:
         free_serve_vram()
 
+    def turbo_args():
+        base = ["--lora", f"{LORA_PIKA6}:1.0:branch", "--sampler", "lcm"]
+        if args.preset == "anyflow":
+            base = ["--lora", "none", "--lora", f"{LORA_ANYFLOW}:1.0:branch",
+                    "--sampler", "euler", "--steps", "4", "--shift", "12/3"]
+        elif args.preset == "pika8":
+            base += ["--steps", "8", "--shift", "12/3"]
+        else:
+            base += ["--knots", PIKA_KNOTS]
+        base += ["--cfg", "1.0"]
+        normalize_schedule(base, args)
+        return base
+
+    # ---------------- face swap: only the face changes ----------------
+    if args.mode == "face":
+        frames = args.frames or snap_down_frames(int(vinfo["duration"] * 24))
+        if frames < 5 or (frames - 5) % 17:
+            sys.exit(f"--frames must be 5+17k (39, 73, 124, 243...), got {frames}")
+        here = Path(__file__).resolve().parent
+        mask_py = os.environ.get("TELA_MASK_PYTHON") or default_mask_python()
+        work = Path(tempfile.mkdtemp(prefix=".face-", dir=str(out.parent)))
+        try:
+            head = work / "head.png"
+            rc = run([mask_py, str(here / "person_cutout.py"), str(photo), str(head), "--head"], stage="face-photo")
+            if rc == 2:
+                sys.exit("no clear face in --photo")
+            if rc == 0:
+                rc = run([mask_py, str(here / "face_track.py"), "cut", str(video), str(work), "--frames", str(frames),
+                          "--size", str(args.face_size), "--pick", args.face_pick], stage="face-track")
+                if rc == 2:
+                    sys.exit("no steady face in the video")
+            if rc:
+                sys.exit("preparing the face swap failed")
+            cmd, default_prompt = tela_engines.build_face(
+                args.face_engine, args, tela=TELA, crop=work / "crop.mp4", mask=work / "mask.mp4", head=head,
+                frames=frames, size=args.face_size, base_loras=turbo_args(), style=style_loras(),
+                ckpt=CKPT_VIDEO, ckpt_quant=QUANT_VIDEO)
+            prompt_file = get_prompt(args.prompt, args.prompt_file, default_prompt, ".prompt.txt")
+            face_clip = work / "face.mp4"
+            rc = run(cmd + ["--prompt", "@" + str(prompt_file), "--crf", "8", "-o", str(face_clip)],
+                     env=base_env(), stage=f"face-{args.face_engine}")
+            if rc:
+                sys.exit(rc)
+            if run([mask_py, str(here / "face_track.py"), "paste", str(video), str(work), str(face_clip), str(out),
+                    "--crf", str(args.crf or 14)], stage="face-paste") != 0:
+                sys.exit("pasting the face back failed")
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+        final_out = out
+
     # ---------------- alternative engines (scripts/tela_engines.py) ----------------
-    if engine:
+    elif engine:
         frames = args.frames or snap_down_frames(int(round(vinfo["duration"] * 24)))
         if frames < 5 or (frames - 5) % 17:
             sys.exit(f"--frames must be 5+17k (39, 73, 124, 243...), got {frames}")
@@ -785,17 +848,7 @@ def main():
             W, H = pixels_for(float(size_arg[:-2]), shape["w"], shape["h"])
         else:
             W, H = (int(x) for x in size_arg.lower().split("x"))
-        base = ["--lora", f"{LORA_PIKA6}:1.0:branch", "--sampler", "lcm"]
-        if args.preset == "anyflow":
-            base = ["--lora", "none", "--lora", f"{LORA_ANYFLOW}:1.0:branch",
-                    "--sampler", "euler", "--steps", "4", "--shift", "12/3"]
-        elif args.preset == "pika8":
-            base += ["--steps", "8", "--shift", "12/3"]
-        else:
-            base += ["--knots", PIKA_KNOTS]
-        base += ["--cfg", "1.0"]
-        if engine != "viggle":
-            normalize_schedule(base, args)
+        base = turbo_args() if engine != "viggle" else []
         work = Path(tempfile.mkdtemp(prefix=".engine-", dir=str(out.parent)))
         try:
             guide = work / "guide.mp4"
