@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Prepare an existing ComfyUI for Hela3 motion transfer mode (--mode motion):
+# Only for the older skeleton route of motion transfer; for the bundled workflows use scripts/setup_comfyui.sh.
+# Prepare an existing ComfyUI for it:
 #   - bundle h3_tools (H3LoadVideo) and user/h3/build.py if missing
 #   - clone ComfyUI-VideoHelperSuite if missing (VHS_VideoCombine)
 #   - download the pose model group (SDPose + RT-DETR into ComfyUI/models, INT8 DiT + ControlNet into ~/.tela/models)

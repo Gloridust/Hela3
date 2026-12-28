@@ -30,7 +30,7 @@
     "motion": "动作迁移：INT8 DiT + ControlNet + ComfyUI SDPose/RT-DETR 模型（约 24 GB，需要本机 ComfyUI）",
     "all": "上面所有组（含动作迁移，约 99 GB）",
     "engine": "Tela 0.5.26 可执行文件（官方 GitHub release，cu128/cu134 自动选择）",
-    "lab": "对照测试用：Motion Transfer / BFS 换人 v1.1 / Viggle Remake / CodecOPSD（不在 all 里；Viggle 三种格式选一个：INT4、INT8 或 NVFP4）",
+    "lab": "对照测试用：Motion Transfer / BFS 换人 v1.1 / Viggle Remake / CodecOPSD / Singularity 底模（不在 all 里；Viggle 三种格式选一个：INT4、INT8 或 NVFP4）",
     "upscale": "2 倍视频超分：RelayVSR（快）+ SeedVR2 3B（细节更多），约 9.3 GB，不在 all 里",
     "v2": "新引擎的 LoRA：Motion Transfer v2.0（动作迁移、角色替换）+ Head Swap v1.0（换脸），共约 0.7 GB，需要 INT8 底模，不在 all 里",
     "comfyui": "ComfyUI 工作流 H3 ⓪–⑥ 和短剧 ①②（约 58 GB，其中一部分和默认组共用），不在 all 里",
@@ -909,6 +909,38 @@
       "size": 1264219396,
       "sha256": "64a7ef761bfccbadbaa3da77366aac4185a6c58fa5de5f589b42a65bcc21f161",
       "license": "Apache-2.0"
+    },
+    {
+      "id": "singularity-v3-int8",
+      "title": "Singularity V3 Ref2VA INT8 (community finetune)",
+      "groups": [
+        "lab"
+      ],
+      "root": "tela",
+      "dest": "diffusion_models/Minimax-h3_Singularity_ref2va_v3_pruned_int8.safetensors",
+      "repo": "DataifyResearch/Minimax-h3_Singularity_V3",
+      "rev": "6a071b1cab44c5ace5b611644673683005d42653",
+      "path": "Minimax-h3_Singularity_ref2va_v3_pruned_int8.safetensors",
+      "size": 20967647456,
+      "sha256": "3aa181e678330a715906865a68e6189fcc1202498092e9b98fe2e7eec095230c",
+      "license": "See upstream repo",
+      "note": "--base-model; not compared yet"
+    },
+    {
+      "id": "singularity-v13-int8",
+      "title": "Singularity v1.3 Ref2VA INT8 (community finetune)",
+      "groups": [
+        "lab"
+      ],
+      "root": "tela",
+      "dest": "diffusion_models/Minimax-h3_Singularity_ref2va_Pruned_v1.3_int8.safetensors",
+      "repo": "WarmBloodAban/Minimax-h3_Singularity",
+      "rev": "c3acd74387f9d63eb949b89a0ae931d359a64583",
+      "path": "Minimax-h3_Singularity_ref2va_Pruned_v1.3_int8.safetensors",
+      "size": 20967647456,
+      "sha256": "412a7b126595a958964193f3b42513d7cf2df4196ef04223a0f05e3622949cce",
+      "license": "Apache-2.0",
+      "note": "only for the sample presets default.txt and anyflow2-ref2va.txt of plain `tela render`"
     }
   ],
   "bundled": [

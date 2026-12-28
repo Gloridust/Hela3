@@ -159,7 +159,7 @@ ComfyUI 图片工作流（comfyui/user_h3/api/*_qi.api.json，约 14 GB，禁止
 
 ## lab
 
-对照测试用：Motion Transfer / BFS 换人 v1.1 / Viggle Remake / CodecOPSD（不在 all 里；Viggle 三种格式选一个：INT4、INT8 或 NVFP4）。共 52.4 GB。
+对照测试用：Motion Transfer / BFS 换人 v1.1 / Viggle Remake / CodecOPSD / Singularity 底模（不在 all 里；Viggle 三种格式选一个：INT4、INT8 或 NVFP4）。共 94.3 GB。
 
 | id | 下载 | 大小 | 存放位置 | ModelScope | 许可 |
 |---|---|---:|---|:-:|---|
@@ -172,6 +172,8 @@ ComfyUI 图片工作流（comfyui/user_h3/api/*_qi.api.json，约 14 GB，禁止
 | `refvsr-adapter` | [adapter.safetensors](https://huggingface.co/TaoLiveAIGC/TaoMate-RefVSR/resolve/af5609462769ef88096229319e75963ed65e4c79/adapter.safetensors) | 2.5 GB | `TELA/loras/taomate_refvsr_adapter.safetensors` | [✓](https://modelscope.cn/models/TaoLiveAIGC/TaoMate-RefVSR/resolve/master/adapter.safetensors) | MiniMax-H3 Community License (see the TaoMate-RefVSR repo) |
 | `refvsr-upsampler` | [upsampler.safetensors](https://huggingface.co/TaoLiveAIGC/TaoMate-RefVSR/resolve/af5609462769ef88096229319e75963ed65e4c79/upsampler.safetensors) | 1.4 GB | `TELA/latent_upscale_models/taomate_refvsr_upsampler.safetensors` | [✓](https://modelscope.cn/models/TaoLiveAIGC/TaoMate-RefVSR/resolve/master/upsampler.safetensors) | MiniMax-H3 Community License (see the TaoMate-RefVSR repo) |
 | `untmods-faceswap-lora` | [SS_FaceSwap_MiniMax_H3_REF2VA.safetensors](https://huggingface.co/UntMods/FaceSwap_MiniMaxH3_REF2VA/resolve/b2a5823ca64bc78d91725fbfcc576095bfceb764/SS_FaceSwap_MiniMax_H3_REF2VA.safetensors) | 66 MB | `TELA/loras/SS_FaceSwap_MiniMax_H3_REF2VA.safetensors` |  | apache-2.0 |
+| `singularity-v3-int8` | [Minimax-h3_Singularity_ref2va_v3_pruned_int8.safetensors](https://huggingface.co/DataifyResearch/Minimax-h3_Singularity_V3/resolve/6a071b1cab44c5ace5b611644673683005d42653/Minimax-h3_Singularity_ref2va_v3_pruned_int8.safetensors) | 21.0 GB | `TELA/diffusion_models/Minimax-h3_Singularity_ref2va_v3_pruned_int8.safetensors` |  | See upstream repo |
+| `singularity-v13-int8` | [Minimax-h3_Singularity_ref2va_Pruned_v1.3_int8.safetensors](https://huggingface.co/WarmBloodAban/Minimax-h3_Singularity/resolve/c3acd74387f9d63eb949b89a0ae931d359a64583/Minimax-h3_Singularity_ref2va_Pruned_v1.3_int8.safetensors) | 21.0 GB | `TELA/diffusion_models/Minimax-h3_Singularity_ref2va_Pruned_v1.3_int8.safetensors` |  | Apache-2.0 |
 
 ## 可选模块（Sentinel7/h3）
 
