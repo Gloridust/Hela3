@@ -560,8 +560,11 @@ def main():
         if path is None:
             path = tela_modules.local_path(mod)  # dry-run: planned location
         module_loras.append(f"{path}:{weight:g}:{scope}")
-        if mod.get("auto_trigger") and mod.get("trigger") and not args.no_module_triggers:
-            module_triggers.append(mod["trigger"].strip())
+        trig = str(mod.get("trigger") or "").strip()
+        if trig.lower() in ("none", "null", "n/a", "-"):
+            trig = ""
+        if mod.get("auto_trigger") and trig and not args.no_module_triggers:
+            module_triggers.append(trig)
         print(f"[module] {mod['id']} {mod['label']} weight={weight:g} scope={scope}", flush=True)
 
     def write_prompt(text, suffix):

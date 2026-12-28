@@ -86,6 +86,8 @@ def extract_meta(md):
     m = re.search(r"\*\*Trigger Words?\*\*\s*:?\s*(.+?)(?:\n\s*\n|\n\*\*|\Z)", md, re.S | re.I)
     if m:
         trigger = re.sub(r"\s+", " ", m.group(1)).strip().strip("*` ")
+        if trigger.lower() in ("none", "null", "n/a", "-"):
+            trigger = ""
     weight = 0.8
     for pat in (
         r"recommended\s+(?:weight|strength)[^\d]{0,20}(\d(?:\.\d+)?)\s*[–\-~to]+\s*(\d(?:\.\d+)?)",
