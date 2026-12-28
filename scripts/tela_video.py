@@ -94,7 +94,7 @@ def main():
         if w % 32 or h % 32:
             sys.exit("--size WxH needs multiples of 32")
     else:
-        w, h = dimensions(ratio or aspect or done["aspect_ratio"] or "16:9", float(args.size.lower().removesuffix("mp")) * 1024 ** 2)
+        w, h = dimensions(ratio or aspect or done["aspect_ratio"] or (picture_ratio(images[0]) if images else "16:9"), float(args.size.lower().removesuffix("mp")) * 1024 ** 2)
     prompt_file = out.with_suffix(".prompt.txt")
     prompt_file.write_text(done["prompt"], encoding="utf-8")
     print(f"[prompt] {done['by']} · {w}x{h} · {frames} frames\n{done['prompt']}", flush=True)

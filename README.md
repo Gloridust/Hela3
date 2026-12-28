@@ -105,7 +105,8 @@ tela-image "秋天公园长椅上，米色风衣，笑得很开心" --recipe por
 
 # 视频（默认 5 秒，带环境声和音乐）
 tela-video "清晨的海边，一只柯基追着浪花跑，跑到镜头前抖了抖身上的水"
-tela-video "她把头发别到耳后，转身走开几步，回头对镜头笑" --image person.jpg      # 图片是第一帧；再加一张 --image 就是最后一帧
+tela-video "她把头发别到耳后，转身走开几步，回头对镜头笑" --image person.jpg      # 图片是第一帧
+tela-video "她合上书，抬头微笑" --mode i2v --image start.jpg --image end.jpg             # 指定第一帧和最后一帧
 tela-video "她穿着图2的外套走进图3的书店，抽出一本书翻开看" --mode r2v --image person.jpg --image jacket.jpg --image shop.jpg
 ```
 
