@@ -1645,7 +1645,7 @@ def main():
                   "crop='if(lt(iw,ih),iw,min(iw,trunc(ih*16/9/2)*2))':'if(lt(iw,ih),min(ih,trunc(iw*16/9/2)*2),ih)',"
                   "cas=0.35,noise=c0s=4:c1s=2:allf=t+u,scale=out_color_matrix=bt709")
             fcmd = ["ffmpeg", "-y", "-i", str(final_out), "-vf", vf,
-                    "-c:v", "libx264", "-crf", "17", "-preset", "slow", "-profile:v", "high", "-g", "48",
+                    "-c:v", "libx264", "-crf", "17", "-preset", "medium", "-profile:v", "high", "-g", "48",
                     "-aq-mode", "3", "-pix_fmt", "yuv420p", "-color_range", "tv", "-colorspace", "bt709",
                     "-color_primaries", "bt709", "-color_trc", "bt709",
                     "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(phone_out)]
