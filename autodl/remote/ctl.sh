@@ -301,8 +301,10 @@ setup_llm() { # conda_channel. Ollama from conda-forge (GitHub is unusable here)
   start_llm
   for i in $(seq 1 20); do curl -sf -m 2 http://127.0.0.1:11434/api/version >/dev/null && break; sleep 0.5; done
   if OLLAMA_HOST=127.0.0.1:11434 "$LLM_DIR/env/bin/ollama" list | grep -qF "$model"; then say "  已安装"; return; fi
-  for i in 1 2 3 4 5; do
+  say "  下载 $model（约 6.6 GB，断了会接着下）"
+  for i in $(seq 1 40); do # the registry often drops connections from here; finished parts are kept
     if OLLAMA_HOST=127.0.0.1:11434 "$LLM_DIR/env/bin/ollama" pull "$model" >>"$LOGS/setup-llm.log" 2>&1; then say "  已安装 $model"; return; fi
+    sleep 5
   done
   say "  $model 没下载下来；不影响使用，提示词会改用内置模板。可以重新执行 setup"
 }
