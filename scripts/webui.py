@@ -72,6 +72,10 @@ class Draining(Exception):
     pass
 
 
+class BadRequest(ValueError):
+    """The request cannot be queued; the text says why, for the person who sent it."""
+
+
 def check_drain():
     if DRAIN_FILE.exists():
         raise Draining("服务器正在更新或准备关机，暂不接收新任务，请稍后再试")
@@ -324,13 +328,9 @@ def ensure_comfyui(job_id):
     if comfyui_up():
         return False
     update_job(job_id, save=True, stage="启动动作提取器（ComfyUI）")
-    append_log(job_id, "\n[webui] ComfyUI 未运行，尝试启动 ~/bin/comfyui-h3.sh start ...\n")
-    if os.path.exists(COMFYUI_CTL):
-        cmd = [COMFYUI_CTL, "start"]
-    else:
-        cmd = ["bash", "-lc", "~/bin/comfyui-h3.sh start"]
+    append_log(job_id, f"\n[webui] ComfyUI 未运行，尝试启动 {COMFYUI_CTL} start ...\n")
     try:
-        subprocess.run(cmd, capture_output=True, text=True, timeout=90)
+        subprocess.run([COMFYUI_CTL, "start"], capture_output=True, text=True, timeout=100)
     except Exception as e:
         raise RuntimeError(f"启动 ComfyUI 失败：{e}")
     for _ in range(60):
@@ -338,7 +338,7 @@ def ensure_comfyui(job_id):
             append_log(job_id, "[webui] ComfyUI ready\n")
             return True
         time.sleep(1.5)
-    raise RuntimeError("动作骨架提取器启动超时（ComfyUI 8188 不可达；可手动运行 ~/bin/comfyui-h3.sh start）")
+    raise RuntimeError(f"动作骨架提取器启动超时（ComfyUI 8188 不可达；可手动运行 {COMFYUI_CTL} start）")
 
 
 def free_comfyui():
@@ -357,8 +357,7 @@ def free_comfyui():
 def stop_comfyui(job_id):
     update_job(job_id, save=True, stage="关闭动作提取器释放显存")
     try:
-        cmd = [COMFYUI_CTL, "stop"] if os.path.exists(COMFYUI_CTL) else ["bash", "-lc", "~/bin/comfyui-h3.sh stop"]
-        subprocess.run(cmd, capture_output=True, text=True, timeout=45)
+        subprocess.run([COMFYUI_CTL, "stop"], capture_output=True, text=True, timeout=45)
     except Exception as e:
         append_log(job_id, f"\n[webui] 关闭 ComfyUI 失败（不影响任务）：{e}\n")
 
@@ -1032,6 +1031,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json({"ok": True})
                 return
             self.send_error_json(404, "not found")
+        except BadRequest as e:
+            self.send_error_json(400, str(e))
         except Draining as e:
             self.close_connection = True
             self.send_error_json(503, str(e))
@@ -1098,277 +1099,235 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(body, dict):
             self.send_error_json(400, "请求体必须是对象")
             return
-        body = {k: v for k, v in body.items() if v is not None}  # null means "use the default", like leaving it out
-        if (body.get("kind") or "video") == "image":
-            self.handle_create_image_job(body)
-            return
-        mode = body.get("mode", "swap")
-        if mode in CREATE_MODES:
-            self.handle_create_video_job(body, mode)
-            return
-        if mode not in ("swap", "motion", "face", "upscale", "two-pass", "outfit", "background"):
-            self.send_error_json(400, "mode 必须是 t2v / i2v / r2v / motion / swap / face / upscale")
-            return
-        raw_photos = body.get("photos") or []
-        if not isinstance(raw_photos, list):
-            self.send_error_json(400, "photos 必须是数组")
-            return
-        if mode == "background":
-            if raw_photos:
-                self.send_error_json(400, "背景替换会保留视频原人物，不需要人物照片（要用照片换人请用角色迁移/换人）")
-                return
-        elif mode == "outfit":
-            if raw_photos:
-                self.send_error_json(400, "人物换装只换衣服并保留视频原人物，不需要人物照片（要换人请用角色迁移/换人）")
-                return
-        elif mode == "upscale":
-            if raw_photos:
-                self.send_error_json(400, "视频超分不需要照片")
-                return
-        elif mode == "face":
-            if len(raw_photos) != 1:
-                self.send_error_json(400, "换脸需要 1 张清晰的人脸照片")
-                return
-            if not (models_dir() / "loras" / tela_engines.LORA_HEAD_SWAP).exists():
-                self.send_error_json(400, "换脸模型还没下载：python3 download_models.py v2 --yes")
-                return
-        elif mode == "motion":
-            if len(raw_photos) != 1:
-                self.send_error_json(400, "动作迁移需要 1 张参考图片（保留原图的人物、服装和场景）")
-                return
-        else:
-            if not (1 <= len(raw_photos) <= 4):
-                self.send_error_json(400, "需要 1–4 张人物照片")
-                return
-        photos = []
-        for ph in raw_photos:
-            meta = upload_meta((ph or {}).get("upload_id"))
-            if not meta or meta.get("kind") != "photo":
-                self.send_error_json(400, "人物照片上传无效")
-                return
-            hint = "" if mode == "motion" else str((ph or {}).get("hint") or "").strip()[:300]
-            photos.append({"upload_id": meta["id"], "name": meta["name"], "path": meta["path"], "hint": hint})
-        mode_ref = None
-        if mode in ("outfit", "background"):
-            ref_key = "outfit_upload_id" if mode == "outfit" else "background_upload_id"
-            ref_meta = upload_meta(body.get(ref_key))
-            if not ref_meta or ref_meta.get("kind") != "photo":
-                self.send_error_json(400, "请上传服装参考图" if mode == "outfit" else "请上传背景参考图")
-                return
-            mode_ref = {"upload_id": ref_meta["id"], "name": ref_meta["name"], "path": ref_meta["path"]}
-        vid_meta = upload_meta(body.get("video_upload_id"))
-        if not vid_meta or vid_meta.get("kind") != "video":
-            self.send_error_json(400, "请上传视频")
-            return
-        video = {"upload_id": vid_meta["id"], "name": vid_meta["name"], "path": vid_meta["path"]}
-        preset = body.get("preset") or ""
-        if preset not in ("", "pika", "pika8", "anyflow"):
-            self.send_error_json(400, "preset 无效")
-            return
-        look = body.get("look") or "real"
-        if look not in ("natural", "real", "tiktok"):
-            self.send_error_json(400, "look 无效")
-            return
-        raw_size = body.get("size", DEFAULT_SIZE)
-        size = str(DEFAULT_SIZE if raw_size is None else raw_size).strip()
-        if size and not re.fullmatch(r"(\d+(\.\d+)?mp|\d{2,4}x\d{2,4})", size):
-            self.send_error_json(400, "size 格式应为 0.70mp 或 720x1280")
-            return
-        refine_size = str(body.get("refine_size") or "").strip()
-        if refine_size and not re.fullmatch(r"(\d+(\.\d+)?mp|\d{2,4}x\d{2,4})", refine_size):
-            self.send_error_json(400, "refine_size 格式无效")
-            return
-        frames = body.get("frames")
-        if frames in ("", None):
-            frames = None
-        else:
-            try:
-                frames = int(frames)
-            except Exception:
-                self.send_error_json(400, "帧数必须是整数")
-                return
-            if frames < 5 or frames > 2000:
-                self.send_error_json(400, "帧数需在 5–2000 之间")
-                return
-            if mode in ("motion", "face") and frames > 651:
-                self.send_error_json(400, "单段上限 651 帧（约 27 秒），请把视频时长选短一些")
-                return
+        self.send_json(create_job(body))
+
+
+def create_job(body, extra=None):
+    """Check a request in the format of POST /api/jobs and queue it; BadRequest says what is wrong with it.
+
+    extra goes into the job as it is (api_compat.py keeps the original request and the wanted output size there)."""
+    body = {k: v for k, v in body.items() if v is not None}  # null means "use the default", like leaving it out
+    if (body.get("kind") or "video") == "image":
+        return create_image_job(body, extra)
+    mode = body.get("mode", "swap")
+    if mode in CREATE_MODES:
+        return create_video_job(body, mode, extra)
+    if mode not in ("swap", "motion", "face", "upscale", "two-pass", "outfit", "background"):
+        raise BadRequest("mode 必须是 t2v / i2v / r2v / motion / swap / face / upscale")
+    raw_photos = body.get("photos") or []
+    if not isinstance(raw_photos, list):
+        raise BadRequest("photos 必须是数组")
+    if mode == "background":
+        if raw_photos:
+            raise BadRequest("背景替换会保留视频原人物，不需要人物照片（要用照片换人请用角色迁移/换人）")
+    elif mode == "outfit":
+        if raw_photos:
+            raise BadRequest("人物换装只换衣服并保留视频原人物，不需要人物照片（要换人请用角色迁移/换人）")
+    elif mode == "upscale":
+        if raw_photos:
+            raise BadRequest("视频超分不需要照片")
+    elif mode == "face":
+        if len(raw_photos) != 1:
+            raise BadRequest("换脸需要 1 张清晰的人脸照片")
+        if not (models_dir() / "loras" / tela_engines.LORA_HEAD_SWAP).exists():
+            raise BadRequest("换脸模型还没下载：python3 download_models.py v2 --yes")
+    elif mode == "motion":
+        if len(raw_photos) != 1:
+            raise BadRequest("动作迁移需要 1 张参考图片（保留原图的人物、服装和场景）")
+    else:
+        if not (1 <= len(raw_photos) <= 4):
+            raise BadRequest("需要 1–4 张人物照片")
+    photos = []
+    for ph in raw_photos:
+        meta = upload_meta((ph or {}).get("upload_id"))
+        if not meta or meta.get("kind") != "photo":
+            raise BadRequest("人物照片上传无效")
+        hint = "" if mode == "motion" else str((ph or {}).get("hint") or "").strip()[:300]
+        photos.append({"upload_id": meta["id"], "name": meta["name"], "path": meta["path"], "hint": hint})
+    mode_ref = None
+    if mode in ("outfit", "background"):
+        ref_key = "outfit_upload_id" if mode == "outfit" else "background_upload_id"
+        ref_meta = upload_meta(body.get(ref_key))
+        if not ref_meta or ref_meta.get("kind") != "photo":
+            raise BadRequest("请上传服装参考图" if mode == "outfit" else "请上传背景参考图")
+        mode_ref = {"upload_id": ref_meta["id"], "name": ref_meta["name"], "path": ref_meta["path"]}
+    vid_meta = upload_meta(body.get("video_upload_id"))
+    if not vid_meta or vid_meta.get("kind") != "video":
+        raise BadRequest("请上传视频")
+    video = {"upload_id": vid_meta["id"], "name": vid_meta["name"], "path": vid_meta["path"]}
+    preset = body.get("preset") or ""
+    if preset not in ("", "pika", "pika8", "anyflow"):
+        raise BadRequest("preset 无效")
+    look = body.get("look") or "real"
+    if look not in ("natural", "real", "tiktok"):
+        raise BadRequest("look 无效")
+    raw_size = body.get("size", DEFAULT_SIZE)
+    size = str(DEFAULT_SIZE if raw_size is None else raw_size).strip()
+    if size and not re.fullmatch(r"(\d+(\.\d+)?mp|\d{2,4}x\d{2,4})", size):
+        raise BadRequest("size 格式应为 0.70mp 或 720x1280")
+    refine_size = str(body.get("refine_size") or "").strip()
+    if refine_size and not re.fullmatch(r"(\d+(\.\d+)?mp|\d{2,4}x\d{2,4})", refine_size):
+        raise BadRequest("refine_size 格式无效")
+    frames = body.get("frames")
+    if frames in ("", None):
+        frames = None
+    else:
         try:
-            seed = int(body.get("seed", 1489))
+            frames = int(frames)
         except Exception:
-            self.send_error_json(400, "seed 必须是整数")
-            return
-        prompt = str(body.get("prompt") or "").strip()[:8000]
-        background_desc = str(body.get("background_desc") or "").strip()[:600] if mode == "background" else ""
-        phone = bool(body.get("phone", True)) and mode != "upscale"
-        face_fix = bool(body.get("face_fix", True))
-        # Left out: same default as the form. "" or "none" switches it off.
-        upscale = str(body.get("upscale", "relayvsr" if mode != "two-pass" and "relayvsr" in ready_upscalers() else ""))
-        upscale = "" if upscale == "none" else upscale
-        if mode == "upscale" and not upscale:
-            upscale = "relayvsr"
-        if upscale not in ("", "relayvsr", "seedvr2"):
-            self.send_error_json(400, "upscale 无效")
-            return
-        if upscale and upscale not in ready_upscalers():
-            self.send_error_json(400, "超分模型还没下载：python3 download_models.py upscale --yes")
-            return
-        face_pick = str(body.get("face_pick") or "largest")
-        if face_pick not in ("largest", "left", "right", "center"):
-            self.send_error_json(400, "face_pick 无效")
-            return
-        engine = "classic" if body.get("engine") == "classic" else "auto"
-        if mode == "motion" and engine == "auto" and preset != "anyflow" and job_engine({"mode": mode, "preset": preset}) != "ref-v2":
-            # Without the Motion Transfer LoRA the result may not follow the video at all; never pick that silently.
-            self.send_error_json(400, "动作迁移模型还没下载：python3 download_models.py best --yes（旧的骨架方案经常不跟动作，"
-                                      "确实要用就在高级设置里勾选「使用旧方案」）")
-            return
-        sequential_swap = bool(body.get("sequential_swap", len(photos) > 1))
-        raw_modules = body.get("modules") or []
-        if not isinstance(raw_modules, list) or len(raw_modules) > 8:
-            self.send_error_json(400, "模块最多选 8 个")
-            return
-        accept_nsfw = bool(body.get("accept_nsfw_modules", False))
-        modules = []
-        seen_mods = set()
-        for item in raw_modules:
-            if isinstance(item, str):
-                item = {"id": item}
-            if not isinstance(item, dict):
-                self.send_error_json(400, "模块参数格式错误")
-                return
-            try:
-                mod = tela_modules.find_module(str(item.get("id") or ""))
-            except KeyError as e:
-                self.send_error_json(400, str(e).strip("'"))
-                return
-            if mod["id"] in seen_mods:
-                self.send_error_json(400, f"模块重复：{mod['label']}")
-                return
-            seen_mods.add(mod["id"])
-            if mod.get("nsfw") and not accept_nsfw:
-                self.send_error_json(400, f"成人向模块「{mod['label']}」需要先勾选确认")
-                return
-            if not tela_modules.is_downloaded(mod):
-                self.send_error_json(400, f"模块「{mod['label']}」尚未下载完成")
-                return
-            try:
-                mw = float(item.get("weight", mod.get("weight", 0.8)))
-            except Exception:
-                self.send_error_json(400, "模块权重必须是数字")
-                return
-            if not (0.05 <= mw <= 1.5):
-                self.send_error_json(400, "模块权重需在 0.05–1.5 之间")
-                return
-            modules.append({
-                "id": mod["id"], "label": mod["label"], "name": mod["name"],
-                "weight": round(mw, 3), "nsfw": bool(mod.get("nsfw")),
-            })
-        module_triggers = bool(body.get("module_triggers", True))
-        p = {
-            "kind": "video",
-            "photos": photos, "video": video, "mode": mode, "preset": preset, "look": look,
-            "size": size, "frames": frames, "seed": seed, "phone": phone, "prompt": prompt,
-            "refine_size": refine_size, "modules": modules, "module_triggers": module_triggers,
-            "mode_ref": mode_ref, "background_desc": background_desc, "face_fix": face_fix,
-            "sequential_swap": sequential_swap, "upscale": upscale, "face_pick": face_pick, "engine": engine,
-        }
-        self.send_json(enqueue_job(p))
-
-    def pictures(self, items):
-        """Uploads named by a list of ids or {"upload_id": id}; None (and an error reply) when one is not usable."""
-        found = []
-        for item in items if isinstance(items, list) else [None]:
-            meta = upload_meta(item.get("upload_id") if isinstance(item, dict) else item)
-            if not meta or meta.get("kind") != "photo":
-                self.send_error_json(400, "图片上传无效")
-                return None
-            found.append({"upload_id": meta["id"], "name": meta["name"], "path": meta["path"], "hint": ""})
-        return found
-
-    def common_create_fields(self, body, looks):
-        """prompt, aspect, look, seed and expand, shared by picture and video creation; None after an error reply."""
+            raise BadRequest("帧数必须是整数")
+        if frames < 5 or frames > 2000:
+            raise BadRequest("帧数需在 5–2000 之间")
+        if mode in ("motion", "face") and frames > 651:
+            raise BadRequest("单段上限 651 帧（约 27 秒），请把视频时长选短一些")
+    try:
+        seed = int(body.get("seed", 1489))
+    except Exception:
+        raise BadRequest("seed 必须是整数")
+    prompt = str(body.get("prompt") or "").strip()[:8000]
+    background_desc = str(body.get("background_desc") or "").strip()[:600] if mode == "background" else ""
+    phone = bool(body.get("phone", True)) and mode != "upscale"
+    face_fix = bool(body.get("face_fix", True))
+    # Left out: same default as the form. "" or "none" switches it off.
+    upscale = str(body.get("upscale", "relayvsr" if mode != "two-pass" and "relayvsr" in ready_upscalers() else ""))
+    upscale = "" if upscale == "none" else upscale
+    if mode == "upscale" and not upscale:
+        upscale = "relayvsr"
+    if upscale not in ("", "relayvsr", "seedvr2"):
+        raise BadRequest("upscale 无效")
+    if upscale and upscale not in ready_upscalers():
+        raise BadRequest("超分模型还没下载：python3 download_models.py upscale --yes")
+    face_pick = str(body.get("face_pick") or "largest")
+    if face_pick not in ("largest", "left", "right", "center"):
+        raise BadRequest("face_pick 无效")
+    engine = "classic" if body.get("engine") == "classic" else "auto"
+    if mode == "motion" and engine == "auto" and preset != "anyflow" and job_engine({"mode": mode, "preset": preset}) != "ref-v2":
+        # Without the Motion Transfer LoRA the result may not follow the video at all; never pick that silently.
+        raise BadRequest("动作迁移模型还没下载：python3 download_models.py best --yes（旧的骨架方案经常不跟动作，"
+                                  "确实要用就在高级设置里勾选「使用旧方案」）")
+    sequential_swap = bool(body.get("sequential_swap", len(photos) > 1))
+    raw_modules = body.get("modules") or []
+    if not isinstance(raw_modules, list) or len(raw_modules) > 8:
+        raise BadRequest("模块最多选 8 个")
+    accept_nsfw = bool(body.get("accept_nsfw_modules", False))
+    modules = []
+    seen_mods = set()
+    for item in raw_modules:
+        if isinstance(item, str):
+            item = {"id": item}
+        if not isinstance(item, dict):
+            raise BadRequest("模块参数格式错误")
         try:
-            seed = int(body.get("seed", 1489))
-        except (TypeError, ValueError):
-            self.send_error_json(400, "seed 必须是整数")
-            return None
-        aspect, look = str(body.get("aspect") or "auto"), str(body.get("look") or "auto")
-        if aspect not in ("auto", *prompt_expand.RATIOS):
-            self.send_error_json(400, "aspect 必须是 auto 或 " + " / ".join(prompt_expand.RATIOS))
-            return None
-        if look not in looks:
-            self.send_error_json(400, "look 必须是 " + " / ".join(looks))
-            return None
-        return {"prompt": str(body.get("prompt") or "").strip()[:8000], "aspect": aspect, "look": look, "seed": seed,
-                "expand": bool(body.get("expand", True))}
-
-    def handle_create_video_job(self, body, mode):
-        p = self.common_create_fields(body, ("auto", "real", "natural"))
-        photos = self.pictures(body.get("photos") or []) if p else None
-        if photos is None:
-            return
-        low, high = CREATE_MODES[mode]
-        if not low <= len(photos) <= high:
-            self.send_error_json(400, {"t2v": "文字生成视频不需要图片", "i2v": "图片生成视频需要 1 张首帧图（可再加 1 张尾帧图）",
-                                       "r2v": f"参考生成视频需要 1–{high} 张参考图"}[mode])
-            return
-        if not p["prompt"]:
-            self.send_error_json(400, "请用一句话说明视频里发生什么")
-            return
+            mod = tela_modules.find_module(str(item.get("id") or ""))
+        except KeyError as e:
+            raise BadRequest(str(e).strip("'"))
+        if mod["id"] in seen_mods:
+            raise BadRequest(f"模块重复：{mod['label']}")
+        seen_mods.add(mod["id"])
+        if mod.get("nsfw") and not accept_nsfw:
+            raise BadRequest(f"成人向模块「{mod['label']}」需要先勾选确认")
+        if not tela_modules.is_downloaded(mod):
+            raise BadRequest(f"模块「{mod['label']}」尚未下载完成")
         try:
-            seconds = float(body.get("seconds", 5))
-        except (TypeError, ValueError):
-            seconds = 0
-        if not 2 <= seconds <= tela_video.MAX_SECONDS:
-            self.send_error_json(400, f"seconds 需在 2–{tela_video.MAX_SECONDS} 之间")
-            return
-        size = str(body.get("size") or "").strip().lower()
-        if size and not re.fullmatch(r"(0\.\d+|1(\.\d+)?)mp|\d{3,4}x\d{3,4}", size):
-            self.send_error_json(400, "size 格式应为 0.90mp 或 1280x736")
-            return
-        upscale = str(body.get("upscale", "relayvsr" if "relayvsr" in ready_upscalers() else "none")) or "none"
-        if upscale != "none" and upscale not in ready_upscalers():
-            self.send_error_json(400, "超分模型还没下载：python3 download_models.py upscale --yes")
-            return
-        if not tela_video.ready():
-            self.send_error_json(400, "视频模型还没下载：python3 download_models.py best --yes")
-            return
-        self.send_json(enqueue_job({**p, "kind": "video", "mode": mode, "photos": photos, "video": None, "seconds": seconds, "size": size,
-                                    "upscale": "" if upscale == "none" else upscale, "phone": bool(body.get("phone", False)),
-                                    "silent": bool(body.get("silent", False))}))
+            mw = float(item.get("weight", mod.get("weight", 0.8)))
+        except Exception:
+            raise BadRequest("模块权重必须是数字")
+        if not (0.05 <= mw <= 1.5):
+            raise BadRequest("模块权重需在 0.05–1.5 之间")
+        modules.append({
+            "id": mod["id"], "label": mod["label"], "name": mod["name"],
+            "weight": round(mw, 3), "nsfw": bool(mod.get("nsfw")),
+        })
+    module_triggers = bool(body.get("module_triggers", True))
+    p = {
+        "kind": "video",
+        "photos": photos, "video": video, "mode": mode, "preset": preset, "look": look,
+        "size": size, "frames": frames, "seed": seed, "phone": phone, "prompt": prompt,
+        "refine_size": refine_size, "modules": modules, "module_triggers": module_triggers,
+        "mode_ref": mode_ref, "background_desc": background_desc, "face_fix": face_fix,
+        "sequential_swap": sequential_swap, "upscale": upscale, "face_pick": face_pick, "engine": engine,
+    }
+    return enqueue_job({**p, **(extra or {})})
 
-    def handle_create_image_job(self, body):
-        p = self.common_create_fields(body, ("auto", "real", "natural", "tiktok"))
-        refs = self.pictures(body.get("refs") or []) if p else None
-        if refs is None:
-            return
-        preset = body.get("preset") or ("free" if refs else "t2i")
-        limits = {"t2i": (0, 0), "free": (1, tela_image.MAX_REFS), **{k: v[0] for k, v in tela_image.RECIPES.items()}}
-        if preset not in limits:
-            self.send_error_json(400, "图片 preset 必须是 " + " / ".join(limits))
-            return
-        low, high = limits[preset]
-        if not low <= len(refs) <= high:
-            self.send_error_json(400, {"t2i": "文生图不需要参考图", "portrait": "写真需要 1 张人物照", "outfit": "换装需要 2 张图：人物照 + 服装图",
-                                       "background": "换背景需要 2 张图：主体照片 + 背景图", "free": f"需要 1–{high} 张参考图"}[preset])
-            return
-        if not p["prompt"] and preset in ("t2i", "free"):
-            self.send_error_json(400, "请用一句话描述想要的画面")
-            return
-        quality = body.get("quality") or "hd"
-        if quality not in tela_image.QUALITY:
-            self.send_error_json(400, "quality 必须是 hd 或 fast")
-            return
-        size = str(body.get("size") or "").strip().lower()
-        if size:
-            m = re.fullmatch(r"(\d{3,4})x(\d{3,4})", size)
-            w, h = (int(m.group(1)), int(m.group(2))) if m else (0, 0)
-            if not m or w % 32 or h % 32 or min(w, h) < 256 or max(w, h) > tela_image.MAX_SIDE or w * h > 17_000_000:
-                self.send_error_json(400, f"size 格式为 WxH：32 的倍数，每边 256–{tela_image.MAX_SIDE}，总共不超过约 1700 万像素")
-                return
-        self.send_json(enqueue_job({**p, "kind": "image", "mode": "ref" if refs else "t2i", "preset": preset, "refs": refs,
-                                    "quality": quality, "size": size}))
+
+def pictures(items):
+    """Uploads named by a list of ids or {"upload_id": id}."""
+    found = []
+    for item in items if isinstance(items, list) else [None]:
+        meta = upload_meta(item.get("upload_id") if isinstance(item, dict) else item)
+        if not meta or meta.get("kind") != "photo":
+            raise BadRequest("图片上传无效")
+        found.append({"upload_id": meta["id"], "name": meta["name"], "path": meta["path"], "hint": ""})
+    return found
+
+
+def common_create_fields(body, looks):
+    """prompt, aspect, look, seed and expand, shared by picture and video creation."""
+    try:
+        seed = int(body.get("seed", 1489))
+    except (TypeError, ValueError):
+        raise BadRequest("seed 必须是整数")
+    aspect, look = str(body.get("aspect") or "auto"), str(body.get("look") or "auto")
+    if aspect not in ("auto", *prompt_expand.RATIOS):
+        raise BadRequest("aspect 必须是 auto 或 " + " / ".join(prompt_expand.RATIOS))
+    if look not in looks:
+        raise BadRequest("look 必须是 " + " / ".join(looks))
+    return {"prompt": str(body.get("prompt") or "").strip()[:8000], "aspect": aspect, "look": look, "seed": seed,
+            "expand": bool(body.get("expand", True))}
+
+
+def create_video_job(body, mode, extra=None):
+    p = common_create_fields(body, ("auto", "real", "natural"))
+    photos = pictures(body.get("photos") or [])
+    low, high = CREATE_MODES[mode]
+    if not low <= len(photos) <= high:
+        raise BadRequest({"t2v": "文字生成视频不需要图片", "i2v": "图片生成视频需要 1 张首帧图（可再加 1 张尾帧图）",
+                          "r2v": f"参考生成视频需要 1–{high} 张参考图"}[mode])
+    if not p["prompt"]:
+        raise BadRequest("请用一句话说明视频里发生什么")
+    try:
+        seconds = float(body.get("seconds", 5))
+    except (TypeError, ValueError):
+        seconds = 0
+    if not 2 <= seconds <= tela_video.MAX_SECONDS:
+        raise BadRequest(f"seconds 需在 2–{tela_video.MAX_SECONDS} 之间")
+    size = str(body.get("size") or "").strip().lower()
+    if size and not re.fullmatch(r"(0\.\d+|1(\.\d+)?)mp|\d{3,4}x\d{3,4}", size):
+        raise BadRequest("size 格式应为 0.90mp 或 1280x736")
+    upscale = str(body.get("upscale", "relayvsr" if "relayvsr" in ready_upscalers() else "none")) or "none"
+    if upscale != "none" and upscale not in ready_upscalers():
+        raise BadRequest("超分模型还没下载：python3 download_models.py upscale --yes")
+    if not tela_video.ready():
+        raise BadRequest("视频模型还没下载：python3 download_models.py best --yes")
+    return enqueue_job({**p, "kind": "video", "mode": mode, "photos": photos, "video": None, "seconds": seconds, "size": size,
+                        "upscale": "" if upscale == "none" else upscale, "phone": bool(body.get("phone", False)),
+                        "silent": bool(body.get("silent", False)), **(extra or {})})
+
+
+def create_image_job(body, extra=None):
+    p = common_create_fields(body, ("auto", "real", "natural", "tiktok"))
+    refs = pictures(body.get("refs") or [])
+    preset = body.get("preset") or ("free" if refs else "t2i")
+    limits = {"t2i": (0, 0), "free": (1, tela_image.MAX_REFS), **{k: v[0] for k, v in tela_image.RECIPES.items()}}
+    if preset not in limits:
+        raise BadRequest("图片 preset 必须是 " + " / ".join(limits))
+    low, high = limits[preset]
+    if not low <= len(refs) <= high:
+        raise BadRequest({"t2i": "文生图不需要参考图", "portrait": "写真需要 1 张人物照", "outfit": "换装需要 2 张图：人物照 + 服装图",
+                          "background": "换背景需要 2 张图：主体照片 + 背景图", "free": f"需要 1–{high} 张参考图"}[preset])
+    if not p["prompt"] and preset in ("t2i", "free"):
+        raise BadRequest("请用一句话描述想要的画面")
+    quality = body.get("quality") or "hd"
+    if quality not in tela_image.QUALITY:
+        raise BadRequest("quality 必须是 hd 或 fast")
+    size = str(body.get("size") or "").strip().lower()
+    if size:
+        m = re.fullmatch(r"(\d{3,4})x(\d{3,4})", size)
+        w, h = (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+        if not m or w % 32 or h % 32 or min(w, h) < 256 or max(w, h) > tela_image.MAX_SIDE or w * h > 17_000_000:
+            raise BadRequest(f"size 格式为 WxH：32 的倍数，每边 256–{tela_image.MAX_SIDE}，总共不超过约 1700 万像素")
+    return enqueue_job({**p, "kind": "image", "mode": "ref" if refs else "t2i", "preset": preset, "refs": refs,
+                        "quality": quality, "size": size, **(extra or {})})
 
 
 def job_summary(job):
