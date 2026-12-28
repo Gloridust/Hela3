@@ -22,9 +22,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from concurrent.futures import ThreadPoolExecutor
 import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -522,8 +522,8 @@ def main():
     ap.add_argument("--ram-budget", default=None)
     ap.add_argument("--ref-cache", choices=["auto", "off", "dna"], default=None)
     ap.add_argument("--preview", default="off", help="Tela --preview (default off for scripts; auto/on for live HUD)")
-    ap.add_argument("--upscale", choices=["auto", "none", "relayvsr", "seedvr2", "refvsr"], default="auto",
-                    help="enlarge the finished clip 2x: auto = relayvsr when its model is downloaded; relayvsr = fastest; seedvr2 = more skin texture; "
+    ap.add_argument("--upscale", choices=["auto", "none", "relayvsr", "seedvr2", "refvsr"], default=None,
+                    help="enlarge the finished clip 2x (default: none, except in --mode upscale): auto = relayvsr when its model is downloaded; relayvsr = fastest; seedvr2 = more skin texture; "
                          "refvsr = redraws detail from --photo (INT8 only)")
     ap.add_argument("--upscale-opts", default="", help="extra upscaler modifiers, e.g. ':detail=0.8'")
     ap.add_argument("--lora-mode", choices=["auto", "branch", "fold"], default="auto",
@@ -946,6 +946,12 @@ def main():
                     sys.exit("could not cut out the person (this engine needs one clearly visible person)")
             source = video
             group = engine == "mt2" and n_photos > 1  # all pictures in one render
+            def cut_performer():
+                return run([os.environ.get("TELA_MASK_PYTHON") or default_mask_python(), str(Path(__file__).resolve().parent / "person_only.py"),
+                            str(video), str(work / "performer.mp4"), "--frames", str(frames)], stage="performer")
+
+            helper = ThreadPoolExecutor(1)  # cutting out the performer takes longest: start it before looking at the photo
+            cutting = helper.submit(cut_performer) if engine in ("ref", "ref-v2") and args.plain_motion else None
             if engine == "ref-v2":
                 if args.match_framing:
                     mask_py, near = os.environ.get("TELA_MASK_PYTHON") or default_mask_python(), work / "photo.png"
@@ -963,9 +969,7 @@ def main():
                     if auto_plain and not args.scene_details:
                         args.plain_motion = True  # nothing but the photo names the place: keep the clip's own out of sight
             if engine in ("ref", "ref-v2") and args.plain_motion:
-                mask_py = os.environ.get("TELA_MASK_PYTHON") or default_mask_python()
-                rc = run([mask_py, str(Path(__file__).resolve().parent / "person_only.py"), str(video), str(work / "performer.mp4"),
-                          "--frames", str(frames)], stage="performer")
+                rc = cutting.result() if cutting else cut_performer()
                 if rc not in (0, 2):
                     sys.exit("could not cut the performer out of the clip")
                 source = video if rc == 2 else work / "performer.mp4"

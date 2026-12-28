@@ -1298,8 +1298,8 @@ def create_job(body, extra=None):
     background_desc = str(body.get("background_desc") or "").strip()[:600] if mode == "background" else ""
     phone = bool(body.get("phone", True)) and mode != "upscale"
     face_fix = bool(body.get("face_fix", True))
-    # Left out: same default as the form. "" or "none" switches it off.
-    upscale = str(body.get("upscale", "relayvsr" if mode != "two-pass" and "relayvsr" in ready_upscalers() else ""))
+    # Off unless asked for; enlarging a clip is also a function of its own (mode "upscale").
+    upscale = str(body.get("upscale") or "")
     upscale = "" if upscale == "none" else upscale
     if mode == "upscale" and not upscale:
         upscale = "relayvsr"
@@ -1404,7 +1404,7 @@ def create_video_job(body, mode, extra=None):
     size = str(body.get("size") or "").strip().lower()
     if size and not re.fullmatch(r"(0\.\d+|1(\.\d+)?)mp|\d{3,4}x\d{3,4}", size):
         raise BadRequest("size 格式应为 0.90mp 或 1280x736")
-    upscale = str(body.get("upscale", "relayvsr" if "relayvsr" in ready_upscalers() else "none")) or "none"
+    upscale = str(body.get("upscale") or "none")
     if upscale != "none" and upscale not in ready_upscalers():
         raise BadRequest("超分模型还没下载：python3 download_models.py upscale --yes")
     if not tela_video.ready():

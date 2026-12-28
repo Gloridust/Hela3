@@ -253,11 +253,13 @@ def ready_upscalers(models):
 
 
 def default_finish(args, models):
-    """Best tested finish when the user did not choose one: the realism look and a 2x upscale, each only if its
-    models are there. The WebUI form starts from the same values."""
+    """Best tested finish when the user did not choose one: the realism look if its LoRA is there, and no upscaling,
+    which is a choice of its own. The WebUI form starts from the same values."""
     if args.look is None:
         own = any(v is not None for v in (args.realism, args.tiktok, args.handheld))
         args.look = "natural" if own or not (models / "loras" / LORA_REALISM).exists() else "real"
+    if args.upscale is None:
+        args.upscale = "auto" if args.mode == "upscale" else "none"
     if args.upscale == "auto":
         if args.mode == "upscale":
             args.upscale = "relayvsr"

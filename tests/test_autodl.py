@@ -250,7 +250,7 @@ class LongClips(unittest.TestCase):
 class DefaultFinish(unittest.TestCase):
     def finish(self, *files, mode="swap", **given):
         engines = load("tela_engines")
-        args = types.SimpleNamespace(**{"look": None, "upscale": "auto", "realism": None, "tiktok": None, "handheld": None,
+        args = types.SimpleNamespace(**{"look": None, "upscale": None, "realism": None, "tiktok": None, "handheld": None,
                                         "two_pass": False, "mode": mode, **given})
         with tempfile.TemporaryDirectory() as d:
             for f in files:
@@ -263,11 +263,13 @@ class DefaultFinish(unittest.TestCase):
         engines = load("tela_engines")
         full = ("loras/" + engines.LORA_REALISM, *engines.UPSCALER_FILES["relayvsr"])
         for mode in ("motion", "swap", "face"):
-            self.assertEqual(self.finish(*full, mode=mode), ("real", "relayvsr"))
+            self.assertEqual(self.finish(*full, mode=mode), ("real", "none"))
+            self.assertEqual(self.finish(*full, mode=mode, upscale="auto"), ("real", "relayvsr"))
+        self.assertEqual(self.finish(*full, mode="upscale"), ("real", "relayvsr"))
         self.assertEqual(self.finish(*full, look="natural", upscale="none"), ("natural", "none"))
-        self.assertEqual(self.finish(*full, realism=0.3), ("natural", "relayvsr"))
-        self.assertEqual(self.finish(*full, two_pass=True), ("real", "none"))
-        self.assertEqual(self.finish(*full[:2]), ("real", "none"))  # upscaler without its VAE
+        self.assertEqual(self.finish(*full, realism=0.3), ("natural", "none"))
+        self.assertEqual(self.finish(*full, two_pass=True, upscale="auto"), ("real", "none"))
+        self.assertEqual(self.finish(*full[:2], upscale="auto"), ("real", "none"))  # upscaler without its VAE
         self.assertEqual(self.finish(), ("natural", "none"))
 
 
@@ -324,10 +326,10 @@ class WebuiCommand(unittest.TestCase):
             for extra in ({}, dict.fromkeys(("look", "size", "seed", "phone", "upscale", "engine", "preset", "frames"))):
                 p = self.submit({"mode": mode, **extra})
                 self.assertEqual({k: p[k] for k in ("look", "upscale", "engine", "size", "phone", "preset", "frames", "seed")},
-                                 {"look": "real", "upscale": "relayvsr", "engine": "auto", "size": "0.70mp", "phone": True,
+                                 {"look": "real", "upscale": "", "engine": "auto", "size": "0.70mp", "phone": True,
                                   "preset": "", "frames": None, "seed": 1489})
                 self.assertEqual((p["photos"][0]["name"], p["video"]["name"]), ("me.png", "upload.mp4"))
-        self.assertEqual(self.submit({"mode": "swap", "upscale": "none"})["upscale"], "")
+        self.assertEqual([self.submit({"mode": "swap", "upscale": u})["upscale"] for u in ("none", "relayvsr")], ["", "relayvsr"])
 
     def test_motion_without_its_model_is_refused(self):
         import urllib.error
@@ -358,7 +360,7 @@ class Create(unittest.TestCase):
                          {"preset": "t2i", "quality": "hd", "aspect": "auto", "look": "auto", "expand": True, "size": ""})
         self.assertEqual(self.submit({"kind": "image", "prompt": "x", "n_refs": 3})["preset"], "free")
         p = self.submit({"mode": "i2v", "prompt": "她笑了"})
-        self.assertEqual((p["seconds"], p["upscale"], p["silent"], p["phone"], p["video"]), (5, "relayvsr", False, False, None))
+        self.assertEqual((p["seconds"], p["upscale"], p["silent"], p["phone"], p["video"]), (5, "", False, False, None))
 
     def test_wrong_material_is_refused(self):
         import urllib.error
@@ -421,6 +423,16 @@ class PromptExpansion(unittest.TestCase):
                 if kind in ("edit", "r2v"):
                     self.assertTrue(all(f"<Picture {i + 1}>" in r["prompt"] for i in range(n)))
             self.assertTrue(pe.expand("i2v", "x", ["x.png"])["prompt"].startswith("For the target video"))
+
+    def test_language_model_stays_loaded_only_on_large_cards(self):
+        pe = load("prompt_expand")
+        for total, unloads in ((12, True), (32, True), (96, False)):
+            calls = []
+            with mock.patch.object(pe.hw_profile, "gpu", lambda: {"name": "x", "total": total, "desktop": False}), \
+                    mock.patch.object(pe.urllib.request, "urlopen", lambda *a, **k: __import__("io").StringIO('{"models": [{"name": "m"}]}')), \
+                    mock.patch.object(pe, "_post", lambda url, body, t: calls.append(body)), mock.patch.dict(pe.LOADED, {"name": "m"}):
+                pe.release()
+            self.assertEqual(bool(calls), unloads)
 
     def test_photo_description(self):
         pe = load("prompt_expand")

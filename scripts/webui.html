@@ -369,11 +369,11 @@
       </div>
       <div class="grid2" style="margin-top:10px">
         <div class="field">
-          <label for="upscale">2 倍超分</label>
+          <label for="upscale">清晰度</label>
           <select id="upscale">
-            <option value="" selected>不超分</option>
-            <option value="relayvsr">RelayVSR（推荐，几秒完成）</option>
-            <option value="seedvr2">SeedVR2（慢约 10 倍，画质接近）</option>
+            <option value="" selected>标准（约 720p，最快）</option>
+            <option value="relayvsr">高清（2 倍超分，多等十几秒）</option>
+            <option value="seedvr2">高清 · SeedVR2（慢约 10 倍，画质接近）</option>
           </select>
         </div>
         <div class="field" id="facePickField" style="display:none">
@@ -1363,7 +1363,6 @@ async function refreshJobs() {
   for (const o of $('upscale').options) {
     if (o.value && !upscalers.includes(o.value)) { o.disabled = true; o.textContent += '（模型未下载）'; }
   }
-  if (upscalers.includes('relayvsr')) $('upscale').value = 'relayvsr';
   const def = '__HELA3_DEFAULT_SIZE__';
   if ([...$('size').options].some(o => o.value === def)) $('size').value = def;
 })();

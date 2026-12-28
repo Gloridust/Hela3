@@ -53,7 +53,8 @@ def main():
     ap.add_argument("--look", choices=["auto", "natural", "real"], default="auto", help="real adds the Realism LoRA; auto skips it for drawn styles")
     ap.add_argument("--expand", choices=["auto", "off"], default="auto", help="off: use the text exactly as written")
     ap.add_argument("--silent", action="store_true", help="no soundtrack")
-    ap.add_argument("--upscale", choices=["auto", "none", "relayvsr", "seedvr2"], default="auto")
+    ap.add_argument("--upscale", choices=["auto", "none", "relayvsr", "seedvr2"], default="none",
+                    help="enlarge the finished clip 2x (default: none); auto = relayvsr when its model is downloaded")
     ap.add_argument("--phone", action="store_true", help="also write a 1080p version with a phone-camera finish")
     ap.add_argument("--seed", type=int, default=1489)
     ap.add_argument("--vram-budget", default=hw_profile.settings(TELA_MODELS)["vram_budget"])

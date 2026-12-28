@@ -121,7 +121,7 @@ tela-video "她合上书，抬头微笑" --mode i2v --image start.jpg --image en
 tela-video "她穿着图2的外套走进图3的书店，抽出一本书翻开看" --mode r2v --image person.jpg --image jacket.jpg --image shop.jpg
 ```
 
-- 图片：`--aspect 3:4`、`--quality fast`（约 400 万像素，更快）、`--size WxH`、`--look natural`。视频：`--seconds 2–14`、`--aspect`、`--silent`、`--upscale none`、`--phone`。
+- 图片：`--aspect 3:4`、`--quality fast`（约 400 万像素，更快）、`--size WxH`、`--look natural`。视频：`--seconds 2–14`、`--aspect`、`--silent`、`--upscale relayvsr`、`--phone`。
 - 比例不写就自动选；换装、换背景和「图片生成」跟第一张图一致。
 - 写「动漫」「水彩」这类画风时，会自动不加真人质感 LoRA。
 - 要人物说话：写成 `她说：“今天天气真好。”`，台词会原样念出来，画面上不会有字幕。中文实测正确，两个人对话也行。要画面里出现文字（招牌等），把字放在引号里即可。
@@ -154,7 +154,7 @@ tela-video "她穿着图2的外套走进图3的书店，抽出一本书翻开看
 
 ### 3.2 视频（`tela-motion`）
 
-**不用指定 LoRA、模块或引擎**：命令行和 WebUI 的默认值就是目前实测效果最好的组合，只要给照片和视频。默认带写实质感（`--look real`）和 2 倍超分（`--upscale auto`，超分模型没下载时跳过）；要关掉就写 `--look natural`、`--upscale none`。命令行默认处理整段视频，WebUI 默认只做前 3 秒，并多出一份手机质感版（命令行加 `--phone`）。
+**不用指定 LoRA、模块或引擎**：命令行和 WebUI 的默认值就是目前实测效果最好的组合，只要给照片和视频。默认带写实质感（`--look real`），不要就写 `--look natural`。**默认不超分**，成片约 720p；要更清晰就加 `--upscale relayvsr`（多十几秒，宽高各 2 倍），网页在「清晰度」里选，接口写 `1080p`；已有的视频用 `--mode upscale` 单独放大。命令行默认处理整段视频，WebUI 默认只做前 3 秒，并多出一份手机质感版（命令行加 `--phone`）。
 
 ```bash
 # 换脸（只换面部；照片要五官清楚）和 2 倍超分
@@ -214,7 +214,7 @@ curl http://127.0.0.1:8771/api/v3/contents/generations/tasks -H 'Content-Type: a
 下面是网页自己用的接口：
 
 
-网页提交任务用的就是这套接口，端口 8771。**只传素材和模式就行**：没写或写 `null` 的字段都用和网页相同的默认值（引擎、LoRA、写实质感、2 倍超分、尺寸），唯一的区别是不写 `frames` 就处理整段视频。
+网页提交任务用的就是这套接口，端口 8771。**只传素材和模式就行**：没写或写 `null` 的字段都用和网页相同的默认值（引擎、LoRA、写实质感、不超分、尺寸），唯一的区别是不写 `frames` 就处理整段视频。
 
 ```bash
 B=http://127.0.0.1:8771
@@ -238,7 +238,7 @@ curl -s "$B/api/jobs" -d "{\"kind\":\"image\",\"preset\":\"outfit\",\"refs\":[\"
 
 - 从零生成的可选字段：`aspect`、`look`、`seed`（不写固定是 1489，想每次不同就自己传）、`expand:false`（不扩写）；视频还有 `seconds`、`silent`、`phone`、`upscale`、`size`，图片还有 `quality`（`hd` / `fast`）、`size`。
 - 处理视频的可选字段：`frames`（24 帧/秒，73 约 3 秒）、`size`（`0.50mp` 更快）、`seed`、`phone`（默认多出一份手机质感版）、`face_pick`；多人替换给 `photos` 每项加 `hint`。
-- 要关掉默认项：`"look":"natural"`、`"upscale":"none"`、`"phone":false`。
+- 要关掉默认项：`"look":"natural"`、`"phone":false`；要超分写 `"upscale":"relayvsr"`。
 - 接口没有鉴权，只监听本机；远程用 SSH 隧道（`autodl/hela3-autodl up`），不要直接暴露到公网。
 - `tela serve`（8770）是引擎原始接口，不带上面这些默认组合，外部调用请用 8771。
 - 默认用到的 BFS LoRA 不允许做成给别人用的在线 API / SaaS，见下一节末尾的许可说明。

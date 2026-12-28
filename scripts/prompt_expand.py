@@ -19,6 +19,9 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import hw_profile  # noqa: E402
+
 RATIOS = ("1:1", "5:4", "4:3", "3:2", "16:9", "21:9", "4:5", "3:4", "2:3", "9:16")
 KINDS = ("t2i", "edit", "t2v", "i2v", "r2v")
 OLLAMA = os.environ.get("OLLAMA_HOST") or "127.0.0.1:11434"
@@ -181,7 +184,7 @@ def chat(system, user, pics, timeout, limit, temperature):
         return None
     LOADED["name"] = model
     r = _post(OLLAMA + "/api/chat",
-              {"model": model, "stream": False, "think": False, "keep_alive": 60,
+              {"model": model, "stream": False, "think": False, "keep_alive": "2h" if roomy() else 60,
                "options": {"num_ctx": 8192, "temperature": temperature, "num_predict": limit},
                "messages": [{"role": "system", "content": system},
                             {"role": "user", "content": user, **({"images": pics} if pics else {})}]}, timeout)
@@ -262,9 +265,15 @@ def parse(kind, text, n_images, request=""):
     return prompt, ratio
 
 
+def roomy():
+    """True when the language model (about 8 GB) can stay loaded beside a render (about 25 GB); saves loading it for every job."""
+    card = hw_profile.gpu()
+    return card is not None and card["total"] >= 47
+
+
 def release():
     """Hand the language model's graphics memory back before rendering starts."""
-    if not os.environ.get("HELA3_LLM_URL"):
+    if not os.environ.get("HELA3_LLM_URL") and not roomy():
         try:
             for m in json.load(urllib.request.urlopen(OLLAMA + "/api/ps", timeout=3)).get("models", []):
                 if m["name"] == LOADED.get("name"):

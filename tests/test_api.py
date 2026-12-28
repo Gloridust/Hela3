@@ -141,9 +141,11 @@ class OpenAI(Server):
         self.assertEqual(self.call(f"/v1/videos/{v['id']}", method="DELETE")[1]["deleted"], True)
         self.assertEqual(self.call("/v1/videos/" + v["id"])[0], 404)
 
-    def test_best_quality_when_no_size_is_named(self):
+    def test_upscaling_only_for_larger_sizes(self):
         p = self.params(self.call("/v1/videos", {"prompt": "x"})[1]["id"])
-        self.assertEqual((p["upscale"], p["size"], p["want"], p["seconds"]), ("relayvsr", "", {}, 5))
+        self.assertEqual((p["upscale"], p["size"], p["want"], p["seconds"]), ("", "", {}, 5))
+        p = self.params(self.call("/v1/videos", {"prompt": "x", "size": "1080x1920"})[1]["id"])
+        self.assertEqual((p["upscale"], p["want"]), ("relayvsr", {"w": 1080, "h": 1920}))
 
     def test_every_video_function(self):
         for model, mode, photos in (("hela3-motion", "motion", 1), ("hela3-swap", "swap", 2), ("hela3-face", "face", 1), ("hela3-upscale", "upscale", 0)):

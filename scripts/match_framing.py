@@ -9,6 +9,7 @@ Exit code 2: nothing to do (nobody found, or the photo is already as close), use
 Runs in the mask environment, see TELA_MASK_PYTHON.
 """
 import argparse
+import subprocess
 import sys
 from pathlib import Path
 
@@ -37,6 +38,18 @@ def framing(finder, img):
     return seen[0].x, seen[0].y, float((a * b).sum() / (b * b).sum()) / H
 
 
+def samples(video, start, frames):
+    """(frame number, picture): three from the first second, then one a second; only those are converted."""
+    w, h = ft.probe(video)
+    k = min(1, 960 / max(w, h))
+    w, h = int(w * k) // 2 * 2, int(h * k) // 2 * 2
+    pick = [i for i in range(0, frames, 12) if i <= 24 or i % 24 == 0]
+    out = subprocess.run(["ffmpeg", "-v", "error"] + (["-ss", str(start)] if start else []) + [
+        "-i", str(video), "-vf", f"fps={ft.FPS},select='{'+'.join(f'eq(n,{i})' for i in pick)}',scale={w}:{h}", "-fps_mode", "passthrough",
+        "-frames:v", str(len(pick)), "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], capture_output=True, check=True).stdout
+    return list(zip(pick, np.frombuffer(out, np.uint8)[:len(out) // (w * h * 3) * w * h * 3].reshape(-1, h, w, 3)))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("photo")
@@ -51,12 +64,10 @@ def main():
         sys.exit(f"cannot read {args.photo}")
     import mediapipe as mp
     vision = mp.tasks.vision
-    step = max(6, args.frames // 24)
     with vision.PoseLandmarker.create_from_options(vision.PoseLandmarkerOptions(
             base_options=mp.tasks.BaseOptions(model_asset_path=args.model))) as finder:
         mine = framing(finder, photo)
-        theirs = [(i, *box) for i, f in enumerate(ft.read_frames(args.video, args.start, args.frames)) if i % step == 0
-                  for box in [framing(finder, f)] if box]
+        theirs = [(i, *box) for i, f in samples(args.video, args.start, args.frames) for box in [framing(finder, f)] if box]
     if mine is None or not theirs:
         print("match_framing: no upper body to compare", flush=True)
         return 2

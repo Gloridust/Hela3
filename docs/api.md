@@ -67,7 +67,7 @@ print(r.status, r.content.video_url)
 
 | 参数 | 说明 |
 |---|---|
-| `resolution` | `480p`、`720p`、`1080p`。**不写就用最好的默认画质**（约 1472×2560）；`480p` 和 `720p` 不做超分，更快 |
+| `resolution` | `480p`、`720p`、`1080p`。不写时约 720p，不超分；`1080p` 会加一步 2 倍超分，多等十几秒 |
 | `ratio` | `16:9`、`4:3`、`1:1`、`3:4`、`9:16`、`21:9`、`adaptive`（默认）。有参考视频的功能跟随素材 |
 | `duration` / `frames` | 秒数或帧数。`hela3-video` 是 2–14 秒，默认 5；有参考视频的功能默认处理整段，写了就只取前面这么多秒 |
 | `seed` | 不写或 `-1` 时随机，结果里会返回实际用的值 |
@@ -109,7 +109,7 @@ curl http://127.0.0.1:8771/v1/videos -F model=hela3-swap -F prompt= -F seconds=5
   -F video=@clip.mp4 -F input_reference=@left.png -F input_reference=@right.png
 ```
 
-- `seconds` 可以是 2–14 的任意数；`size` 可以是任意 `宽x高`，成片就是这个尺寸。都不写时用最好的默认值。
+- `seconds` 可以是 2–14 的任意数；`size` 可以是任意 `宽x高`，成片就是这个尺寸。`size` 不写时约 720p；短边超过 768 才会加一步 2 倍超分。已有的视频单独放大用 `hela3-upscale`。
 - `input_reference`：一张是首帧，两张以上是参考图。要改时写 `hela3`，例如两张图做首尾帧：`{"mode": "i2v"}`；一张图只作参考：`{"mode": "r2v"}`。
 - `input_reference`、`video`、`image` 都可以是表单文件、网址、data URL、`file-…`，或已完成视频的 id（`video_…`）。
 - 也有 `GET /videos`（列表）、`DELETE /videos/{id}`（取消或删除）、`POST /videos/edits`、`POST /videos/{id}/remix`（同样的图和种子，换提示词）、`content?variant=thumbnail|spritesheet`。

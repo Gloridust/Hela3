@@ -309,8 +309,8 @@ class Api:
                 notes.append(f"{model} 不使用普通提示词，用的是内置的指令")
             if silent:
                 want["mute"] = True
-            if short and short <= 768 and body["mode"] != "upscale":
-                body["upscale"] = "none"
+            if short and short > 768 and body["mode"] != "upscale":
+                self.sharper(body, notes)
         else:
             if video:
                 raise bad("hela3-video 不接受参考视频；动作迁移用 hela3-motion，换人用 hela3-swap，换脸用 hela3-face，超分用 hela3-upscale", "model")
@@ -320,10 +320,12 @@ class Api:
                 body["seconds"] = seconds
             if short and short <= 768:  # small enough without the 2x step
                 area = 0.42 if short <= 540 else 0.90
-                body["upscale"] = "none"
                 body["size"] = "x".join(map(str, tela_image.dimensions(want["w"] / want["h"], area * 1024 ** 2))) if "w" in want else f"{area}mp"
-            elif "w" in want:
-                body["size"] = "x".join(map(str, tela_image.dimensions(want["w"] / want["h"], 0.90 * 1024 ** 2)))
+            else:
+                if short:
+                    self.sharper(body, notes)
+                if "w" in want:
+                    body["size"] = "x".join(map(str, tela_image.dimensions(want["w"] / want["h"], 0.90 * 1024 ** 2)))
             if "w" in want:
                 body["aspect"] = tela_image.nearest_ratio(want["w"] / want["h"])
         body.update({("phone" if k == "phone_finish" else k): v for k, v in extra.items()})
@@ -383,6 +385,13 @@ class Api:
         if not job:
             raise ApiError(404, "not_found", f"没有这个任务：{ident}")
         return job
+
+    def sharper(self, body, notes):
+        """The caller wants more than 768 lines, which takes the 2x step."""
+        if "relayvsr" in self.web.ready_upscalers():
+            body["upscale"] = "relayvsr"
+        else:
+            notes.append("超分模型还没下载，成片按普通方式放大：python3 download_models.py upscale --yes")
 
     @staticmethod
     def notes(job):
