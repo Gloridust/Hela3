@@ -275,6 +275,40 @@ def upload_meta(upload_id):
         return None
 
 
+def upload_name(name, kind):
+    name = safe_name(name, "photo.jpg" if kind == "photo" else "video.mp4")
+    if not Path(name).suffix:  # some of the tools further on go by the extension
+        name += ".jpg" if kind == "photo" else ".mp4"
+    return name
+
+
+def store_upload(kind, name, source, length=None, mime="application/octet-stream"):
+    """Keep a picture or video for later jobs and return its description. source is a file object; without a length it
+    is read to its end, and refused when it is larger than an upload may be."""
+    uid = uuid.uuid4().hex[:12]
+    d = UPLOAD_DIR / uid
+    d.mkdir(parents=True, exist_ok=True)
+    dest = d / name
+    limit = MAX_UPLOAD_BYTES if length is None else length
+    size = 0
+    with dest.open("wb") as f:
+        while size < limit + (length is None):
+            chunk = source.read(min(256 * 1024, limit + (length is None) - size))
+            if not chunk:
+                break
+            f.write(chunk)
+            size += len(chunk)
+    if size == 0 or (length is not None and size != length) or size > MAX_UPLOAD_BYTES:
+        shutil.rmtree(d, ignore_errors=True)
+        raise BadRequest("文件过大" if size > MAX_UPLOAD_BYTES else "上传未完成" if size else "空文件")
+    meta = {"id": uid, "kind": kind, "name": name, "stored_name": name, "size": size, "mime": mime, "created": now_iso()}
+    info = probe_video(dest) if kind == "video" else None
+    if info:
+        meta["video"] = info
+    (d / "meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+    return {**meta, "path": str(dest)}
+
+
 def probe_video(path):
     try:
         out = subprocess.run(
@@ -588,6 +622,38 @@ def stream_process(job_id, cmd, env, stage_map=None):
     return rc
 
 
+def finish_output(path, want):
+    """Bring a finished picture or video to what an API client asked for; returns the path and a last-frame picture or None.
+
+    want: w + h (fill, then crop to exactly that), or short (length of the short side), format (pictures), last_frame."""
+    video = path.suffix == ".mp4"
+    scale = ""
+    if want.get("w"):
+        scale = f"scale={want['w']}:{want['h']}:force_original_aspect_ratio=increase:flags=lanczos,crop={want['w']}:{want['h']},setsar=1"
+    elif want.get("short"):
+        n = want["short"]
+        scale = f"scale='if(lt(iw,ih),{n},-2)':'if(lt(iw,ih),-2,{n})':flags=lanczos"
+    suffix = "." + want["format"] if want.get("format") and not video else path.suffix
+    if scale or suffix != path.suffix:
+        made = path.with_name("." + path.stem + ".fit" + suffix)
+        quality = (["-c:v", "libx264", "-crf", "16", "-preset", "medium", "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart"]
+                   if video else {".jpg": ["-q:v", "2"], ".webp": ["-quality", "95"]}.get(suffix, []))
+        run = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(path), *(["-vf", scale] if scale else []), *quality, str(made)],
+                             capture_output=True, text=True)
+        if run.returncode:
+            raise RuntimeError("按请求的尺寸输出时出错：" + run.stderr[-300:])
+        path.unlink()
+        path = path.with_suffix(suffix)
+        os.replace(made, path)
+    last = None
+    if video and want.get("last_frame"):
+        last = path.with_name(path.stem + "-last.png")
+        # -update keeps overwriting, so the file ends up holding the final frame
+        if subprocess.run(["ffmpeg", "-v", "error", "-y", "-sseof", "-1", "-i", str(path), "-update", "1", str(last)]).returncode:
+            last = None
+    return path, last
+
+
 def run_job(job_id):
     job = find_job(job_id)
     if not job or job.get("status") == "cancelled" or job.get("cancel_requested"):
@@ -631,6 +697,7 @@ def run_job(job_id):
                 raise RuntimeError(f"tela-image 退出码 {rc}")
             if not out_path.exists():
                 raise RuntimeError("任务结束但没有找到输出图片")
+            out_path, _ = finish_output(out_path, p.get("want") or {})
             outputs = [{"name": out_path.name, "label": "图片", "size": out_path.stat().st_size}]
             small = out_path.with_name(out_path.stem + "-view.jpg")  # the original is 20 MB and more, too slow to show over a tunnel
             if subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(out_path), "-vf", "scale='min(1600,iw)':'min(1600,ih)':"
@@ -700,12 +767,13 @@ def run_job(job_id):
             raise RuntimeError(f"tela-motion 退出码 {rc}")
         if not out_path.exists():
             raise RuntimeError("任务结束但没有找到输出视频")
-        outputs = []
-        main_size = out_path.stat().st_size
-        outputs.append({"name": out_path.name, "label": "成片", "size": main_size})
+        out_path, last_frame = finish_output(out_path, p.get("want") or {})
+        outputs = [{"name": out_path.name, "label": "成片", "size": out_path.stat().st_size}]
         phone_path = out_path.with_name(out_path.stem + "-phone.mp4")
         if phone_path.exists():
             outputs.append({"name": phone_path.name, "label": "手机质感 1080p", "size": phone_path.stat().st_size})
+        if last_frame:
+            outputs.append({"name": last_frame.name, "label": "尾帧", "size": last_frame.stat().st_size})
         update_job(job_id, save=True, status="done", stage="完成", finished_at=now_iso(), outputs=outputs,
                    progress=100, progress_text="")
     except Exception as e:
@@ -1059,35 +1127,10 @@ class Handler(BaseHTTPRequestHandler):
             name = urllib.parse.unquote(raw_name)
         except Exception:
             name = raw_name
-        name = safe_name(name, "photo.jpg" if kind == "photo" else "video.mp4")
-        if not Path(name).suffix:  # some of the tools further on go by the extension
-            name += ".jpg" if kind == "photo" else ".mp4"
-        uid = uuid.uuid4().hex[:12]
-        d = UPLOAD_DIR / uid
-        d.mkdir(parents=True, exist_ok=True)
-        stored = safe_name(name, "file")
-        dest = d / stored
-        remain = length
-        with dest.open("wb") as f:
-            while remain > 0:
-                chunk = self.rfile.read(min(256 * 1024, remain))
-                if not chunk:
-                    break
-                f.write(chunk)
-                remain -= len(chunk)
-        if remain != 0:
-            self.send_error_json(400, "上传未完成")
-            return
-        mime = self.headers.get("Content-Type", "application/octet-stream")
-        meta = {"id": uid, "kind": kind, "name": name, "stored_name": stored, "size": length,
-                "mime": mime, "created": now_iso()}
-        if kind == "video":
-            info = probe_video(dest)
-            if info:
-                meta["video"] = info
-        (d / "meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
-        self.send_json({"id": uid, "kind": kind, "name": name, "size": length,
-                        "url": f"/api/uploads/{uid}/content", **(meta.get("video") and {"video": meta["video"]} or {})})
+        name = upload_name(name, kind)
+        meta = store_upload(kind, name, self.rfile, length, self.headers.get("Content-Type", "application/octet-stream"))
+        self.send_json({"id": meta["id"], "kind": kind, "name": name, "size": length,
+                        "url": f"/api/uploads/{meta['id']}/content", **(meta.get("video") and {"video": meta["video"]} or {})})
 
     def handle_create_job(self):
         raw = self.read_body()
