@@ -1185,6 +1185,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error_json(400, "face_pick 无效")
             return
         engine = "classic" if body.get("engine") == "classic" else "auto"
+        if mode == "motion" and engine == "auto" and preset != "anyflow" and job_engine({"mode": mode, "preset": preset}) != "ref-v2":
+            # Without the Motion Transfer LoRA the result may not follow the video at all; never pick that silently.
+            self.send_error_json(400, "动作迁移模型还没下载：python3 download_models.py best --yes（旧的骨架方案经常不跟动作，"
+                                      "确实要用就在高级设置里勾选「使用旧方案」）")
+            return
         sequential_swap = bool(body.get("sequential_swap", len(photos) > 1))
         raw_modules = body.get("modules") or []
         if not isinstance(raw_modules, list) or len(raw_modules) > 8:

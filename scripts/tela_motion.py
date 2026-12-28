@@ -586,12 +586,15 @@ def main():
             sys.exit("--face-size must be a multiple of 32 between 256 and 1024")
     if args.mode == "swap" and n_photos < 1:
         sys.exit("--photo is required in swap mode")
-    auto_swap = args.swap_engine == "auto"
+    auto_swap, auto_motion = args.swap_engine == "auto", args.motion_engine == "auto"
     plain = (args.preset != "anyflow" and not args.two_pass and not args.pose_video and not args.face_fix
              and not (args.mode == "swap" and (args.codec_prune or args.character_swap is not None
                                                or args.sequential_swap is False)))
     args.motion_engine, args.swap_engine = tela_engines.resolve_auto(
         args.mode, args.motion_engine, args.swap_engine, models=MODELS, int8=VIDEO_DIT == "int8", plain=plain)
+    if auto_motion and args.mode == "motion" and args.motion_engine == "pose":
+        print("[warning] 正在用旧的骨架方案，成片动作可能和视频完全不一样。下载新方案的模型：python3 download_models.py best --yes",
+              flush=True)
     if auto_swap and args.swap_engine == "mt2":
         args.photo_cutout = True  # otherwise the photo's room replaces the scene of the video
     engine = tela_engines.validate(args, n_photos)

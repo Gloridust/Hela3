@@ -371,6 +371,10 @@ def build(engine, args, *, tela, video, photo, scene, frames, size, guide, has_a
     for spec in loras + list(style):
         cmd += ["--lora", spec]
     cmd += refs + ["--size", f"{w}x{h}", "--frames", str(frames), "--seed", str(args.seed)]
+    if engine in ("ref-v2", "mt2") and "--window-frames" not in " ".join(getattr(args, "tela_arg", None) or []):
+        # On a small VRAM budget Tela splits long clips by itself and the room changes at the seam.
+        # A window as long as the clip keeps it in one pass; the memory still fits.
+        cmd += ["--window-frames", str(frames)]
     return cmd, prompt
 
 

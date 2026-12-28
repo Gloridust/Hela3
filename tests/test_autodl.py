@@ -228,6 +228,22 @@ class AutoEngine(unittest.TestCase):
         self.assertEqual(self.pick("swap", True, lora=False), ("pose", "ref2va"))
 
 
+class LongClips(unittest.TestCase):
+    def test_one_window_covers_the_whole_clip(self):
+        engines = load("tela_engines")
+        args = types.SimpleNamespace(spark="on", vram_budget="6gb", preview="off", ram_budget=None, subject_details="",
+                                     seed=1, tela_arg=[])
+        def build(engine):
+            return engines.build(engine, args, tela="tela", video="v.mp4", photo="p.png", scene=None, frames=243,
+                                 size=(704, 960), guide=None, has_audio=False, hint="", base_loras=[], style=[],
+                                 char_swap_lora="c", ckpt="m", ckpt_quant="dit=int8")[0]
+        for engine in ("ref-v2", "mt2"):
+            cmd = build(engine)
+            self.assertEqual(cmd[cmd.index("--window-frames") + 1], "243")
+        args.tela_arg = ["--window-frames", "141"]
+        self.assertNotIn("--window-frames", build("ref-v2"))
+
+
 class DefaultFinish(unittest.TestCase):
     def finish(self, *files, mode="swap", **given):
         engines = load("tela_engines")
@@ -263,14 +279,15 @@ class WebuiCommand(unittest.TestCase):
         self.assertEqual(cmd[cmd.index("--look") + 1], "natural")
         self.assertEqual(cmd[cmd.index("--upscale") + 1], "none")
 
-    def submit(self, body, files=()):
+    def submit(self, body, v2=True):
         """Post a job to a real server on a free port; returns what would have been queued."""
         import http.server
         import threading
         import urllib.request
         with tempfile.TemporaryDirectory() as d:
             engines = load("tela_engines")
-            for f in ("loras/" + engines.LORA_HEAD_SWAP, *engines.UPSCALER_FILES["relayvsr"]):
+            for f in ("loras/" + engines.LORA_HEAD_SWAP, *(["loras/" + engines.LORA_MOTION_V2] if v2 else []),
+                      *engines.UPSCALER_FILES["relayvsr"]):
                 (Path(d) / f).parent.mkdir(exist_ok=True)
                 (Path(d) / f).touch()
             webui = load("webui", TELA_WEBUI_STATE=d, TELA_OUTPUT_DIR=d, TELA_MODELS=d)
@@ -304,6 +321,14 @@ class WebuiCommand(unittest.TestCase):
                                   "preset": "", "frames": None, "seed": 1489})
                 self.assertEqual((p["photos"][0]["name"], p["video"]["name"]), ("me.png", "upload.mp4"))
         self.assertEqual(self.submit({"mode": "swap", "upscale": "none"})["upscale"], "")
+
+    def test_motion_without_its_model_is_refused(self):
+        import urllib.error
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            self.submit({"mode": "motion"}, v2=False)
+        self.assertEqual(e.exception.code, 400)
+        self.assertIn("best", e.exception.read().decode())
+        self.assertEqual(self.submit({"mode": "motion", "engine": "classic"}, v2=False)["engine"], "classic")
 
     def test_classic_swap_names_the_old_engine(self):
         cmd = self.cmd(engine="classic")
