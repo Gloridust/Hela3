@@ -289,9 +289,9 @@ mp.Image(image_format=mp.ImageFormat.SRGB, data=np.zeros((8, 8, 3), np.uint8))'
   say "安装完成"
 }
 
-setup_llm() { # Ollama from ModelScope (GitHub is unusable here), the model from Ollama's own registry
+setup_llm() { # Ollama from ModelScope (GitHub is unusable here), the model from ModelScope too: the registry copy needs a newer Ollama
   local tag=v0.17.5 sha=ad2a74bd158f63bc0a880f83f525c7acb00227606788b9f66494f045befc4ea2
-  local file="$LLM_DIR/ollama.tar.zst" model="${HELA3_LLM_MODEL:-qwen3-vl:8b-instruct}" i
+  local file="$LLM_DIR/ollama.tar.zst" model="${HELA3_LLM_MODEL:-modelscope.cn/Qwen/Qwen3-VL-8B-Instruct-GGUF:Q4_K_M}" i
   mkdir -p "$LLM_DIR"
   if [ ! -x "$LLM_DIR/bin/ollama" ]; then
     for i in $(seq 1 30); do
@@ -303,7 +303,7 @@ setup_llm() { # Ollama from ModelScope (GitHub is unusable here), the model from
     zstd -dc "$file" | tar -x -C "$LLM_DIR" && rm -f "$file"
   fi
   start_llm; sleep 3
-  if OLLAMA_HOST=127.0.0.1:11434 "$LLM_DIR/bin/ollama" list | grep -q "^$model"; then say "  已安装"; return; fi
+  if OLLAMA_HOST=127.0.0.1:11434 "$LLM_DIR/bin/ollama" list | grep -qF "$model"; then say "  已安装"; return; fi
   for i in 1 2 3 4 5; do
     if OLLAMA_HOST=127.0.0.1:11434 "$LLM_DIR/bin/ollama" pull "$model" 2>&1 | tail -c 200; then say "  已安装 $model"; return; fi
   done
