@@ -25,6 +25,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import hw_profile
+import tela_engines
 import tela_modules  # noqa: E402
 
 HOST = os.environ.get("TELA_WEBUI_HOST", "127.0.0.1")
@@ -42,9 +44,10 @@ JOBS_FILE = STATE_DIR / "jobs.json"
 HTML_FILE = Path(__file__).with_name("webui.html")
 MAX_UPLOAD_BYTES = int(os.environ.get("TELA_WEBUI_MAX_UPLOAD_MB", "1024")) * 1024 * 1024
 MAX_LOG_CHARS = 24000
-# Machine profile (defaults: RTX 3060 12 GB; see autodl/profiles/*.env)
-VRAM_BUDGET = os.environ.get("HELA3_VRAM_BUDGET") or "6gb"
-DEFAULT_SIZE = os.environ.get("HELA3_DEFAULT_SIZE") or "0.70mp"
+# Chosen from the graphics card; HELA3_* variables pin single values.
+MODELS_DIR = Path(os.environ.get("TELA_MODELS") or "~/.tela/models").expanduser()
+VRAM_BUDGET = hw_profile.settings(MODELS_DIR)["vram_budget"]
+DEFAULT_SIZE = hw_profile.settings(MODELS_DIR)["default_size"]
 SERVE_ENABLED = os.environ.get("HELA3_SERVE", "1") != "0"
 # While this file exists new uploads / jobs / module downloads are refused, so a deploy or an
 # automatic shutdown cannot race with a job that is just being submitted.
@@ -134,12 +137,17 @@ def module_public(m):
     }
 
 
+ADULT_PRESET_ID = "3516839"  # HMNSFW - AIO Sex LoRA - V4 (general-purpose adult module)
+ADULT_PRESET_WEIGHT = 0.8
+
+
 def module_catalog_payload():
     cat = tela_modules.load_catalog()
     return {
         "repo": cat.get("repo"), "source": cat.get("source"), "note": cat.get("note"),
         "total_bytes": cat.get("total_bytes"), "count": cat.get("count"),
         "cache_dir": str(tela_modules.CACHE),
+        "adult_preset": {"id": ADULT_PRESET_ID, "weight": ADULT_PRESET_WEIGHT},
         "modules": [module_public(m) for m in cat.get("modules", [])],
     }
 
@@ -368,6 +376,25 @@ def run_capture(cmd, timeout=120, job_id=None):
 
 # ---------------------------------------------------------------- job runner
 
+def models_dir():
+    return Path(os.environ.get("TELA_MODELS") or os.path.expanduser("~/.tela/models")).expanduser()
+
+
+def ready_upscalers():
+    return tela_engines.ready_upscalers(models_dir())
+
+
+def job_engine(p):
+    """Which engine a motion or swap job uses; "classic" in the form keeps the older route."""
+    if p["mode"] not in ("motion", "swap"):
+        return None
+    plain = p.get("engine", "auto") != "classic" and p.get("preset") != "anyflow"
+    motion, swap = tela_engines.resolve_auto(
+        p["mode"], "auto", "auto", int8=hw_profile.settings(models_dir())["video_dit"].lower() == "int8", plain=plain,
+        models=models_dir())
+    return motion if p["mode"] == "motion" else swap
+
+
 def build_motion_cmd(job, out_path, pose_video=None):
     p = job["params"]
     photos = p["photos"]
@@ -382,19 +409,25 @@ def build_motion_cmd(job, out_path, pose_video=None):
             cmd += ["--hint", ph.get("hint") or ""]
     if video and video.get("path"):
         cmd += ["--video", video["path"]]
+    engine = job_engine(p)
     if mode == "motion":
-        cmd += ["--mode", "motion"]
+        cmd += ["--mode", "motion", "--motion-engine", engine]
         if pose_video:
             cmd += ["--pose-video", str(pose_video)]
-        if p.get("face_fix", True):
+        if engine == "pose" and p.get("face_fix", True):
             cmd += ["--face-fix"]
+    elif mode == "face":
+        cmd += ["--mode", "face", "--face-pick", p.get("face_pick") or "largest"]
+    elif mode == "upscale":
+        cmd += ["--mode", "upscale"]
     elif mode == "two-pass":
         cmd += ["--two-pass"]
-    if mode == "swap" and len(photos) > 1:
-        if p.get("sequential_swap", True):
-            cmd += ["--sequential-swap"]
-        else:
-            cmd += ["--single-pass-swap"]
+    if mode == "swap" and engine == "mt2":
+        cmd += ["--swap-engine", "mt2", "--photo-cutout"]
+    elif mode == "swap":
+        cmd += ["--swap-engine", engine]
+        if len(photos) > 1:
+            cmd += ["--sequential-swap" if p.get("sequential_swap", True) else "--single-pass-swap"]
     elif mode == "outfit":
         cmd += ["--mode", "outfit"]
         if p.get("mode_ref"):
@@ -407,9 +440,11 @@ def build_motion_cmd(job, out_path, pose_video=None):
             cmd += ["--background-desc", p["background_desc"]]
     if p.get("preset"):
         cmd += ["--preset", p["preset"]]
-    if p.get("look") and p["look"] != "natural":
-        cmd += ["--look", p["look"]]
-    if p.get("size"):
+    # Always say it: leaving these out would mean "use the defaults", not "off".
+    cmd += ["--look", p.get("look") or "natural"]
+    if mode != "upscale" or p.get("upscale"):
+        cmd += ["--upscale", p.get("upscale") or "none"]
+    if p.get("size") and mode not in ("face", "upscale"):
         cmd += ["--size", p["size"]]
     if p.get("frames"):
         cmd += ["--frames", str(int(p["frames"]))]
@@ -547,7 +582,7 @@ def run_job(job_id):
     else:
         video_stem = safe_name(Path(p["video"]["name"]).stem, "video") if p.get("video") else "photo"
         mode_tag = {"swap": "swap", "motion": "motion", "two-pass": "2pass",
-                    "outfit": "outfit", "background": "background"}.get(p["mode"], p["mode"])
+                    "outfit": "outfit", "background": "background", "face": "face", "upscale": "2x"}.get(p["mode"], p["mode"])
         out_path = out_dir / f"{video_stem}-{mode_tag}.mp4"
 
     update_job(job_id, save=True, status="running", started_at=time.time(), finished_at=None,
@@ -582,7 +617,7 @@ def run_job(job_id):
                        progress=100, progress_text="")
             return
         pose_video = None
-        if p["mode"] == "motion":
+        if p["mode"] == "motion" and job_engine(p) == "pose":
             frames = p.get("frames")
             if not frames:
                 vinfo = probe_video(p["video"]["path"])
@@ -626,6 +661,10 @@ def run_job(job_id):
             "[motion]": "动作迁移推理中", "[motion-pose]": "提取动作骨架中",
             "[motion-split]": "动作迁移推理中", "[motion-stitch]": "动作迁移推理中",
             "[motion-face]": "人脸精修中",
+            "[photo-cutout]": "人物抠图中", "[guide]": "准备参考视频中", "[swap-mt2]": "角色替换中",
+            "[motion-ref": "动作迁移推理中", "[performer]": "分离动作视频的人物中", "[face-photo]": "识别人脸中", "[face-track]": "跟踪视频人脸中", "[face-still]": "准备新脸中",
+            "[face-repaint]": "换脸中", "[face-lora": "换脸中", "[face-head]": "换脸中", "[face-paste]": "贴回原视频中",
+            "[upscale]": "2 倍超分中",
             "[swap]": "推理中", "[phone]": "手机质感后处理中",
             "[outfit]": "换装推理中", "[background]": "背景替换中", "[source-frame]": "提取人物参考帧",
         }
@@ -795,7 +834,8 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if path in ("/", "/index.html"):
                 body = HTML_FILE.read_text(encoding="utf-8").replace(
-                    "__HELA3_DEFAULT_SIZE__", DEFAULT_SIZE).encode("utf-8")
+                    "__HELA3_DEFAULT_SIZE__", DEFAULT_SIZE).replace(
+                    "__HELA3_UPSCALERS__", ",".join(ready_upscalers())).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(body)))
@@ -814,7 +854,7 @@ class Handler(BaseHTTPRequestHandler):
                     }
                 self.send_json({
                     "serve": h, "serve_url": SERVE_URL,
-                    "serve_enabled": SERVE_ENABLED,
+                    "serve_enabled": SERVE_ENABLED, "machine": hw_profile.describe(models_dir()),
                     "jobs": summary, "output_dir": str(OUT_ROOT),
                     "active_requests": ACTIVE_REQUESTS, "last_activity": LAST_ACTIVITY,
                     "module_downloads": module_downloads_active(),
@@ -983,12 +1023,14 @@ class Handler(BaseHTTPRequestHandler):
         if length > MAX_UPLOAD_BYTES:
             self.send_error_json(413, "文件过大")
             return
-        raw_name = self.headers.get("X-Filename", "upload")
+        raw_name = self.headers.get("X-Filename") or urllib.parse.quote((qs.get("name") or ["upload"])[0])
         try:
             name = urllib.parse.unquote(raw_name)
         except Exception:
             name = raw_name
         name = safe_name(name, "photo.jpg" if kind == "photo" else "video.mp4")
+        if not Path(name).suffix:  # some of the tools further on go by the extension
+            name += ".jpg" if kind == "photo" else ".mp4"
         uid = uuid.uuid4().hex[:12]
         d = UPLOAD_DIR / uid
         d.mkdir(parents=True, exist_ok=True)
@@ -1026,12 +1068,13 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(body, dict):
             self.send_error_json(400, "请求体必须是对象")
             return
+        body = {k: v for k, v in body.items() if v is not None}  # null means "use the default", like leaving it out
         if (body.get("kind") or "video") == "image":
             self.handle_create_image_job(body)
             return
         mode = body.get("mode", "swap")
-        if mode not in ("swap", "motion", "two-pass", "outfit", "background"):
-            self.send_error_json(400, "mode 必须是 swap / motion")
+        if mode not in ("swap", "motion", "face", "upscale", "two-pass", "outfit", "background"):
+            self.send_error_json(400, "mode 必须是 swap / motion / face / upscale")
             return
         raw_photos = body.get("photos") or []
         if not isinstance(raw_photos, list):
@@ -1044,6 +1087,17 @@ class Handler(BaseHTTPRequestHandler):
         elif mode == "outfit":
             if raw_photos:
                 self.send_error_json(400, "人物换装只换衣服并保留视频原人物，不需要人物照片（要换人请用角色迁移/换人）")
+                return
+        elif mode == "upscale":
+            if raw_photos:
+                self.send_error_json(400, "视频超分不需要照片")
+                return
+        elif mode == "face":
+            if len(raw_photos) != 1:
+                self.send_error_json(400, "换脸需要 1 张清晰的人脸照片")
+                return
+            if not (models_dir() / "loras" / tela_engines.LORA_HEAD_SWAP).exists():
+                self.send_error_json(400, "换脸模型还没下载：python3 download_models.py v2 --yes")
                 return
         elif mode == "motion":
             if len(raw_photos) != 1:
@@ -1103,8 +1157,8 @@ class Handler(BaseHTTPRequestHandler):
             if frames < 5 or frames > 2000:
                 self.send_error_json(400, "帧数需在 5–2000 之间")
                 return
-            if mode == "motion" and frames > 651:
-                self.send_error_json(400, "动作迁移单段上限 651 帧（约 27 秒），请把视频时长选短一些")
+            if mode in ("motion", "face") and frames > 651:
+                self.send_error_json(400, "单段上限 651 帧（约 27 秒），请把视频时长选短一些")
                 return
         try:
             seed = int(body.get("seed", 1489))
@@ -1113,8 +1167,29 @@ class Handler(BaseHTTPRequestHandler):
             return
         prompt = str(body.get("prompt") or "").strip()[:8000]
         background_desc = str(body.get("background_desc") or "").strip()[:600] if mode == "background" else ""
-        phone = bool(body.get("phone", True))
+        phone = bool(body.get("phone", True)) and mode != "upscale"
         face_fix = bool(body.get("face_fix", True))
+        # Left out: same default as the form. "" or "none" switches it off.
+        upscale = str(body.get("upscale", "relayvsr" if mode != "two-pass" and "relayvsr" in ready_upscalers() else ""))
+        upscale = "" if upscale == "none" else upscale
+        if mode == "upscale" and not upscale:
+            upscale = "relayvsr"
+        if upscale not in ("", "relayvsr", "seedvr2"):
+            self.send_error_json(400, "upscale 无效")
+            return
+        if upscale and upscale not in ready_upscalers():
+            self.send_error_json(400, "超分模型还没下载：python3 download_models.py upscale --yes")
+            return
+        face_pick = str(body.get("face_pick") or "largest")
+        if face_pick not in ("largest", "left", "right", "center"):
+            self.send_error_json(400, "face_pick 无效")
+            return
+        engine = "classic" if body.get("engine") == "classic" else "auto"
+        if mode == "motion" and engine == "auto" and preset != "anyflow" and job_engine({"mode": mode, "preset": preset}) != "ref-v2":
+            # Without the Motion Transfer LoRA the result may not follow the video at all; never pick that silently.
+            self.send_error_json(400, "动作迁移模型还没下载：python3 download_models.py best --yes（旧的骨架方案经常不跟动作，"
+                                      "确实要用就在高级设置里勾选「使用旧方案」）")
+            return
         sequential_swap = bool(body.get("sequential_swap", len(photos) > 1))
         raw_modules = body.get("modules") or []
         if not isinstance(raw_modules, list) or len(raw_modules) > 8:
@@ -1163,7 +1238,7 @@ class Handler(BaseHTTPRequestHandler):
             "size": size, "frames": frames, "seed": seed, "phone": phone, "prompt": prompt,
             "refine_size": refine_size, "modules": modules, "module_triggers": module_triggers,
             "mode_ref": mode_ref, "background_desc": background_desc, "face_fix": face_fix,
-            "sequential_swap": sequential_swap,
+            "sequential_swap": sequential_swap, "upscale": upscale, "face_pick": face_pick, "engine": engine,
         }
         self.send_json(enqueue_job(p))
 
@@ -1253,13 +1328,17 @@ def job_summary(job):
         return " · ".join(bits)
     photo_names = [ph.get("name", "?") for ph in p.get("photos", [])]
     photos_txt = " + ".join(photo_names) if len(photo_names) <= 2 else f"{len(photo_names)} 张人物照"
-    mode_txt = {"swap": "角色替换", "motion": "动作迁移", "two-pass": "两阶段锁脸",
+    mode_txt = {"swap": "角色替换", "motion": "动作迁移", "face": "换脸", "upscale": "视频超分", "two-pass": "两阶段锁脸",
                 "outfit": "人物换装", "background": "背景替换"}.get(p.get("mode"), p.get("mode"))
     if not photo_names:
         photos_txt = "保留视频原人物（自动取帧）"
     photo_label = "图片" if p.get("mode") == "motion" else "人物"
     video_label = "动作视频" if p.get("mode") == "motion" else "视频"
-    bits = [mode_txt, f"{video_label}: {p.get('video', {}).get('name', '?')}", f"{photo_label}: {photos_txt}"]
+    bits = [mode_txt, f"{video_label}: {p.get('video', {}).get('name', '?')}"]
+    if p.get("mode") != "upscale":
+        bits.append(f"{photo_label}: {photos_txt}")
+    if p.get("upscale"):
+        bits.append({"relayvsr": "2 倍超分（快）", "seedvr2": "2 倍超分（细节）"}.get(p["upscale"], p["upscale"]))
     if p.get("mode_ref"):
         label = "服装参考" if p.get("mode") == "outfit" else "背景参考"
         bits.append(f"{label}: {p['mode_ref'].get('name', '?')}")
@@ -1274,9 +1353,9 @@ def job_summary(job):
         bits.append(f"尺寸: {p['size']}")
     if p.get("frames"):
         bits.append(f"帧数: {p['frames']}")
-    if p.get("mode") == "motion" and p.get("face_fix", True):
+    if p.get("mode") == "motion" and p.get("face_fix", True) and job_engine(p) == "pose":
         bits.append("人脸精修")
-    if p.get("mode") == "swap" and len(p.get("photos", [])) > 1 and p.get("sequential_swap", True):
+    if p.get("mode") == "swap" and len(p.get("photos", [])) > 1 and p.get("sequential_swap", True) and job_engine(p) == "ref2va":
         bits.append("逐个替换")
     if p.get("phone"):
         bits.append("手机质感 1080p")

@@ -22,13 +22,17 @@
     }
   },
   "groups": {
+    "best": "默认组合需要的全部模型：动作迁移、角色替换、换脸、2 倍超分、图片（约 61 GB，6 GB 显存预算就能跑）",
     "core": "基础视频（角色替换）+ 动作迁移 / 图片共用模型 + 默认风格所需（约 60 GB）",
     "image": "仅图片相关：H3-Image DiT + Ostris VAE + 共用的文本编码器 + 两条图片可用 LoRA",
     "styles": "写实 / IG-TikTok / 手持 / 换人 LoRA（约 0.5 GB）",
     "optional": "AnyFlow2、latent upscaler、ComfyUI turbo LoRA 等可选项（约 10 GB）",
     "motion": "动作迁移：INT8 DiT + ControlNet + ComfyUI SDPose/RT-DETR 模型（约 24 GB，需要本机 ComfyUI）",
     "all": "上面所有组（含动作迁移，约 99 GB）",
-    "engine": "Tela 0.5.26 可执行文件（官方 GitHub release，cu128/cu134 自动选择）"
+    "engine": "Tela 0.5.26 可执行文件（官方 GitHub release，cu128/cu134 自动选择）",
+    "lab": "对照测试用：Motion Transfer / BFS 换人 v1.1 / Viggle Remake / CodecOPSD（不在 all 里；Viggle 三种格式选一个：INT4、INT8 或 NVFP4）",
+    "upscale": "2 倍视频超分：RelayVSR（快）+ SeedVR2 3B（细节更多），约 9.3 GB，不在 all 里",
+    "v2": "新引擎的 LoRA：Motion Transfer v2.0（动作迁移、角色替换）+ Head Swap v1.0（换脸），共约 0.7 GB，需要 INT8 底模，不在 all 里"
   },
   "models": [
     {
@@ -69,6 +73,7 @@
       "id": "text-encoder-int4",
       "title": "Qwen3-VL 32B MiniMax-H3 text encoder INT4 (w4a8)",
       "groups": [
+        "best",
         "core",
         "video",
         "image"
@@ -86,6 +91,7 @@
       "id": "video-vae-int8",
       "title": "MiniMax-H3 Video VAE INT8",
       "groups": [
+        "best",
         "core",
         "video"
       ],
@@ -102,6 +108,7 @@
       "id": "audio-vae-fp32",
       "title": "MiniMax-H3 Audio VAE FP32",
       "groups": [
+        "best",
         "core",
         "video"
       ],
@@ -118,6 +125,7 @@
       "id": "pika-ref2va-lora",
       "title": "Pika H3 Flex Ref2VA LoRA (6-step)",
       "groups": [
+        "best",
         "core",
         "video"
       ],
@@ -151,6 +159,7 @@
       "id": "image-int4",
       "title": "MiniMax-H3-Image DiT INT4 (w4a8)",
       "groups": [
+        "best",
         "core",
         "image"
       ],
@@ -167,6 +176,7 @@
       "id": "ostris-image-vae",
       "title": "Ostris H3 Image VAE FP16",
       "groups": [
+        "best",
         "core",
         "image"
       ],
@@ -183,6 +193,7 @@
       "id": "realism-people-lora",
       "title": "MiniMax-H3 Realism People LoRA",
       "groups": [
+        "best",
         "styles",
         "video",
         "image"
@@ -201,6 +212,7 @@
       "id": "ig-tiktok-lora",
       "title": "IG/TikTok Aesthetic H3 LoRA v2",
       "groups": [
+        "best",
         "styles",
         "video",
         "image"
@@ -218,6 +230,7 @@
       "id": "handheld-lora",
       "title": "Handheld Shaky Camera H3 LoRA",
       "groups": [
+        "best",
         "styles",
         "video"
       ],
@@ -233,6 +246,7 @@
       "id": "character-swap-lora",
       "title": "H3 Character Swap LoRA v1.5",
       "groups": [
+        "best",
         "styles",
         "video"
       ],
@@ -250,6 +264,7 @@
       "id": "ref2va-int8",
       "title": "MiniMax-H3 Ref2VA DiT INT8 (motion mode)",
       "groups": [
+        "best",
         "motion"
       ],
       "root": "tela",
@@ -376,6 +391,262 @@
       "size": 1956193000,
       "sha256": "2339acdf19bfe123f46b971ea35d367a84adb85de43627e1eceafa5a5b2b111e",
       "license": "MiniMax-H3 Community License"
+    },
+    {
+      "id": "motion-transfer-lora",
+      "title": "BFS Motion Transfer v1.0 LoRA (guide latents)",
+      "groups": [
+        "lab"
+      ],
+      "root": "tela",
+      "dest": "loras/minimax_h3_motion_transfer_v1.0_ref2va.safetensors",
+      "repo": "Alissonerdx/Minimax-H3-ComfyUI",
+      "rev": "5da7d6851a8f333e045f11ef6664cac3a544a82d",
+      "path": "loras/minimax_h3_motion_transfer_v1.0_ref2va.safetensors",
+      "size": 184840504,
+      "sha256": "7512973749c3658e0fa2b398b5810dfc8666a32aba6262cf689d407e297076da",
+      "license": "BFS Motion Transfer License: free incl. commercial videos; no hosted API/SaaS; credit required above US$1M revenue",
+      "note": "--mode motion --motion-engine lora",
+      "modelscope": true
+    },
+    {
+      "id": "bfs-character-swap-v11",
+      "title": "BFS Character Swap v1.1 LoRA (guide latents)",
+      "groups": [
+        "lab"
+      ],
+      "root": "tela",
+      "dest": "loras/minimax_h3_character_swap_v1.1_ref2va_fro.safetensors",
+      "repo": "Alissonerdx/Minimax-H3-ComfyUI",
+      "rev": "5da7d6851a8f333e045f11ef6664cac3a544a82d",
+      "path": "loras/minimax_h3_character_swap_v1.1_ref2va_fro.safetensors",
+      "size": 80673112,
+      "sha256": "ab21167bed71db99ac09527ad1f26f5f3517687ebf2e1f1bd5e91cc0bdf9b9c3",
+      "license": "BFS Character Swap License: free incl. commercial videos; no hosted API/SaaS; credit required above US$1M revenue",
+      "note": "--mode swap --swap-engine bfs",
+      "modelscope": true
+    },
+    {
+      "id": "viggle-swap-int4",
+      "title": "Viggle Remake Swap INT4",
+      "groups": [
+        "lab"
+      ],
+      "root": "tela",
+      "dest": "diffusion_models/viggle-remake-swap-int4.safetensors",
+      "repo": "sfumato-ai/Viggle-Remake-INT4",
+      "rev": "f243076c4718e2727f52c31f5774845d789235ea",
+      "path": "dit/viggle-remake-swap-int4.safetensors",
+      "size": 11773627872,
+      "sha256": "b1a22f70f03cfa7f8f5337f7c1eba2e3d8431f0994aef27c4d0aa9eba35090de",
+      "license": "MiniMax-H3 Community License",
+      "note": "--mode swap --swap-engine viggle"
+    },
+    {
+      "id": "viggle-swap-int8",
+      "title": "Viggle Remake Swap INT8 (pruned)",
+      "groups": [
+        "lab"
+      ],
+      "root": "tela",
+      "dest": "diffusion_models/viggle_remake_swap_pruned_int8_convrot.safetensors",
+      "repo": "Viggle/Viggle-Remake",
+      "rev": "7e5be143702dd53b9154482de673b8519ed2d4d6",
+      "path": "int8/viggle_remake_swap_pruned_int8_convrot.safetensors",
+      "size": 20970379616,
+      "sha256": "7ba8cf79f8f09944f743f99b69d85300a70a4bc9493156cb1fff3a68a9716a47",
+      "license": "see LICENSE in the Viggle/Viggle-Remake repo",
+      "note": "--swap-engine viggle with HELA3_VIGGLE_DIT=int8 (24 GB+ GPUs)",
+      "modelscope": true
+    },
+    {
+      "id": "viggle-swap-nvfp4",
+      "title": "Viggle Remake Swap NVFP4 (Blackwell only)",
+      "groups": [
+        "lab"
+      ],
+      "root": "tela",
+      "dest": "diffusion_models/viggle-remake-swap-nvfp4.safetensors",
+      "repo": "sfumato-ai/Viggle-Remake-NVFP4",
+      "rev": "f6f4f5960da764d347d7a375b40409e9b01ce611",
+      "path": "dit/viggle-remake-swap-nvfp4.safetensors",
+      "size": 12827373888,
+      "sha256": "a936d9914a042acb66fa246ed184fa66605655ab300e110f4b27e49e3f1b60fe",
+      "license": "MiniMax-H3 Community License",
+      "note": "--swap-engine viggle with HELA3_VIGGLE_DIT=nvfp4 (RTX 50 series)"
+    },
+    {
+      "id": "codecopsd-lora",
+      "title": "CodecOPSD H3 Ref2VA LoRA",
+      "groups": [
+        "lab"
+      ],
+      "root": "tela",
+      "dest": "loras/codecopsd_minimax_h3_ref2va.safetensors",
+      "repo": "HikariDawn/CodecOPSD-H3-Ref2VA",
+      "rev": "df3e4c2acc66046f035e621c7152416fe36d07ff",
+      "path": "codecopsd_minimax_h3_ref2va.safetensors",
+      "size": 2620463888,
+      "sha256": "6836d3496613f806e2c3bd69b81e267c9f8741a0bb9ef24ad1ea3692ed1b79c8",
+      "license": "MiniMax-H3 Community License",
+      "note": "--codec-prune",
+      "modelscope": true
+    },
+    {
+      "groups": [
+        "lab"
+      ],
+      "root": "tela",
+      "id": "refvsr-adapter",
+      "title": "TaoMate-RefVSR adapter LoRA",
+      "dest": "loras/taomate_refvsr_adapter.safetensors",
+      "repo": "TaoLiveAIGC/TaoMate-RefVSR",
+      "rev": "af5609462769ef88096229319e75963ed65e4c79",
+      "path": "adapter.safetensors",
+      "size": 2480974048,
+      "sha256": "c23399f5b9d848308f9620cbb2f62b711f797b379d649d5b00df3c4061b71f86",
+      "license": "MiniMax-H3 Community License (see the TaoMate-RefVSR repo)",
+      "note": "--two-pass --refine-mode refvsr (INT8)",
+      "modelscope": true
+    },
+    {
+      "groups": [
+        "lab"
+      ],
+      "root": "tela",
+      "id": "refvsr-upsampler",
+      "title": "TaoMate-RefVSR latent upsampler",
+      "dest": "latent_upscale_models/taomate_refvsr_upsampler.safetensors",
+      "repo": "TaoLiveAIGC/TaoMate-RefVSR",
+      "rev": "af5609462769ef88096229319e75963ed65e4c79",
+      "path": "upsampler.safetensors",
+      "size": 1382224896,
+      "sha256": "f7f439ad819d257f2c1615fd7bf2b82872f15ad27d1dfc7d831c711c33660d64",
+      "license": "MiniMax-H3 Community License (see the TaoMate-RefVSR repo)",
+      "note": "--two-pass --refine-mode refvsr (INT8)",
+      "modelscope": true
+    },
+    {
+      "id": "bfs-head-swap",
+      "title": "BFS Head Swap v1.0 LoRA",
+      "groups": [
+        "best",
+        "v2"
+      ],
+      "root": "tela",
+      "dest": "loras/minimax_h3_head_swap_v1.0_r32.safetensors",
+      "repo": "Alissonerdx/Minimax-H3-ComfyUI",
+      "rev": "f72c793d5daefac8fd5a8be6c46a94d1831124ef",
+      "path": "loras/minimax_h3_head_swap_v1.0_r32.safetensors",
+      "size": 310177072,
+      "sha256": "ea97bd1a8178460661055784d63b4cb560732196fd15d5d7f33bfd214b65ab00",
+      "license": "BFS Head Swap License: free incl. commercial videos; no hosted API/SaaS; credit required above US$1M revenue",
+      "note": "--mode face",
+      "modelscope": true
+    },
+    {
+      "id": "untmods-faceswap-lora",
+      "title": "UntMods FaceSwap LoRA",
+      "groups": [
+        "lab"
+      ],
+      "root": "tela",
+      "dest": "loras/SS_FaceSwap_MiniMax_H3_REF2VA.safetensors",
+      "repo": "UntMods/FaceSwap_MiniMaxH3_REF2VA",
+      "rev": "b2a5823ca64bc78d91725fbfcc576095bfceb764",
+      "path": "SS_FaceSwap_MiniMax_H3_REF2VA.safetensors",
+      "size": 65623904,
+      "sha256": "1e032cf519cc143f434e67516d8ad0aacf4c6e146315b2dcc3b1c2800470326d",
+      "license": "apache-2.0",
+      "note": "--mode face --face-engine lora"
+    },
+    {
+      "id": "relayvsr-x2-int8",
+      "title": "RelayVSR x2 INT8",
+      "groups": [
+        "best",
+        "upscale"
+      ],
+      "root": "tela",
+      "dest": "diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors",
+      "repo": "Comfy-Org/RelayVSR",
+      "rev": "202c35eb0a5bb64b7017d5a09ea9acea87b7a081",
+      "path": "diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors",
+      "size": 5163295248,
+      "sha256": "240e75e0c17cf2845d559b25254a230ff7458f81449d7a8c5e7e3fb8275c7b3c",
+      "license": "apache-2.0",
+      "note": "--upscale relayvsr",
+      "modelscope": true
+    },
+    {
+      "id": "relayvsr-vae-x2",
+      "title": "RelayVSR Flash VAE x2",
+      "groups": [
+        "best",
+        "upscale"
+      ],
+      "root": "tela",
+      "dest": "vae/relayvsr_flash_vae_x2_fp32.safetensors",
+      "repo": "Comfy-Org/RelayVSR",
+      "rev": "202c35eb0a5bb64b7017d5a09ea9acea87b7a081",
+      "path": "vae/relayvsr_flash_vae_x2_fp32.safetensors",
+      "size": 127759464,
+      "sha256": "b5bb0339acb5b52545911ea29a51b4c5b805776a779222b5a14591571f42e21c",
+      "license": "apache-2.0",
+      "note": "--upscale relayvsr",
+      "modelscope": true
+    },
+    {
+      "id": "seedvr2-3b-int8",
+      "title": "SeedVR2 3B INT8",
+      "groups": [
+        "upscale"
+      ],
+      "root": "tela",
+      "dest": "diffusion_models/seedvr2_3b_int8_convrot.safetensors",
+      "repo": "Comfy-Org/SeedVR2",
+      "rev": "a31b4bb015e3c4c5e0f518cfbe071c808e3929ce",
+      "path": "diffusion_models/seedvr2_3b_int8_convrot.safetensors",
+      "size": 3458259704,
+      "sha256": "c3dec8bcc5916843a8a858572970597462e1f2dc598d6dfd818f6cd40f53a157",
+      "license": "apache-2.0",
+      "note": "--upscale seedvr2",
+      "modelscope": true
+    },
+    {
+      "id": "seedvr2-vae",
+      "title": "SeedVR2 VAE fp16",
+      "groups": [
+        "upscale"
+      ],
+      "root": "tela",
+      "dest": "vae/seedvr2_ema_vae_fp16.safetensors",
+      "repo": "Comfy-Org/SeedVR2",
+      "rev": "a31b4bb015e3c4c5e0f518cfbe071c808e3929ce",
+      "path": "vae/seedvr2_ema_vae_fp16.safetensors",
+      "size": 501324814,
+      "sha256": "20678548f420d98d26f11442d3528f8b8c94e57ee046ef93dbb7633da8612ca1",
+      "license": "apache-2.0",
+      "note": "--upscale seedvr2",
+      "modelscope": true
+    },
+    {
+      "id": "motion-transfer-v2-lora",
+      "title": "BFS Motion Transfer v2.0 LoRA (fro99)",
+      "groups": [
+        "best",
+        "v2"
+      ],
+      "root": "tela",
+      "dest": "loras/minimax_h3_motion_transfer_v2.0_ref2va_fro99.safetensors",
+      "repo": "Alissonerdx/Minimax-H3-ComfyUI",
+      "rev": "f72c793d5daefac8fd5a8be6c46a94d1831124ef",
+      "path": "loras/minimax_h3_motion_transfer_v2.0_ref2va_fro99.safetensors",
+      "size": 394662688,
+      "sha256": "6e0f027257cb066002c315c18b7a0b5946402ae8189c8d43b567937fc45ff119",
+      "license": "BFS Motion Transfer License: free incl. commercial videos; no hosted API/SaaS; credit required above US$1M revenue",
+      "note": "--motion-engine ref-v2 / --swap-engine mt2",
+      "modelscope": true
     }
   ],
   "bundled": [

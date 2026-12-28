@@ -22,6 +22,7 @@ KEEP_FILE = BASE / "run/keep-until"
 PROCESS_PATTERNS = [
     (re.compile(r"(^|/)tela render( |$)"), "tela render"),
     (re.compile(r"tela_(motion|image)\.py( |$)"), "tela-motion / tela-image"),
+    (re.compile(r"ab_compare\.py( |$)"), "对照测试"),
     (re.compile(r"extract_pose\.py( |$)"), "骨架提取"),
     (re.compile(r"download_models\.py( |$)"), "模型下载"),
     (re.compile(r"(^|/)ffmpeg "), "ffmpeg"),

@@ -338,7 +338,9 @@ model_ids() { # sets... -> comma separated manifest ids
       image) ids+=" $HELA3_MODELS_IMAGE" ;;
       motion) ids+=" $HELA3_MODELS_MOTION" ;;
       twopass) ids+=" $HELA3_MODELS_TWOPASS" ;;
-      *) die "未知模型组 $set（可选 video image motion twopass）" ;;
+      upscale) ids+=" $HELA3_MODELS_UPSCALE" ;;
+      lab) ids+=" $HELA3_MODELS_LAB" ;;
+      *) die "未知模型组 $set（可选 video image motion twopass upscale lab）" ;;
     esac
   done
   # shellcheck disable=SC2086
@@ -348,7 +350,7 @@ model_ids() { # sets... -> comma separated manifest ids
 models() { # [--check|--dry-run] sets...
   local mode="" sets=() a ids
   for a in "$@"; do case "$a" in --check | --dry-run) mode="$a" ;; *) sets+=("$a") ;; esac; done
-  [ "${#sets[@]}" -gt 0 ] || sets=(video image motion)
+  [ "${#sets[@]}" -gt 0 ] || sets=(video upscale image)
   ids="$(model_ids "${sets[@]}")"
   local dl=("$HELA3_PYTHON" "$HELA3_RELEASE/download_models.py" --id "$ids" --no-engine)
   if [ -n "$mode" ]; then "${dl[@]}" "$mode"; return; fi
@@ -399,6 +401,7 @@ status() {
   if webui_ok; then say "WebUI:    运行中"; else say "WebUI:    没在运行"; fi
   say "引擎:     $("$TELA_BIN" --version 2>/dev/null || echo 未安装) $(cat "$HELA3_BASE/engine/variant" 2>/dev/null || true)"
   say "GPU:      $(nvidia-smi --query-gpu=memory.used,memory.total,utilization.gpu --format=csv,noheader 2>/dev/null || echo '无（无卡模式）')"
+  say "自动配置: $("$HELA3_PYTHON" "$HELA3_RELEASE/scripts/hw_profile.py")"
   if pid_alive idle; then say "空闲关机: ${HELA3_IDLE_SHUTDOWN_MINUTES} 分钟"; else say "空闲关机: 关闭"; fi
   why="$("$HELA3_PYTHON" "$HERE/busy.py" || true)"
   say "任务:     ${why:-空闲}"

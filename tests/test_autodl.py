@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import types
 import time
 import unittest
 from datetime import datetime
@@ -17,15 +18,22 @@ PROFILE_KEYS = ("HELA3_VRAM_BUDGET", "HELA3_VIDEO_DIT", "HELA3_MOTION_MAX_FRAMES
 
 
 def load(name, **env):
+    """Import a script as if on an RTX 3060 without models, unless the test says otherwise."""
     clean = {k: v for k, v in os.environ.items() if k not in PROFILE_KEYS}
-    with mock.patch.dict(os.environ, {**clean, **env}, clear=True):
-        sys.modules.pop(name, None)
-        return importlib.import_module(name)
+    with mock.patch.dict(os.environ, {**clean, "TELA_MODELS": "/nonexistent", **env}, clear=True):
+        hw = importlib.import_module("hw_profile")
+        with mock.patch.object(hw, "gpu", lambda: card(12, True)):
+            sys.modules.pop(name, None)
+            return importlib.import_module(name)
+
+
+def card(total, desktop=False):
+    return {"name": "test", "total": total, "desktop": desktop}
 
 
 class MotionProfile(unittest.TestCase):
     def test_defaults_are_the_3060_values(self):
-        m = load("tela_motion")
+        m = load("tela_motion", HELA3_VIDEO_DIT="int4")
         self.assertEqual((m.DEFAULT_VRAM_BUDGET, m.CKPT_VIDEO, m.QUANT_VIDEO, m.MOTION_MAX_FRAMES),
                          ("6gb", m.CKPT_INT4, "dit=w4a8", 39))
         self.assertEqual(m.motion_chunk_spans(39), [(0, 39)])
@@ -53,6 +61,45 @@ class MotionProfile(unittest.TestCase):
         for bad in ("40", "5", "x", "668"):
             with self.assertRaises(SystemExit):
                 m.motion_max_frames(bad)
+
+
+class HardwareProfile(unittest.TestCase):
+    def test_common_cards(self):
+        hw = importlib.import_module("hw_profile")
+        for total, desktop, budget, frames in (
+                (8, True, "5gb", 39), (11.99, True, "6gb", 39), (12, False, "9gb", 39), (15.99, True, "10gb", 39),
+                (16, False, "13gb", 39), (24, True, "auto", 39), (31.84, False, "auto", 73), (47.99, False, "auto", 141),
+                (95.6, False, "auto", 141)):
+            c = card(total, desktop)
+            self.assertEqual((hw.vram_budget(c), hw.motion_max_frames(c)), (budget, frames), c)
+        self.assertEqual((hw.vram_budget(None), hw.motion_max_frames(None)), ("6gb", 39))
+
+    def test_precision_follows_the_files(self):
+        hw = importlib.import_module("hw_profile")
+        int8, int4, lora = f"diffusion_models/{hw.INT8}", f"diffusion_models/{hw.INT4}", f"loras/{hw.MOTION_V2}"
+        for files, small, big in (((int8, lora), "int8", "int8"), ((int4,), "int4", "int4"), ((), "int8", "int8"),
+                                  ((int8, int4), "int4", "int8"), ((int8, int4, lora), "int8", "int8")):
+            with tempfile.TemporaryDirectory() as d:
+                for f in files:
+                    (Path(d) / f).parent.mkdir(exist_ok=True)
+                    (Path(d) / f).touch()
+                self.assertEqual((hw.video_dit(card(12), Path(d)), hw.video_dit(card(96), Path(d))), (small, big), files)
+
+    def test_reads_nvidia_smi_and_honours_pins(self):
+        hw = importlib.import_module("hw_profile")
+        text = "0, NVIDIA RTX PRO 6000 Blackwell Server Edition, 97887, Disabled\n1, NVIDIA GeForce RTX 3060, 12288, Enabled\n"
+        reply = subprocess.CompletedProcess([], 0, text, "")
+        for visible, budget in (("", "auto"), ("1", "6gb")):
+            hw.gpu.cache_clear()
+            self.addCleanup(hw.gpu.cache_clear)
+            with mock.patch.object(hw.subprocess, "run", return_value=reply), \
+                    mock.patch.dict(os.environ, {"CUDA_VISIBLE_DEVICES": visible}):
+                self.assertEqual(hw.settings("/nonexistent")["vram_budget"], budget)
+                with mock.patch.dict(os.environ, {"HELA3_VRAM_BUDGET": "8gb"}):
+                    self.assertEqual(hw.settings("/nonexistent")["vram_budget"], "8gb")
+        hw.gpu.cache_clear()
+        with mock.patch.object(hw.subprocess, "run", side_effect=FileNotFoundError):
+            self.assertIsNone(hw.gpu())
 
 
 class Profiles(unittest.TestCase):
@@ -158,6 +205,137 @@ class EngineVariant(unittest.TestCase):
         self.assertEqual(self.variant(line.format("595.71.05")), "cu134")
         self.assertEqual(self.variant(line.format("570.124.04")), "cu128")
         self.assertEqual(self.variant(""), "cu128")
+
+
+class AutoEngine(unittest.TestCase):
+    def pick(self, mode, int8, lora=True, plain=True):
+        engines = load("tela_engines")
+        with tempfile.TemporaryDirectory() as d:
+            if lora:
+                (Path(d) / "loras").mkdir()
+                (Path(d) / "loras" / engines.LORA_MOTION_V2).touch()
+            return engines.resolve_auto(mode, "auto", "auto", models=Path(d), int8=int8, plain=plain)
+
+    def test_int8_machines_get_the_new_engines(self):
+        self.assertEqual(self.pick("motion", True), ("ref-v2", "ref2va"))
+        self.assertEqual(self.pick("swap", True), ("pose", "mt2"))
+        self.assertEqual(self.pick("motion", True, lora=False), ("ref", "ref2va"))
+
+    def test_everything_else_keeps_the_old_route(self):
+        for case in ({"int8": False}, {"int8": True, "plain": False}):
+            self.assertEqual(self.pick("motion", **case), ("pose", "ref2va"))
+            self.assertEqual(self.pick("swap", **case), ("pose", "ref2va"))
+        self.assertEqual(self.pick("swap", True, lora=False), ("pose", "ref2va"))
+
+
+class LongClips(unittest.TestCase):
+    def test_one_window_covers_clips_up_to_14_seconds(self):
+        engines = load("tela_engines")
+        args = types.SimpleNamespace(spark="on", vram_budget="6gb", preview="off", ram_budget=None, subject_details="",
+                                     seed=1, tela_arg=[])
+        def build(engine, frames=243):
+            return engines.build(engine, args, tela="tela", video="v.mp4", photo="p.png", scene=None, frames=frames,
+                                 size=(704, 960), guide=None, has_audio=False, hint="", base_loras=[], style=[],
+                                 char_swap_lora="c", ckpt="m", ckpt_quant="dit=int8")[0]
+        for engine in ("ref-v2", "mt2"):
+            cmd = build(engine)
+            self.assertEqual(cmd[cmd.index("--window-frames") + 1], "243")
+            self.assertNotIn("--window-blend", cmd)
+            cmd = build(engine, 481)
+            self.assertEqual(cmd[cmd.index("--window-frames"):][:4], ["--window-frames", "345", "--window-blend", "pin:22"])
+        args.tela_arg = ["--window-frames", "141"]
+        self.assertNotIn("--window-frames", build("ref-v2"))
+
+
+class DefaultFinish(unittest.TestCase):
+    def finish(self, *files, mode="swap", **given):
+        engines = load("tela_engines")
+        args = types.SimpleNamespace(**{"look": None, "upscale": "auto", "realism": None, "tiktok": None, "handheld": None,
+                                        "two_pass": False, "mode": mode, **given})
+        with tempfile.TemporaryDirectory() as d:
+            for f in files:
+                (Path(d) / f).parent.mkdir(exist_ok=True)
+                (Path(d) / f).touch()
+            engines.default_finish(args, Path(d))
+        return args.look, args.upscale
+
+    def test_best_finish_when_models_are_there(self):
+        engines = load("tela_engines")
+        full = ("loras/" + engines.LORA_REALISM, *engines.UPSCALER_FILES["relayvsr"])
+        for mode in ("motion", "swap", "face"):
+            self.assertEqual(self.finish(*full, mode=mode), ("real", "relayvsr"))
+        self.assertEqual(self.finish(*full, look="natural", upscale="none"), ("natural", "none"))
+        self.assertEqual(self.finish(*full, realism=0.3), ("natural", "relayvsr"))
+        self.assertEqual(self.finish(*full, two_pass=True), ("real", "none"))
+        self.assertEqual(self.finish(*full[:2]), ("real", "none"))  # upscaler without its VAE
+        self.assertEqual(self.finish(), ("natural", "none"))
+
+
+class WebuiCommand(unittest.TestCase):
+    def cmd(self, **params):
+        webui = load("webui")
+        p = {"mode": "swap", "photos": [{"path": "a.png"}], "video": {"path": "v.mp4"}, **params}
+        return webui.build_motion_cmd({"params": p}, Path("out.mp4"))
+
+    def test_switched_off_means_off(self):
+        cmd = self.cmd(look="natural", upscale="")
+        self.assertEqual(cmd[cmd.index("--look") + 1], "natural")
+        self.assertEqual(cmd[cmd.index("--upscale") + 1], "none")
+
+    def submit(self, body, v2=True):
+        """Post a job to a real server on a free port; returns what would have been queued."""
+        import http.server
+        import threading
+        import urllib.request
+        with tempfile.TemporaryDirectory() as d:
+            engines = load("tela_engines")
+            for f in ("loras/" + engines.LORA_HEAD_SWAP, *(["loras/" + engines.LORA_MOTION_V2] if v2 else []),
+                      *engines.UPSCALER_FILES["relayvsr"]):
+                (Path(d) / f).parent.mkdir(exist_ok=True)
+                (Path(d) / f).touch()
+            webui = load("webui", TELA_WEBUI_STATE=d, TELA_OUTPUT_DIR=d, TELA_MODELS=d)
+            webui.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+            queued = []
+            with mock.patch.dict(os.environ, {"TELA_MODELS": d}), \
+                    mock.patch.object(webui, "enqueue_job", lambda p: queued.append(p) or {"id": "x"}), \
+                    mock.patch.object(webui, "check_drain", lambda: None):
+                server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), webui.Handler)
+                threading.Thread(target=server.serve_forever, daemon=True).start()
+
+                def post(path, data):
+                    with urllib.request.urlopen(f"http://127.0.0.1:{server.server_port}{path}", data=data) as r:
+                        return json.load(r)
+                try:
+                    photo = post("/api/upload?kind=photo&name=me.png", b"x")
+                    video = post("/api/upload?kind=video", b"x")
+                    post("/api/jobs", json.dumps({"photos": [{"upload_id": photo["id"]}], "video_upload_id": video["id"],
+                                                  **body}).encode())
+                finally:
+                    server.shutdown()
+                    server.server_close()
+        return queued[0]
+
+    def test_api_needs_only_the_material(self):
+        for mode in ("motion", "swap", "face"):
+            for extra in ({}, dict.fromkeys(("look", "size", "seed", "phone", "upscale", "engine", "preset", "frames"))):
+                p = self.submit({"mode": mode, **extra})
+                self.assertEqual({k: p[k] for k in ("look", "upscale", "engine", "size", "phone", "preset", "frames", "seed")},
+                                 {"look": "real", "upscale": "relayvsr", "engine": "auto", "size": "0.70mp", "phone": True,
+                                  "preset": "", "frames": None, "seed": 1489})
+                self.assertEqual((p["photos"][0]["name"], p["video"]["name"]), ("me.png", "upload.mp4"))
+        self.assertEqual(self.submit({"mode": "swap", "upscale": "none"})["upscale"], "")
+
+    def test_motion_without_its_model_is_refused(self):
+        import urllib.error
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            self.submit({"mode": "motion"}, v2=False)
+        self.assertEqual(e.exception.code, 400)
+        self.assertIn("best", e.exception.read().decode())
+        self.assertEqual(self.submit({"mode": "motion", "engine": "classic"}, v2=False)["engine"], "classic")
+
+    def test_classic_swap_names_the_old_engine(self):
+        cmd = self.cmd(engine="classic")
+        self.assertEqual(cmd[cmd.index("--swap-engine") + 1], "ref2va")
 
 
 if __name__ == "__main__":
