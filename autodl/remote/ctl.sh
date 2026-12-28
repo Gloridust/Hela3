@@ -69,8 +69,8 @@ start_all() {
 # The language model that expands prompts. Loaded for the few seconds it writes, then unloaded (prompt_expand.py).
 LLM_DIR="$HELA3_BASE/llm"
 start_llm() {
-  [ -x "$LLM_DIR/bin/ollama" ] && [ "${HELA3_LLM:-}" != off ] && [ -z "${HELA3_LLM_URL:-}" ] || return 0
-  spawn llm env HOME="$LLM_DIR" OLLAMA_MODELS="$LLM_DIR/models" OLLAMA_HOST=127.0.0.1:11434 "$LLM_DIR/bin/ollama" serve
+  [ -x "$LLM_DIR/env/bin/ollama" ] && [ "${HELA3_LLM:-}" != off ] && [ -z "${HELA3_LLM_URL:-}" ] || return 0
+  spawn llm env HOME="$LLM_DIR" OLLAMA_MODELS="$LLM_DIR/models" OLLAMA_HOST=127.0.0.1:11434 "$LLM_DIR/env/bin/ollama" serve
 }
 
 start_idle() {
@@ -239,7 +239,7 @@ setup() {
     [ -x "$conda" ] || die "找不到 conda（$conda）；请用带 Miniconda 的 AutoDL 官方镜像"
     export CONDA_PKGS_DIRS="$HELA3_BASE/cache/conda-pkgs"
     "$conda" create -y -q -p "$HELA3_BASE/tools" --override-channels -c "$conda_channel" \
-      'ffmpeg=7.*' libegl libgles zstd >"$LOGS/setup-tools.log" 2>&1 \
+      'ffmpeg=7.*' libegl libgles >"$LOGS/setup-tools.log" 2>&1 \
       || { tail -20 "$LOGS/setup-tools.log" >&2; die "ffmpeg 安装失败"; }
     "$conda" clean -ayq >/dev/null 2>&1 || true # ~1.8 GB
     # Expose only these libraries, not conda's whole lib directory, to the other programs.
@@ -284,28 +284,25 @@ mp.Image(image_format=mp.ImageFormat.SRGB, data=np.zeros((8, 8, 3), np.uint8))'
   else say "  跳过（旧的骨架方案才需要，要装请加 --with-motion）"; fi
 
   say "[5/5] 自动扩写提示词用的语言模型"
-  setup_llm
+  setup_llm "$conda_channel"
   rm -rf "${ARTIFACTS:?}"
   say "安装完成"
 }
 
-setup_llm() { # Ollama from ModelScope (GitHub is unusable here), the model from ModelScope too: the registry copy needs a newer Ollama
-  local tag=v0.17.5 sha=ad2a74bd158f63bc0a880f83f525c7acb00227606788b9f66494f045befc4ea2
-  local file="$LLM_DIR/ollama.tar.zst" model="${HELA3_LLM_MODEL:-modelscope.cn/Qwen/Qwen3-VL-8B-Instruct-GGUF:Q4_K_M}" i
-  mkdir -p "$LLM_DIR"
-  if [ ! -x "$LLM_DIR/bin/ollama" ]; then
-    for i in $(seq 1 30); do
-      if curl -sSL --fail -C - --speed-time 30 --speed-limit 1000 -o "$file" \
-        "https://modelscope.cn/models/modelscope/ollama-linux/resolve/$tag/ollama-linux-amd64.tar.zst"; then break; fi
-      sleep 3
-    done
-    echo "$sha  $file" | sha256sum -c --quiet || { rm -f "$file"; die "Ollama 下载不完整，请重新执行 setup"; }
-    zstd -dc "$file" | tar -x -C "$LLM_DIR" && rm -f "$file"
+setup_llm() { # conda_channel. Ollama from conda-forge (GitHub is unusable here), the model from Ollama's registry
+  local model="${HELA3_LLM_MODEL:-qwen3-vl:8b-instruct}" i
+  # The cuda_129 build: the cuda_134 one needs a newer driver than AutoDL has ("unsupported toolchain").
+  if [ ! -x "$LLM_DIR/env/bin/ollama" ]; then
+    export CONDA_PKGS_DIRS="$HELA3_BASE/cache/conda-pkgs"
+    "$(dirname "$HELA3_PYTHON")/conda" create -y -q -p "$LLM_DIR/env" --override-channels -c "$1" 'ollama>=0.40.26=cuda_129*' \
+      >"$LOGS/setup-llm.log" 2>&1 || { tail -20 "$LOGS/setup-llm.log" >&2; say "  Ollama 没装上；不影响使用，提示词会改用内置模板"; return; }
+    "$(dirname "$HELA3_PYTHON")/conda" clean -ayq >/dev/null 2>&1 || true
   fi
-  start_llm; sleep 3
-  if OLLAMA_HOST=127.0.0.1:11434 "$LLM_DIR/bin/ollama" list | grep -qF "$model"; then say "  已安装"; return; fi
+  start_llm
+  for i in $(seq 1 20); do curl -sf -m 2 http://127.0.0.1:11434/api/version >/dev/null && break; sleep 0.5; done
+  if OLLAMA_HOST=127.0.0.1:11434 "$LLM_DIR/env/bin/ollama" list | grep -qF "$model"; then say "  已安装"; return; fi
   for i in 1 2 3 4 5; do
-    if OLLAMA_HOST=127.0.0.1:11434 "$LLM_DIR/bin/ollama" pull "$model" 2>&1 | tail -c 200; then say "  已安装 $model"; return; fi
+    if OLLAMA_HOST=127.0.0.1:11434 "$LLM_DIR/env/bin/ollama" pull "$model" >>"$LOGS/setup-llm.log" 2>&1; then say "  已安装 $model"; return; fi
   done
   say "  $model 没下载下来；不影响使用，提示词会改用内置模板。可以重新执行 setup"
 }
