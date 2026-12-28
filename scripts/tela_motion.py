@@ -41,7 +41,7 @@ LORA_PIKA6 = "pika_h3_flex_ref2va_v1_bf16.safetensors"
 LORA_PIKA8_HD = "pika_h3_flex_turbo_8step_hd_ref2va.safetensors"
 LORA_ANYFLOW = "anyflow2_h3_ref2va_33b_4step_bf16.safetensors"
 LORA_CHAR_SWAP = "h3_character_swap_v1.5.safetensors"
-LORA_REALISM = "h3-realism-people-t2v-i2v-r2v.safetensors"
+LORA_REALISM = tela_engines.LORA_REALISM
 LORA_TIKTOK = "ig_tiktok_aesthetic_h3_lora_v2_500.safetensors"
 LORA_HANDHELD = "handheld_h3_100.safetensors"
 LATENT_UPSCALER = "minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors"
@@ -481,7 +481,7 @@ def main():
     ap.add_argument("--steps", type=int, default=None)
     ap.add_argument("--knots", default=None)
     ap.add_argument("--shift", default=None)
-    ap.add_argument("--size", default=None, help="e.g. 0.92mp or 720x1280 (default swap 0.92mp; two-pass 0.70mp)")
+    ap.add_argument("--size", default=None, help="e.g. 0.92mp or 720x1280 (default: $HELA3_DEFAULT_SIZE, else 0.70mp, or 0.92mp for the older swap engine)")
     ap.add_argument("--frames", type=int, default=None)
     ap.add_argument("--seed", type=int, default=1489)
     ap.add_argument("--prompt", default=None)
@@ -490,7 +490,7 @@ def main():
     ap.add_argument("--audio-file", default=None, help="external audio path when --audio path")
     # style / extra LoRAs
     ap.add_argument("--look", choices=["natural", "real", "tiktok"], default=None,
-                    help="convenience: real = Realism People 0.6; tiktok = Realism 0.5 + TikTok 0.6 + Handheld 1.2")
+                    help="default: real when its LoRA is downloaded and no strength is set by hand. real = Realism People 0.6; tiktok = Realism 0.5 + TikTok 0.6 + Handheld 1.2")
     ap.add_argument("--realism", type=float, default=None, help="Realism People LoRA strength (0 disables)")
     ap.add_argument("--tiktok", type=float, default=None, help="IG/TikTok aesthetic LoRA strength")
     ap.add_argument("--handheld", type=float, default=None, help="handheld camera shake LoRA strength")
@@ -518,8 +518,8 @@ def main():
     ap.add_argument("--ram-budget", default=None)
     ap.add_argument("--ref-cache", choices=["auto", "off", "dna"], default=None)
     ap.add_argument("--preview", default="off", help="Tela --preview (default off for scripts; auto/on for live HUD)")
-    ap.add_argument("--upscale", choices=["none", "relayvsr", "seedvr2", "refvsr"], default="none",
-                    help="enlarge the finished clip 2x: relayvsr = fastest; seedvr2 = more skin texture; "
+    ap.add_argument("--upscale", choices=["auto", "none", "relayvsr", "seedvr2", "refvsr"], default="auto",
+                    help="enlarge the finished clip 2x: auto = relayvsr when its model is downloaded; relayvsr = fastest; seedvr2 = more skin texture; "
                          "refvsr = redraws detail from --photo (INT8 only)")
     ap.add_argument("--upscale-opts", default="", help="extra upscaler modifiers, e.g. ':detail=0.8'")
     ap.add_argument("--lora-mode", choices=["auto", "branch", "fold"], default="auto",
@@ -636,7 +636,10 @@ def main():
         defaults = default_hints(n_photos)
         hints = [str(h).strip() or defaults[i] for i, h in enumerate(hints)]
     if args.mode == "upscale" and args.upscale == "none":
-        args.upscale = "relayvsr"
+        sys.exit("--mode upscale needs an upscaler")
+    tela_engines.default_finish(args, MODELS)
+    if args.size is None and engine != "viggle":
+        args.size = os.environ.get("HELA3_DEFAULT_SIZE") or None
     if args.upscale == "refvsr" and (VIDEO_DIT != "int8" or n_photos != 1):
         sys.exit("--upscale refvsr needs exactly one --photo and HELA3_VIDEO_DIT=int8")
     if args.mode in ("outfit", "background", "motion", "face", "upscale"):

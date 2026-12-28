@@ -246,6 +246,8 @@ def main():
             cmd += ["--video", args.video, "--frames", str(args.frames)]
             if args.suite != "face":
                 cmd += ["--size", args.size]
+        # A variant differs from the others only by what it lists, so switch the tool's own finish defaults off.
+        cmd += [x for flag, off in (("--look", "natural"), ("--upscale", "none")) if flag not in extra for x in (flag, off)]
         cmd += extra
         alt = ("--motion-engine" in extra or "--swap-engine" in extra) and not {"pose", "ref2va"} & set(extra)
         if args.scene_photo and "--motion-engine" in extra and "pose" not in extra:

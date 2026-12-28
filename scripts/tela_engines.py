@@ -238,6 +238,32 @@ def resolve_auto(mode, motion_engine, swap_engine, *, models, int8, plain=True):
     return motion_engine, swap_engine
 
 
+LORA_REALISM = "h3-realism-people-t2v-i2v-r2v.safetensors"
+UPSCALER_FILES = {
+    "relayvsr": ("diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors", "vae/relayvsr_flash_vae_x2_fp32.safetensors"),
+    "seedvr2": ("diffusion_models/seedvr2_3b_int8_convrot.safetensors", "vae/seedvr2_ema_vae_fp16.safetensors"),
+}
+
+
+def ready_upscalers(models):
+    return [name for name, files in UPSCALER_FILES.items() if all((models / f).exists() for f in files)]
+
+
+def default_finish(args, models):
+    """Best tested finish when the user did not choose one: the realism look and a 2x upscale, each only if its
+    models are there. The WebUI form starts from the same values."""
+    if args.look is None:
+        own = any(v is not None for v in (args.realism, args.tiktok, args.handheld))
+        args.look = "natural" if own or not (models / "loras" / LORA_REALISM).exists() else "real"
+    if args.upscale == "auto":
+        if args.mode == "upscale":
+            args.upscale = "relayvsr"
+        elif not args.two_pass and "relayvsr" in ready_upscalers(models):  # two-pass already ends at 1.5 MP or more
+            args.upscale = "relayvsr"
+        else:
+            args.upscale = "none"
+
+
 def validate(args, n_photos):
     """Reject combinations that would silently ignore something the user asked for."""
     alt_motion = args.mode == "motion" and args.motion_engine != "pose"

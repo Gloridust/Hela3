@@ -374,15 +374,12 @@ def run_capture(cmd, timeout=120, job_id=None):
 
 # ---------------------------------------------------------------- job runner
 
-UPSCALER_FILES = {"relayvsr": "relayvsr_x2_lightx2v_int8_convrot.safetensors", "seedvr2": "seedvr2_3b_int8_convrot.safetensors"}
-
-
 def models_dir():
     return Path(os.environ.get("TELA_MODELS") or os.path.expanduser("~/.tela/models")).expanduser()
 
 
 def ready_upscalers():
-    return [name for name, f in UPSCALER_FILES.items() if (models_dir() / "diffusion_models" / f).exists()]
+    return tela_engines.ready_upscalers(models_dir())
 
 
 def job_engine(p):
@@ -425,11 +422,10 @@ def build_motion_cmd(job, out_path, pose_video=None):
         cmd += ["--two-pass"]
     if mode == "swap" and engine == "mt2":
         cmd += ["--swap-engine", "mt2", "--photo-cutout"]
-    elif mode == "swap" and len(photos) > 1:
-        if p.get("sequential_swap", True):
-            cmd += ["--sequential-swap"]
-        else:
-            cmd += ["--single-pass-swap"]
+    elif mode == "swap":
+        cmd += ["--swap-engine", engine]
+        if len(photos) > 1:
+            cmd += ["--sequential-swap" if p.get("sequential_swap", True) else "--single-pass-swap"]
     elif mode == "outfit":
         cmd += ["--mode", "outfit"]
         if p.get("mode_ref"):
@@ -442,10 +438,10 @@ def build_motion_cmd(job, out_path, pose_video=None):
             cmd += ["--background-desc", p["background_desc"]]
     if p.get("preset"):
         cmd += ["--preset", p["preset"]]
-    if p.get("look") and p["look"] != "natural":
-        cmd += ["--look", p["look"]]
-    if p.get("upscale"):
-        cmd += ["--upscale", p["upscale"]]
+    # Always say it: leaving these out would mean "use the defaults", not "off".
+    cmd += ["--look", p.get("look") or "natural"]
+    if mode != "upscale" or p.get("upscale"):
+        cmd += ["--upscale", p.get("upscale") or "none"]
     if p.get("size") and mode not in ("face", "upscale"):
         cmd += ["--size", p["size"]]
     if p.get("frames"):
@@ -1025,12 +1021,14 @@ class Handler(BaseHTTPRequestHandler):
         if length > MAX_UPLOAD_BYTES:
             self.send_error_json(413, "文件过大")
             return
-        raw_name = self.headers.get("X-Filename", "upload")
+        raw_name = self.headers.get("X-Filename") or urllib.parse.quote((qs.get("name") or ["upload"])[0])
         try:
             name = urllib.parse.unquote(raw_name)
         except Exception:
             name = raw_name
         name = safe_name(name, "photo.jpg" if kind == "photo" else "video.mp4")
+        if not Path(name).suffix:  # some of the tools further on go by the extension
+            name += ".jpg" if kind == "photo" else ".mp4"
         uid = uuid.uuid4().hex[:12]
         d = UPLOAD_DIR / uid
         d.mkdir(parents=True, exist_ok=True)
@@ -1068,6 +1066,7 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(body, dict):
             self.send_error_json(400, "请求体必须是对象")
             return
+        body = {k: v for k, v in body.items() if v is not None}  # null means "use the default", like leaving it out
         if (body.get("kind") or "video") == "image":
             self.handle_create_image_job(body)
             return
@@ -1168,7 +1167,9 @@ class Handler(BaseHTTPRequestHandler):
         background_desc = str(body.get("background_desc") or "").strip()[:600] if mode == "background" else ""
         phone = bool(body.get("phone", True)) and mode != "upscale"
         face_fix = bool(body.get("face_fix", True))
-        upscale = str(body.get("upscale") or "")
+        # Left out: same default as the form. "" or "none" switches it off.
+        upscale = str(body.get("upscale", "relayvsr" if mode != "two-pass" and "relayvsr" in ready_upscalers() else ""))
+        upscale = "" if upscale == "none" else upscale
         if mode == "upscale" and not upscale:
             upscale = "relayvsr"
         if upscale not in ("", "relayvsr", "seedvr2"):
@@ -1347,7 +1348,7 @@ def job_summary(job):
         bits.append(f"帧数: {p['frames']}")
     if p.get("mode") == "motion" and p.get("face_fix", True) and job_engine(p) == "pose":
         bits.append("人脸精修")
-    if p.get("mode") == "swap" and len(p.get("photos", [])) > 1 and p.get("sequential_swap", True):
+    if p.get("mode") == "swap" and len(p.get("photos", [])) > 1 and p.get("sequential_swap", True) and job_engine(p) == "ref2va":
         bits.append("逐个替换")
     if p.get("phone"):
         bits.append("手机质感 1080p")

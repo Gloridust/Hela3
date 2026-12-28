@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import types
 import time
 import unittest
 from datetime import datetime
@@ -179,6 +180,88 @@ class AutoEngine(unittest.TestCase):
             self.assertEqual(self.pick("motion", **case), ("pose", "ref2va"))
             self.assertEqual(self.pick("swap", **case), ("pose", "ref2va"))
         self.assertEqual(self.pick("swap", True, lora=False), ("pose", "ref2va"))
+
+
+class DefaultFinish(unittest.TestCase):
+    def finish(self, *files, mode="swap", **given):
+        engines = load("tela_engines")
+        args = types.SimpleNamespace(**{"look": None, "upscale": "auto", "realism": None, "tiktok": None, "handheld": None,
+                                        "two_pass": False, "mode": mode, **given})
+        with tempfile.TemporaryDirectory() as d:
+            for f in files:
+                (Path(d) / f).parent.mkdir(exist_ok=True)
+                (Path(d) / f).touch()
+            engines.default_finish(args, Path(d))
+        return args.look, args.upscale
+
+    def test_best_finish_when_models_are_there(self):
+        engines = load("tela_engines")
+        full = ("loras/" + engines.LORA_REALISM, *engines.UPSCALER_FILES["relayvsr"])
+        for mode in ("motion", "swap", "face"):
+            self.assertEqual(self.finish(*full, mode=mode), ("real", "relayvsr"))
+        self.assertEqual(self.finish(*full, look="natural", upscale="none"), ("natural", "none"))
+        self.assertEqual(self.finish(*full, realism=0.3), ("natural", "relayvsr"))
+        self.assertEqual(self.finish(*full, two_pass=True), ("real", "none"))
+        self.assertEqual(self.finish(*full[:2]), ("real", "none"))  # upscaler without its VAE
+        self.assertEqual(self.finish(), ("natural", "none"))
+
+
+class WebuiCommand(unittest.TestCase):
+    def cmd(self, **params):
+        webui = load("webui")
+        p = {"mode": "swap", "photos": [{"path": "a.png"}], "video": {"path": "v.mp4"}, **params}
+        return webui.build_motion_cmd({"params": p}, Path("out.mp4"))
+
+    def test_switched_off_means_off(self):
+        cmd = self.cmd(look="natural", upscale="")
+        self.assertEqual(cmd[cmd.index("--look") + 1], "natural")
+        self.assertEqual(cmd[cmd.index("--upscale") + 1], "none")
+
+    def submit(self, body, files=()):
+        """Post a job to a real server on a free port; returns what would have been queued."""
+        import http.server
+        import threading
+        import urllib.request
+        with tempfile.TemporaryDirectory() as d:
+            engines = load("tela_engines")
+            for f in ("loras/" + engines.LORA_HEAD_SWAP, *engines.UPSCALER_FILES["relayvsr"]):
+                (Path(d) / f).parent.mkdir(exist_ok=True)
+                (Path(d) / f).touch()
+            webui = load("webui", TELA_WEBUI_STATE=d, TELA_OUTPUT_DIR=d, TELA_MODELS=d)
+            webui.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+            queued = []
+            with mock.patch.dict(os.environ, {"TELA_MODELS": d}), \
+                    mock.patch.object(webui, "enqueue_job", lambda p: queued.append(p) or {"id": "x"}), \
+                    mock.patch.object(webui, "check_drain", lambda: None):
+                server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), webui.Handler)
+                threading.Thread(target=server.serve_forever, daemon=True).start()
+
+                def post(path, data):
+                    with urllib.request.urlopen(f"http://127.0.0.1:{server.server_port}{path}", data=data) as r:
+                        return json.load(r)
+                try:
+                    photo = post("/api/upload?kind=photo&name=me.png", b"x")
+                    video = post("/api/upload?kind=video", b"x")
+                    post("/api/jobs", json.dumps({"photos": [{"upload_id": photo["id"]}], "video_upload_id": video["id"],
+                                                  **body}).encode())
+                finally:
+                    server.shutdown()
+                    server.server_close()
+        return queued[0]
+
+    def test_api_needs_only_the_material(self):
+        for mode in ("motion", "swap", "face"):
+            for extra in ({}, dict.fromkeys(("look", "size", "seed", "phone", "upscale", "engine", "preset", "frames"))):
+                p = self.submit({"mode": mode, **extra})
+                self.assertEqual({k: p[k] for k in ("look", "upscale", "engine", "size", "phone", "preset", "frames", "seed")},
+                                 {"look": "real", "upscale": "relayvsr", "engine": "auto", "size": "0.70mp", "phone": True,
+                                  "preset": "", "frames": None, "seed": 1489})
+                self.assertEqual((p["photos"][0]["name"], p["video"]["name"]), ("me.png", "upload.mp4"))
+        self.assertEqual(self.submit({"mode": "swap", "upscale": "none"})["upscale"], "")
+
+    def test_classic_swap_names_the_old_engine(self):
+        cmd = self.cmd(engine="classic")
+        self.assertEqual(cmd[cmd.index("--swap-engine") + 1], "ref2va")
 
 
 if __name__ == "__main__":

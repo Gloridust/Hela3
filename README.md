@@ -120,9 +120,11 @@ tela-image --recipe free --ref a.png --ref b.png --prompt "..." --size portrait 
 
 ### 3.2 视频（`tela-motion`）
 
+**不用指定 LoRA、模块或引擎**：命令行和 WebUI 的默认值就是目前实测效果最好的组合，只要给照片和视频。默认带写实质感（`--look real`）和 2 倍超分（`--upscale auto`，超分模型没下载时跳过）；要关掉就写 `--look natural`、`--upscale none`。命令行默认处理整段视频，WebUI 默认只做前 3 秒，并多出一份手机质感版（命令行加 `--phone`）。
+
 ```bash
 # 换脸（只换面部；照片要五官清楚）和 2 倍超分
-tela-motion --mode face --photo face.png --video clip.mp4 --upscale relayvsr --out ~/tela-output/face.mp4
+tela-motion --mode face --photo face.png --video clip.mp4 --out ~/tela-output/face.mp4
 tela-motion --mode upscale --video clip.mp4 --out ~/tela-output/clip-2x.mp4
 
 # 角色替换（沿用视频场景/构图/动作/原声，把角色换成参考图角色；也可替换猫/动物等）
@@ -133,7 +135,7 @@ tela-motion --mode swap --photo person.png --hint "the cat on the left wearing a
 
 # 动作迁移（保留图片人物/服装/场景，只借用视频动作与原声；INT4 机器需要 ComfyUI + motion 模型）
 tela-motion --mode motion --photo image.png --video dance.mp4 --out ~/tela-output/motion.mp4
-# 动作迁移 + 人脸精修（二次裁剪重绘脸部，约多 1–2 分钟；WebUI 默认开启）
+# 旧的骨架方案 + 人脸精修（只对旧方案有用；加了 --face-fix 就会改用旧方案，INT8 机器不要加）
 tela-motion --mode motion --photo image.png --video dance.mp4 --face-fix --out ~/tela-output/motion-facefix.mp4
 
 # 多人替换（--photo 重复，--hint 说明各自替换谁；默认逐个替换，对应关系更准）
@@ -165,7 +167,28 @@ tela-motion --mode swap --photo person.png --video dance.mp4 --two-pass --out ~/
 - 多人替换默认**逐个替换**（多张照片按顺序一轮替换一张，上一轮结果作为下一轮视频）：每张照片只绑定一个 `--hint` 目标，避免一次多图时只换到一个/身份混合；耗时按人数线性增加。`--single-pass-swap` 可改回一次生成（更快，人类双人画面通常也可用）。未写 `--hint` 时 2 人默认左/右，3 人左/中/右，4 人按 #1–#4。
 - **WebUI 视频页**有四个按钮：**换脸**（1 张人脸照片 + 1 段视频）、**视频超分**（1 段视频）、**动作迁移**（1 张参考图 + 1 段动作视频）和**角色替换**（1–4 张角色照片 + 1 段参考视频，支持猫等非人角色；单人也可填位置/替换对象，多人默认勾选「多人逐个替换」）；默认「真人实拍 · 手机质感」（`--look real` + `--phone` 1080×1920），输出 `0.70mp`、默认约 3 秒；高级设置里默认勾选「人脸精修」（动作迁移二次重绘脸部），预设、精确帧数、种子、自定义 Prompt 和「成人向模块（一键启用）」也都在高级设置里。
 
-### 3.2.1 引擎选择与实测结论
+### 3.2.1 外部接口（WebUI 的 HTTP API）
+
+网页提交任务用的就是这套接口，端口 8771。**只传素材和模式就行**：没写或写 `null` 的字段都用和网页相同的默认值（引擎、LoRA、写实质感、2 倍超分、尺寸），唯一的区别是不写 `frames` 就处理整段视频。
+
+```bash
+B=http://127.0.0.1:8771
+up() { curl -s --data-binary @"$2" "$B/api/upload?kind=$1&name=$(basename "$2")" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])'; }
+P=$(up photo person.png); V=$(up video dance.mp4)
+
+# mode：motion 动作迁移 / swap 角色替换 / face 换脸 / upscale 视频超分（不传 photos）
+curl -s "$B/api/jobs" -d "{\"mode\":\"motion\",\"photos\":[{\"upload_id\":\"$P\"}],\"video_upload_id\":\"$V\"}"
+curl -s "$B/api/jobs/<任务 id>"                      # status：queued / running / done / error / cancelled；outputs 是文件名
+curl -s -o out.mp4 "$B/api/jobs/<任务 id>/file/<文件名>"
+```
+
+- 常用可选字段：`frames`（24 帧/秒，73 约 3 秒）、`size`（`0.50mp` 更快）、`seed`、`phone`（默认多出一份手机质感版）、`face_pick`；多人替换给 `photos` 每项加 `hint`。
+- 要关掉默认项：`"look":"natural"`、`"upscale":"none"`、`"phone":false`。
+- 接口没有鉴权，只监听本机；远程用 SSH 隧道（`autodl/hela3-autodl up`），不要直接暴露到公网。
+- `tela serve`（8770）是引擎原始接口，不带上面这些默认组合，外部调用请用 8771。
+- 默认用到的 BFS LoRA 不允许做成给别人用的在线 API / SaaS，见下一节末尾的许可说明。
+
+### 3.2.2 引擎选择与实测结论
 
 `--motion-engine` 和 `--swap-engine` 默认是 `auto`：底模为 INT8（`HELA3_VIDEO_DIT=int8`，5090 配置档就是）且下载了 `v2` 组时用新方案；INT4 机器（3060 默认）保持原来的做法，因为新方案没有在 INT4 上测过。WebUI 高级设置里可以勾选「使用旧方案」。
 
@@ -183,7 +206,7 @@ tela-motion --mode swap --photo person.png --video dance.mp4 --two-pass --out ~/
 - **多人替换**要写清楚每张照片换谁：`--photo a.png --hint "the cat on the left" --photo b.png --hint "the cat on the right"`。
 - 以上结论来自两三组素材、每组一两个随机种子，换素材时请先出一条短片确认。
 
-更快：`--size 0.50mp --upscale relayvsr`，5 秒片从 55–64 秒降到 41–49 秒，成片仍有 1024×1856。LoRA 默认预先合并进 INT8 权重（`--lora-mode fold`，画面不变，快约 7%）。Spark 稀疏度再调低没有变快。
+更快：`--size 0.50mp`，5 秒片从 55–64 秒降到 41–49 秒，成片仍有 1024×1856。LoRA 默认预先合并进 INT8 权重（`--lora-mode fold`，画面不变，快约 7%）。Spark 稀疏度再调低没有变快。
 
 其余引擎保留在命令行里，供对照（模型在 `lab` 组，`python3 download_models.py --list` 查看）：
 
