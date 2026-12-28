@@ -229,17 +229,20 @@ class AutoEngine(unittest.TestCase):
 
 
 class LongClips(unittest.TestCase):
-    def test_one_window_covers_the_whole_clip(self):
+    def test_one_window_covers_clips_up_to_14_seconds(self):
         engines = load("tela_engines")
         args = types.SimpleNamespace(spark="on", vram_budget="6gb", preview="off", ram_budget=None, subject_details="",
                                      seed=1, tela_arg=[])
-        def build(engine):
-            return engines.build(engine, args, tela="tela", video="v.mp4", photo="p.png", scene=None, frames=243,
+        def build(engine, frames=243):
+            return engines.build(engine, args, tela="tela", video="v.mp4", photo="p.png", scene=None, frames=frames,
                                  size=(704, 960), guide=None, has_audio=False, hint="", base_loras=[], style=[],
                                  char_swap_lora="c", ckpt="m", ckpt_quant="dit=int8")[0]
         for engine in ("ref-v2", "mt2"):
             cmd = build(engine)
             self.assertEqual(cmd[cmd.index("--window-frames") + 1], "243")
+            self.assertNotIn("--window-blend", cmd)
+            cmd = build(engine, 481)
+            self.assertEqual(cmd[cmd.index("--window-frames"):][:4], ["--window-frames", "345", "--window-blend", "pin:22"])
         args.tela_arg = ["--window-frames", "141"]
         self.assertNotIn("--window-frames", build("ref-v2"))
 
