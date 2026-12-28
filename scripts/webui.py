@@ -68,6 +68,7 @@ ACTIVE_LOCK = threading.Lock()
 ACTIVE_REQUESTS = 0
 LAST_ACTIVITY = time.time()
 WEBP_WRITER = None  # found on first use
+PROMPT_WRITER = {"at": 0.0, "name": None}
 
 
 class Draining(Exception):
@@ -418,6 +419,13 @@ def run_capture(cmd, timeout=120, job_id=None):
 
 def models_dir():
     return Path(os.environ.get("TELA_MODELS") or os.path.expanduser("~/.tela/models")).expanduser()
+
+
+def prompt_writer():
+    """prompt_expand.writer(), asked at most every 30 seconds because the page polls the status."""
+    if time.time() - PROMPT_WRITER["at"] > 30:
+        PROMPT_WRITER.update(at=time.time(), name=prompt_expand.writer())
+    return PROMPT_WRITER["name"]
 
 
 def ready_upscalers():
@@ -1021,7 +1029,7 @@ class Handler(BaseHTTPRequestHandler):
                     }
                 self.send_json({
                     "serve": h, "serve_url": SERVE_URL,
-                    "serve_enabled": SERVE_ENABLED, "machine": hw_profile.describe(models_dir()),
+                    "serve_enabled": SERVE_ENABLED, "prompt_model": prompt_writer(), "machine": hw_profile.describe(models_dir()),
                     "jobs": summary, "output_dir": str(OUT_ROOT),
                     "active_requests": ACTIVE_REQUESTS, "last_activity": LAST_ACTIVITY,
                     "module_downloads": module_downloads_active(),

@@ -151,9 +151,9 @@ fi
 say "\n[2/5] Mask Python environment"
 if [ "$NO_VENV" -eq 1 ]; then
   say "  skipped (--no-venv); TELA_MASK_PYTHON=$MASK_PYTHON"
-elif [ -x "$VENV_DIR/bin/python" ]; then
+elif [ -x "$VENV_DIR/bin/python" ] && "$VENV_DIR/bin/python" -c 'import cv2, mediapipe, numpy, scipy, PIL' >/dev/null 2>&1; then
   say "  using existing venv: $VENV_DIR"
-elif [ "$FRESH_VENV" -eq 0 ] && [ -x "$HOME_DIR/tools/replica-eval/.venv/bin/python" ]; then
+elif [ "$FRESH_VENV" -eq 0 ] && [ ! -e "$VENV_DIR" ] && [ -x "$HOME_DIR/tools/replica-eval/.venv/bin/python" ]; then
   say "  reusing legacy venv via symlink: $VENV_DIR -> $HOME_DIR/tools/replica-eval/.venv"
   if [ "$DO_DRY_RUN" -eq 0 ]; then
     mkdir -p "$HELA3_STATE"
@@ -162,12 +162,12 @@ elif [ "$FRESH_VENV" -eq 0 ] && [ -x "$HOME_DIR/tools/replica-eval/.venv/bin/pyt
 elif [ "$DO_DRY_RUN" -eq 1 ]; then
   say "  [dry-run] python3 -m venv $VENV_DIR && pip install -r requirements-mask.txt"
 else
-  say "  creating venv at $VENV_DIR ..."
-  "$PYTHON_BIN" -m venv "$VENV_DIR"
-  if "$VENV_DIR/bin/pip" install --disable-pip-version-check -q -r "$REPO/requirements-mask.txt" -i https://pypi.org/simple; then
+  say "  setting up $VENV_DIR (about 900 MB, a few minutes) ..."  # also completes one that was interrupted
+  [ -x "$VENV_DIR/bin/pip" ] || "$PYTHON_BIN" -m venv --clear "$VENV_DIR"
+  if "$VENV_DIR/bin/pip" install --disable-pip-version-check -q -r "$REPO/requirements-mask.txt" -i "${PIP_INDEX_URL:-https://pypi.org/simple}"; then
     say "  mask venv ready"
   else
-    say "  warning: pip install failed; outfit/background masks need mediapipe+opencv (set TELA_MASK_PYTHON)" >&2
+    say "  warning: pip install failed; swap, face and motion need it. Run install.sh again (a mirror: PIP_INDEX_URL=...)" >&2
   fi
 fi
 if [ -x "$MASK_PYTHON" ]; then
@@ -248,8 +248,8 @@ say "\nInstalled. Next steps:"
 if [ ! -x "$TELA_BIN" ]; then
   say "  - Install Tela: bash \"$REPO/scripts/install_tela.sh\""
 fi
-say "  - Download models: python3 \"$REPO/download_models.py\" core styles   (or: hela3 download all)"
-say "  - Motion transfer: python3 \"$REPO/download_models.py\" motion --yes  +  bash \"$REPO/scripts/setup_comfyui_motion.sh\" --yes"
-say "  - Check status:    hela3 doctor   /   hela3 download --check core styles"
+say "  - Download models: python3 \"$REPO/download_models.py\" best --yes   (about 61 GB, everything the defaults use)"
+say "  - Prompt model:    hela3 llm   (about 6.6 GB; without it, results from text and references are plainer)"
+say "  - Check:           hela3 doctor   (must end with: all checks passed)"
 say "  - Open WebUI:      hela3 webui    (http://127.0.0.1:8771/)"
 say "  - Re-login or restart session to apply environment.d changes."

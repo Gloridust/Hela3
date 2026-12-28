@@ -385,6 +385,13 @@ class Api:
         return job
 
     @staticmethod
+    def notes(job):
+        """Remarks for the client, among them that a request was not expanded, which costs quality."""
+        plain = "内置模板" in (job.get("log") or "")
+        return list((job["params"].get("api") or {}).get("notes") or []) + (
+            ["没有扩写提示词的语言模型，用了内置模板，效果会差一些；安装：hela3 llm"] if plain else [])
+
+    @staticmethod
     def failure(job):
         if not job:
             return "任务已被删除"
@@ -435,8 +442,8 @@ class Api:
                "remixed_from_video_id": api.get("remix"), "error": None, "seed": p.get("seed")}
         if status == "failed":
             out["error"] = {"code": "cancelled" if job["status"] == "cancelled" else "generation_failed", "message": self.failure(job)}
-        if api.get("notes"):
-            out["notes"] = api["notes"]
+        if self.notes(job):
+            out["notes"] = self.notes(job)
         return out
 
     def ark_task(self, job, h=None):
@@ -458,8 +465,8 @@ class Api:
                 out["content"]["last_frame_url"] = self.output_url(h, job["id"], last)
         if status in ("failed", "expired"):
             out["error"] = {"code": "TaskExpired" if status == "expired" else "InternalServiceError", "message": "排队超过 execution_expires_after" if status == "expired" else self.failure(job)}
-        if api.get("notes"):
-            out["notes"] = api["notes"]
+        if self.notes(job):
+            out["notes"] = self.notes(job)
         return out
 
     def remove(self, job):

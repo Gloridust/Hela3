@@ -214,6 +214,8 @@
   .extra-card .thumb { width: 52px; height: 52px; border-radius: 9px; overflow: hidden; background: #eef2ef; flex: none; }
   .extra-card .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .slot-label { font-size: 11px; color: var(--accent); font-weight: 700; }
+  .notice { margin: 0 0 12px; padding: 10px 14px; border: 1px solid #b45309; border-radius: 10px; background: rgba(180, 83, 9, .12); font-size: 14px; }
+  .notice[hidden] { display: none; }
 </style>
 </head>
 <body>
@@ -234,6 +236,7 @@
 
 <main>
   <div>
+    <div class="notice" id="noWriter" hidden>没有找到扩写提示词的语言模型：文字和参考图生成会改用内置模板，效果会差一截。在终端运行 <code>hela3 llm</code> 安装，约 6.6 GB。</div>
     <nav class="tabs" id="mainTabs">
       <button data-tab="video" class="active">视频生成</button>
       <button data-tab="image">图片生成</button>
@@ -1371,6 +1374,7 @@ async function refreshStatus() {
     const d = await res.json();
     const serveOk = !!(d.serve && d.serve.ok);
     $('machine').textContent = d.machine || '';
+    $('noWriter').hidden = !!d.prompt_model;
     $('serveDot').className = 'dot ' + (serveOk || d.serve_enabled === false ? 'ok' : 'bad');
     $('serveText').textContent = serveOk
       ? `Tela serve: 在线${d.serve.vram_loaded ? ' · 显存已载入' : ' · 空闲'}`

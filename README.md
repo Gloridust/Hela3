@@ -27,7 +27,13 @@ bash install.sh --with-tela
 # 3) 下载默认组合需要的全部模型（约 61 GB；可先 --dry-run 看计划）。不同显卡都用这一组
 python3 download_models.py best --yes
 
-# 4) 启动并打开 WebUI（http://127.0.0.1:8771/；后端 serve 在 8770）
+# 4) 装扩写提示词的语言模型（约 6.6 GB，用 Ollama）。不装也能生成，但文字和参考图生成的效果会差一截
+hela3 llm
+
+# 5) 检查：最后一行必须是 all checks passed，这时默认效果就和我们调好的一样
+hela3 doctor
+
+# 6) 启动并打开 WebUI（http://127.0.0.1:8771/；后端 serve 在 8770）
 hela3 webui
 # 或 systemctl --user start tela-serve tela-webui
 ```
@@ -41,7 +47,7 @@ hela3 webui
 ```bash
 hela3 doctor
 hela3 status
-python3 download_models.py --check core styles
+python3 download_models.py --check best
 python3 download_models.py --check all --verify   # 全量 SHA-256（大文件较慢）
 python3 download_models.py --list                 # 查看分组、模型 id、目标路径
 ```
@@ -123,7 +129,7 @@ tela-video "她穿着图2的外套走进图3的书店，抽出一本书翻开看
 
 **自动扩写提示词**（`scripts/prompt_expand.py`）：H3 要用很长、有固定结构的英文描述，直接写一句话出来的画面会平淡、人物僵硬。脚本会让一个能看图的语言模型把一句话写成完整描述，每次 10–20 秒，写完立刻让出显存。
 
-- 默认用本机 Ollama 里已装的、能看图的模型（2.5–13 GB 里选最大的）。没有就先装一个：`ollama pull ornith-1.5:9b`。
+- 默认用本机 Ollama 里已装的、能看图的模型（2.5–13 GB 里选最大的）。优先用推荐的 `ornith-1.5:9b`，默认效果是用它调出来的；没有就运行 `hela3 llm` 安装。
 - 用别的服务：设 `HELA3_LLM_URL`（OpenAI 兼容地址）、`HELA3_LLM_MODEL`、`HELA3_LLM_KEY`。这时你的文字和参考图会发给那个服务。
 - 一个都没有时改用内置模板，能出图，效果差一些。`HELA3_LLM=off` 固定用模板。
 - 已经写好的长英文提示词不会被改；`--expand off` 强制原样使用。实际用的提示词存在成品旁边的 `.prompt.txt`。
@@ -400,7 +406,7 @@ Hela3/
 
 - **GPU**：8 GB 以上的 NVIDIA 显卡，显存预算自动选（见 5.1）。**不要同时跑两个 GPU 任务**（CLI 或两个 WebUI 标签页也不行），会 OOM。WebUI 队列本身串行。
 - **内存**：30 GB 内存可跑；首次加载 32B 文本编码器较慢；常驻服务空闲 300 秒会卸载模型。
-- **磁盘**：不含动作迁移约 71 GB，含动作迁移约 95 GB（动作模型分别放在 `~/.tela/models` 和 `ComfyUI/models`）；下载前用 `--dry-run` / `--check` 看剩余空间。`~/.tela/models` 里旧模型若与别处共享硬链接，不要随意删除原文件。
+- **磁盘**：默认组合约 70 GB（模型 61 GB、语言模型 6.6 GB、引擎和 Python 环境约 2 GB）；下载前用 `--dry-run` / `--check` 看剩余空间。`~/.tela/models` 里旧模型若与别处共享硬链接，不要随意删除原文件。
 - **动作迁移报 ComfyUI/姿态提取器不可用**：需要本机有 ComfyUI，先跑 `bash scripts/setup_comfyui_motion.sh --yes` 准备 `h3_tools` / `user/h3` / VideoHelperSuite 与 `motion` 模型；再确认 `~/bin/comfyui-h3.sh start` 或 `COMFYUI_CTL` 可用、`~/Documents/Github/ComfyUI/models/checkpoints/sdpose_wholebody_fp16.safetensors` 与 `diffusion_models/rt_detr_v4-x-hgnet_fp16.safetensors` 存在。
 - **命令找不到**：确认 `~/.local/bin` 在 `PATH`；或重新运行 `bash install.sh`。`tela` 版本用 `tela --version`。
 - **WebUI 显示服务未启动**：`hela3 status`；`systemctl --user status tela-serve tela-webui`；`hela3 logs serve`。

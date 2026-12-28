@@ -41,6 +41,29 @@ class Package(unittest.TestCase):
             self.assertEqual((REPO / b["path"]).stat().st_size, b["size"])
             self.assertEqual(dm.file_sha256(REPO / b["path"]), b["sha256"])
 
+    def test_new_users_are_told_to_get_what_the_defaults_use(self):
+        sys.path.insert(0, str(REPO / "scripts"))
+        import prompt_expand
+        self.assertEqual(prompt_expand.RECOMMENDED, MANIFEST["ollama"]["model"])
+        readme, installer = (REPO / "README.md").read_text(encoding="utf-8"), (REPO / "install.sh").read_text(encoding="utf-8")
+        for text in (readme.split("## 2.")[0], installer[installer.index("Next steps"):]):
+            for needed in ("best --yes", "hela3 llm", "hela3 doctor"):
+                self.assertIn(needed, text)
+        for unit in (REPO / "systemd").glob("*.in"):
+            self.assertNotIn("Environment=Environment=", unit.read_text(encoding="utf-8"))
+
+    def test_the_default_group_covers_every_default(self):
+        """The weights named by the default routes are all in "best"."""
+        sys.path.insert(0, str(REPO / "scripts"))
+        import hw_profile
+        import tela_engines
+        import tela_image
+        import tela_video
+        best = {Path(e["dest"]).name for e in MANIFEST["models"] if "best" in e["groups"]}
+        used = {hw_profile.INT8, hw_profile.MOTION_V2, tela_engines.LORA_MOTION_V2, tela_engines.LORA_HEAD_SWAP, tela_image.CKPT_IMAGE, tela_image.IMAGE_VAE,
+                tela_image.LORA_REALISM, tela_image.LORA_FIDELITY, tela_image.LORA_TIKTOK, tela_video.PIKA, *(Path(f).name for f in tela_engines.UPSCALER_FILES["relayvsr"])}
+        self.assertEqual(used - best, set())
+
     def test_link_list_is_current(self):
         self.assertEqual((REPO / "docs/models.md").read_text(encoding="utf-8"), dm.markdown(MANIFEST),
                          "run: python3 download_models.py --markdown > docs/models.md")

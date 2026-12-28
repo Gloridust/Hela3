@@ -107,19 +107,34 @@ def _post(url, body, timeout, headers=None):
         return json.load(r)
 
 
+RECOMMENDED = "ornith-1.5:9b"  # what the defaults were tuned with; other models work, with other results
+
+
 def ollama_model(images):
-    """$HELA3_LLM_MODEL, or the installed chat model of a size that fits next to the desktop (prefers one that can see)."""
+    """$HELA3_LLM_MODEL, else the recommended model, else the largest installed one that fits next to the desktop and can see."""
     with urllib.request.urlopen(OLLAMA + "/api/tags", timeout=3) as r:
         models = [m for m in json.load(r).get("models", []) if "embed" not in m["name"]]
     want = os.environ.get("HELA3_LLM_MODEL")
     if want:
         return next((m["name"] for m in models if m["name"] in (want, want + ":latest")), None)
-    fits = sorted((m for m in models if 2.5e9 <= m["size"] <= 13e9), key=lambda m: -m["size"])
+    fits = sorted((m for m in models if 2.5e9 <= m["size"] <= 13e9), key=lambda m: (m["name"].lower() != RECOMMENDED, -m["size"]))
     for m in fits:
         caps = _post(OLLAMA + "/api/show", {"model": m["name"]}, 5).get("capabilities", [])
         if "completion" in caps and ("vision" in caps or not images):
             return m["name"]
     return None
+
+
+def writer():
+    """Name of the language model that will expand requests, or None when only the built-in template is left."""
+    if (os.environ.get("HELA3_LLM") or "").lower() == "off":
+        return None
+    if os.environ.get("HELA3_LLM_URL"):
+        return os.environ.get("HELA3_LLM_MODEL") or "default"
+    try:
+        return ollama_model(True)
+    except (OSError, ValueError, KeyError):
+        return None
 
 
 def picture(path, side=768):
@@ -281,7 +296,7 @@ def expand(kind, request, images=(), seconds=5.0, aspect=None, mode="auto"):
                         break  # nothing is listening
             release()
             if done["by"] == "template":
-                print("[prompt] 没有可用的语言模型，改用内置模板，效果会差一些。推荐：ollama pull ornith-1.5:9b", flush=True)
+                print("[prompt] 没有可用的语言模型，改用内置模板，效果会差一些。装上推荐的模型：hela3 llm", flush=True)
     if kind == "i2v" and not re.match(r"(For the target video|How the reference pictures)", done["prompt"]):
         done["prompt"] = frame_line(seconds, len(images) > 1) + done["prompt"]
     return done

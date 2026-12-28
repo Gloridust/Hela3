@@ -422,6 +422,13 @@ class PromptExpansion(unittest.TestCase):
                     self.assertTrue(all(f"<Picture {i + 1}>" in r["prompt"] for i in range(n)))
             self.assertTrue(pe.expand("i2v", "x", ["x.png"])["prompt"].startswith("For the target video"))
 
+    def test_recommended_model_goes_first(self):
+        pe = load("prompt_expand")
+        tags = {"models": [{"name": n, "size": s} for n, s in (("big-vl:13b", 9e9), ("ornith-1.5:9B", 6.6e9), ("huge:35b", 23e9))]}
+        with mock.patch.object(pe.urllib.request, "urlopen", lambda *a, **k: mock.MagicMock(__enter__=lambda s: __import__("io").BytesIO(json.dumps(tags).encode()))), \
+                mock.patch.object(pe, "_post", lambda *a, **k: {"capabilities": ["completion", "vision"]}):
+            self.assertEqual(pe.ollama_model(True), "ornith-1.5:9B")
+
     def test_finished_prompts_are_left_alone(self):
         pe = load("prompt_expand")
         with mock.patch.object(pe, "ask", side_effect=AssertionError):
