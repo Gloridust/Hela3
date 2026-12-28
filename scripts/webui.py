@@ -25,6 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import api_compat  # noqa: E402
 import hw_profile  # noqa: E402
 import prompt_expand  # noqa: E402
 import tela_engines  # noqa: E402
@@ -625,18 +626,26 @@ def stream_process(job_id, cmd, env, stage_map=None):
 def finish_output(path, want):
     """Bring a finished picture or video to what an API client asked for; returns the path and a last-frame picture or None.
 
-    want: w + h (fill, then crop to exactly that), or short (length of the short side), format (pictures), last_frame."""
+    want: w + h (fill, then crop to exactly that), short (length of the short side) or area (pixels, only downwards),
+    format (pictures), mute, last_frame."""
     video = path.suffix == ".mp4"
     scale = ""
     if want.get("w"):
         scale = f"scale={want['w']}:{want['h']}:force_original_aspect_ratio=increase:flags=lanczos,crop={want['w']}:{want['h']},setsar=1"
+    elif want.get("area"):
+        scale = "scale='trunc(iw*min(1,sqrt({0}/(iw*ih)))/2)*2':'trunc(ih*min(1,sqrt({0}/(iw*ih)))/2)*2':flags=lanczos".format(want["area"])
     elif want.get("short"):
         n = want["short"]
         scale = f"scale='if(lt(iw,ih),{n},-2)':'if(lt(iw,ih),-2,{n})':flags=lanczos"
     suffix = "." + want["format"] if want.get("format") and not video else path.suffix
+    mute = video and want.get("mute")
+    if mute and not scale:
+        made = path.with_name("." + path.stem + ".mute.mp4")
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(path), "-c", "copy", "-an", str(made)], check=True)
+        os.replace(made, path)
     if scale or suffix != path.suffix:
         made = path.with_name("." + path.stem + ".fit" + suffix)
-        quality = (["-c:v", "libx264", "-crf", "16", "-preset", "medium", "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart"]
+        quality = (["-c:v", "libx264", "-crf", "16", "-preset", "medium", "-pix_fmt", "yuv420p", *(["-an"] if mute else ["-c:a", "copy"]), "-movflags", "+faststart"]
                    if video else {".jpg": ["-q:v", "2"], ".webp": ["-quality", "95"]}.get(suffix, []))
         run = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(path), *(["-vf", scale] if scale else []), *quality, str(made)],
                              capture_output=True, text=True)
@@ -828,6 +837,36 @@ def enqueue_job(p):
     return out
 
 
+def cancel_job(job_id):
+    """Stop a waiting or running job; False when there is no such job."""
+    with LOCK:
+        j = next((x for x in JOBS if x.get("id") == job_id), None)
+        if not j:
+            return False
+        if j.get("status") in ("queued", "starting"):
+            j.update(status="cancelled", stage="已取消", finished_at=now_iso())
+        elif j.get("status") == "running":
+            j.update(cancel_requested=True, stage="正在取消…")
+    save_jobs()
+    return True
+
+
+def forget_job(job_id):
+    with LOCK:
+        JOBS[:] = [j for j in JOBS if j.get("id") != job_id]
+    save_jobs()
+
+
+class _Module:
+    """This module's names as attributes; it may run as __main__, so api_compat.py cannot import it."""
+
+    def __getattr__(self, name):
+        return globals()[name]
+
+
+API = api_compat.Api(_Module())
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "TelaWebUI/1.0"
 
@@ -916,10 +955,22 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---------------- GET
 
+    def is_api(self):
+        return self.path.startswith(("/v1/", "/api/v3/"))
+
     def do_HEAD(self):
         self.do_GET()
 
+    def do_DELETE(self):
+        if self.is_api():
+            API.handle(self, "DELETE")
+        else:
+            self.send_error_json(404, "not found")
+
     def do_GET(self):
+        if self.is_api():
+            API.handle(self, self.command)
+            return
         parsed = urllib.parse.urlsplit(self.path)
         path = parsed.path
         qs = urllib.parse.parse_qs(parsed.query)
@@ -1011,7 +1062,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         with track_request():
-            self.handle_post()
+            if self.is_api():
+                API.handle(self, "POST")
+            else:
+                self.handle_post()
 
     def handle_post(self):
         parsed = urllib.parse.urlsplit(self.path)
@@ -1079,23 +1133,9 @@ class Handler(BaseHTTPRequestHandler):
                 return
             m = re.fullmatch(r"/api/jobs/([a-zA-Z0-9\-]+)/cancel", path)
             if m:
-                jid = m.group(1)
-                found = False
-                with LOCK:
-                    j = next((x for x in JOBS if x.get("id") == jid), None)
-                    if j:
-                        found = True
-                        if j.get("status") in ("queued", "starting"):
-                            j["status"] = "cancelled"
-                            j["stage"] = "已取消"
-                            j["finished_at"] = now_iso()
-                        elif j.get("status") == "running":
-                            j["cancel_requested"] = True
-                            j["stage"] = "正在取消…"
-                if not found:
+                if not cancel_job(m.group(1)):
                     self.send_error_json(404, "任务不存在")
                     return
-                save_jobs()
                 self.send_json({"ok": True})
                 return
             self.send_error_json(404, "not found")
@@ -1433,6 +1473,7 @@ def main():
     load_jobs()
     t = threading.Thread(target=worker_loop, name="tela-webui-worker", daemon=True)
     t.start()
+    threading.Thread(target=API.watch, name="api-watch", daemon=True).start()
     srv = ThreadingHTTPServer((HOST, PORT), Handler)
     srv.daemon_threads = True
     print(f"[webui] Tela WebUI listening on http://{HOST}:{PORT}  (output: {OUT_ROOT})", flush=True)
