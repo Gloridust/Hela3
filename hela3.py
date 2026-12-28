@@ -185,7 +185,7 @@ def cmd_doctor(args):
             print(r.stderr.rstrip(), file=sys.stderr)
 
     # wrappers
-    for name in ("tela-motion", "tela-image", "tela-module", "hela3"):
+    for name in ("tela-motion", "tela-video", "tela-image", "tela-module", "hela3"):
         p = Path.home() / ".local/bin" / name
         if not p.exists():
             issues.append(f"wrapper missing: {p} (run bash install.sh)")

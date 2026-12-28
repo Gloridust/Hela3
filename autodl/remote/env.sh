@@ -15,6 +15,7 @@ export TELA_RECIPES="$HELA3_RELEASE/presets/recipes.json"
 export TELA_MASK_PYTHON="$HELA3_BASE/venv-mask/bin/python"
 export TELA_MOTION="$HELA3_BASE/bin/tela-motion"
 export TELA_IMAGE="$HELA3_BASE/bin/tela-image"
+export TELA_VIDEO="$HELA3_BASE/bin/tela-video"
 export TELA_WEBUI_HOST=127.0.0.1
 export TELA_WEBUI_PORT="${TELA_WEBUI_PORT:-8771}"
 export COMFYUI_DIR="$HELA3_BASE/ComfyUI"

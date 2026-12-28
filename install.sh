@@ -184,6 +184,7 @@ done
 write_wrapper tela-image scripts/tela_image.py
 write_wrapper tela-module scripts/tela_modules.py
 write_wrapper tela-motion scripts/tela_motion.py
+write_wrapper tela-video scripts/tela_video.py
 write_wrapper hela3 hela3.py
 install_file "$REPO/scripts/open_webui.sh" "$BIN_DIR/tela-open-webui" 755
 # ensure scripts themselves are executable (for symlink/direct invocation)

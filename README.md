@@ -2,10 +2,10 @@
 
 Hela3 把本机跑 **Tela MiniMax-H3**（`sfumato-ai/tela` v0.5.26）所需的自研脚本、WebUI、遮罩工具、预设、systemd 服务模板和**模型清单 / 一键下载器**收拢到一个仓库里；以后都维护这个仓库。
 
-- 输入：参考图片、动作/参考视频、人物/服装/背景参考图；也支持纯文字/多图参考生图。
-- 视频三条线路：**动作迁移**（保留照片的人物、服装和场景，只借用视频的动作与原声）、**角色替换**（保留视频的场景、构图、动作和原声，把人物换成照片里的人，支持多人）、**换脸**（只改面部，头发、身体、衣服和背景都取自原视频）。三条线路都可以再做 2 倍超分，也可以单独放大一段视频。
-- 图片：T2I / 写真 / 人物换装 / 背景替换 / 自由多图。换装和换场景建议先在图片页做好新图，再到视频页做动作迁移。
-- 进阶/旧版：视频两段锁脸、人物换装、背景替换仍保留在 `tela-motion` CLI 里；WebUI 只展示三条主线路和视频超分。WebUI 不展示 Sentinel7/h3 扩展包列表，只在高级设置里提供一个「成人向模块（一键启用）」开关。
+- **从零生成**：写一句中文，或者再给几张参考图（人物、服装、物品、场景），生成图片或带声音的视频。提示词会自动扩写。
+- **基于视频的三条线路**：**动作迁移**（保留照片的人物、服装和场景，只借用视频的动作与原声）、**角色替换**（保留视频的场景、构图、动作和原声，把人物换成照片里的人，支持多人）、**换脸**（只改面部，头发、身体、衣服和背景都取自原视频）。三条线路都可以再做 2 倍超分，也可以单独放大一段视频。
+- 图片：文字生图 / 参考图生图 / 换装 / 换背景 / 人物写真，默认约 1600 万像素。做好的图可以直接拿去「图片生成」视频或动作迁移。
+- 进阶/旧版：视频两段锁脸、人物换装、背景替换仍保留在 `tela-motion` CLI 里；WebUI 展示从零生成、三条主线路和视频超分。WebUI 不展示 Sentinel7/h3 扩展包列表，只在高级设置里提供一个「成人向模块（一键启用）」开关。
 - 目标机器：Linux x86_64 + NVIDIA GPU，按显卡自动选参数（见 5.1），同一时间只跑一个 GPU 任务。
 - **大模型不进 git**：仓库只带小脚本与 ~24 MB 的 MediaPipe 遮罩模型；视频/图片大模型通过 `download_models.py` 一键下载，支持断点续传、SHA-256 校验、`HF_ENDPOINT` 镜像、分组下载。
 - 本仓库是后续维护的唯一源头（旧 `~/tools/tela` 仅作为历史备份，install.sh 之后命令行与 WebUI 都使用本仓库代码）。
@@ -89,30 +89,57 @@ python3 download_models.py --dest-tela /data/tela-models core --yes
 
 ## 3. 命令速查
 
-安装后 `~/.local/bin/` 下会有：`tela`（引擎二进制）、`tela-image`、`tela-motion`、`tela-module`、`hela3`、`tela-open-webui`。
+安装后 `~/.local/bin/` 下会有：`tela`（引擎二进制）、`tela-image`、`tela-video`、`tela-motion`、`tela-module`、`hela3`、`tela-open-webui`。
 
-### 3.1 图片（`tela-image`，MiniMax-H3-Image，RTX 3060 约 20–45 秒/张）
+### 3.1 从零生成：图片（`tela-image`）和视频（`tela-video`）
+
+只写一句话就行，中文也可以；默认值就是实测效果最好的组合。
 
 ```bash
-# 文生图（T2I）
-tela-image --recipe t2i --prompt "A cozy ceramic coffee cup on a wooden table, soft window light, 35mm photo" \
-  --size square --out ~/tela-output/cup.png
+# 图片
+tela-image "雨夜的小巷，一位穿黄色雨衣的女孩回头看镜头" --out rain.png
+tela-image "她穿着图2的外套，背着图3的包，站在图4的书店里挑书" --ref person.jpg --ref jacket.jpg --ref bag.jpg --ref shop.jpg
+tela-image --recipe outfit --ref person.jpg --ref jacket.jpg          # 换装：人物、姿势、背景不变
+tela-image --recipe background --ref person.jpg --ref shop.jpg        # 换背景：光线跟着新场景走
+tela-image "秋天公园长椅上，米色风衣，笑得很开心" --recipe portrait --ref person.jpg
 
-# 人物写真（默认 --look natural，保留脸/眼镜/发色；real/tiktok 会叠 LoRA，可能弱化眼镜）
-tela-image --recipe portrait --ref person.png --out ~/tela-output/portrait.png
-tela-image --recipe portrait --ref person.png --look real --out ~/tela-output/portrait-real.png
-
-# 人物换装（只换衣服：--ref 1=人物画布，--ref 2=服装参考；脚本自动生成遮罩 + 纯衣服 cutout，保留脸/眼镜/手/姿势/背景）
-tela-image --recipe outfit --ref person.png --ref garment.png --out ~/tela-output/outfit.png
-
-# 背景替换（保留人物，换到参考图场景）
-tela-image --recipe background --ref person.png --ref scene.png --out ~/tela-output/bg.png
-
-# 自由多图 / 自定义提示词（<Picture 1>、<Picture 2>…）
-tela-image --recipe free --ref a.png --ref b.png --prompt "..." --size portrait --out out.png
+# 视频（默认 5 秒，带环境声和音乐）
+tela-video "清晨的海边，一只柯基追着浪花跑，跑到镜头前抖了抖身上的水"
+tela-video "她把头发别到耳后，转身走开几步，回头对镜头笑" --image person.jpg      # 图片是第一帧
+tela-video "她合上书，抬头微笑" --mode i2v --image start.jpg --image end.jpg             # 指定第一帧和最后一帧
+tela-video "她穿着图2的外套走进图3的书店，抽出一本书翻开看" --mode r2v --image person.jpg --image jacket.jpg --image shop.jpg
 ```
 
-尺寸可用 `square/portrait/story/landscape/hd/2k/4mp/16mp` 或 `WxH`（32 的倍数）。换装/背景需要 MediaPipe Python（install.sh 准备的 `~/.local/share/hela3/venv` 或旧 `~/tools/replica-eval/.venv`；也可显式设 `TELA_MASK_PYTHON`）。
+- 图片：`--aspect 3:4`、`--quality fast`（约 400 万像素，更快）、`--size WxH`、`--look natural`。视频：`--seconds 2–14`、`--aspect`、`--silent`、`--upscale none`、`--phone`。
+- 比例不写就自动选；换装、换背景和「图片生成」跟第一张图一致。
+- 写「动漫」「水彩」这类画风时，会自动不加真人质感 LoRA。
+- 要人物说话：写成 `她说：“今天天气真好。”`，台词会原样念出来，画面上不会有字幕。中文实测正确，两个人对话也行。要画面里出现文字（招牌等），把字放在引号里即可。
+- 参考图每张只放一样东西效果最好：人物用正面清晰的照片，服装和物品用干净的商品图。
+
+**自动扩写提示词**（`scripts/prompt_expand.py`）：H3 要用很长、有固定结构的英文描述，直接写一句话出来的画面会平淡、人物僵硬。脚本会让一个能看图的语言模型把一句话写成完整描述，每次 10–20 秒，写完立刻让出显存。
+
+- 默认用本机 Ollama 里已装的、能看图的模型（2.5–13 GB 里选最大的）。没有就先装一个：`ollama pull ornith-1.5:9b`。
+- 用别的服务：设 `HELA3_LLM_URL`（OpenAI 兼容地址）、`HELA3_LLM_MODEL`、`HELA3_LLM_KEY`。这时你的文字和参考图会发给那个服务。
+- 一个都没有时改用内置模板，能出图，效果差一些。`HELA3_LLM=off` 固定用模板。
+- 已经写好的长英文提示词不会被改；`--expand off` 强制原样使用。实际用的提示词存在成品旁边的 `.prompt.txt`。
+
+**用到的模型**：图片是 H3-Image INT4，文字生图加 Realism LoRA，有参考图时换成 Reference Fidelity LoRA；视频是 Ref2VA INT8 + Pika 6 步 + Realism，再用 RelayVSR 放大 2 倍，不需要另外下载文生视频模型。
+
+**用时**（2026-12-28 实测，默认参数，含超分和加载模型；自动扩写另加 10–20 秒）：
+
+| 内容 | 5090 | 5090 限 6 GB 显存预算 | 3060 12 GB（同时开着桌面） |
+|---|---|---|---|
+| 文字生图，1600 万像素 | 13 秒 | 15 秒 | 103 秒 |
+| 4 张参考图生图，1600 万像素 | 26 秒 | 27 秒 | 没测 |
+| 同上，`--quality fast` | 13 秒 | 没测 | 没测 |
+| 换装 / 换背景 / 写真 | 17–21 秒 | 没测 | 没测 |
+| 文字生成 5 秒视频 | 50 秒 | 59 秒 | 321 秒 |
+| 图片生成 5 秒视频 | 54 秒 | 没测 | 没测 |
+| 4 张参考图生成 5 秒视频 | 71 秒 | 74 秒 | 没测 |
+| 文字生成 10 秒视频 | 103 秒 | 没测 | 没测 |
+| 4 张参考图生成 14 秒视频 | 187 秒 | 216 秒 | 没测 |
+
+视频成片约 1472×2560。已知的小毛病：人物快速转身时，手偶尔会错位一两帧，换个种子重做即可；图片里不重要的角落（例如脚下）偶尔不合理。
 
 ### 3.2 视频（`tela-motion`）
 
@@ -161,7 +188,7 @@ tela-motion --mode swap --photo person.png --video dance.mp4 --two-pass --out ~/
 - **动作迁移的参考图要选全身/半身、景别与动作视频接近的图**（实测 `colgirl.png` 全身图 + 全身舞：房间/床/窗帘、人物、衣服全程保持不变，动作跟随视频）；如果拿大头自拍特写配全身舞，图片里本来就没有完整身体和场景，模型只能自己补画看不到的部分，无法保证原背景原服装完全不变。
 - 角色替换支持人类、猫/动物、动画/装扮角色：内置提示词不再限定「人」，而是按 `--hint` 找到要替换的角色并完整换成参考图角色；`--hint` 单人也可使用（例如 `the cat on the left wearing a straw hat`），背景保持视频原场景，不会复制参考图的房间。实测 `twocats.mp4` 两只猫可分别换成两个人物。
 - 多人替换默认**逐个替换**（多张照片按顺序一轮替换一张，上一轮结果作为下一轮视频）：每张照片只绑定一个 `--hint` 目标，避免一次多图时只换到一个/身份混合；耗时按人数线性增加。`--single-pass-swap` 可改回一次生成（更快，人类双人画面通常也可用）。未写 `--hint` 时 2 人默认左/右，3 人左/中/右，4 人按 #1–#4。
-- **WebUI 视频页**有四个按钮：**换脸**（1 张人脸照片 + 1 段视频）、**视频超分**（1 段视频）、**动作迁移**（1 张参考图 + 1 段动作视频）和**角色替换**（1–4 张角色照片 + 1 段参考视频，支持猫等非人角色；单人也可填位置/替换对象，多人默认勾选「多人逐个替换」）；默认「真人实拍 · 手机质感」（`--look real` + `--phone` 1080×1920），输出 `0.70mp`、默认约 3 秒；高级设置里默认勾选「人脸精修」（动作迁移二次重绘脸部），预设、精确帧数、种子、自定义 Prompt 和「成人向模块（一键启用）」也都在高级设置里。
+- **WebUI 视频页**除了从零生成的三个按钮（文字生成、图片生成、参考生成），还有四个处理视频的按钮：**换脸**（1 张人脸照片 + 1 段视频）、**视频超分**（1 段视频）、**动作迁移**（1 张参考图 + 1 段动作视频）和**角色替换**（1–4 张角色照片 + 1 段参考视频，支持猫等非人角色；单人也可填位置/替换对象，多人默认勾选「多人逐个替换」）；默认「真人实拍 · 手机质感」（`--look real` + `--phone` 1080×1920），输出 `0.70mp`、默认约 3 秒；高级设置里默认勾选「人脸精修」（动作迁移二次重绘脸部），预设、精确帧数、种子、自定义 Prompt 和「成人向模块（一键启用）」也都在高级设置里。
 
 ### 3.2.1 外部接口（WebUI 的 HTTP API）
 
@@ -178,7 +205,17 @@ curl -s "$B/api/jobs/<任务 id>"                      # status：queued / runni
 curl -s -o out.mp4 "$B/api/jobs/<任务 id>/file/<文件名>"
 ```
 
-- 常用可选字段：`frames`（24 帧/秒，73 约 3 秒）、`size`（`0.50mp` 更快）、`seed`、`phone`（默认多出一份手机质感版）、`face_pick`；多人替换给 `photos` 每项加 `hint`。
+从零生成用同一个接口，写一句话就行：
+
+```bash
+curl -s "$B/api/jobs" -d '{"mode":"t2v","prompt":"清晨的海边，一只柯基追着浪花跑"}'
+curl -s "$B/api/jobs" -d "{\"mode\":\"i2v\",\"prompt\":\"她转身对镜头笑\",\"photos\":[\"$P\"]}"          # r2v：photos 给 1–6 张参考图
+curl -s "$B/api/jobs" -d '{"kind":"image","prompt":"雨夜的小巷，一位穿黄色雨衣的女孩"}'
+curl -s "$B/api/jobs" -d "{\"kind\":\"image\",\"preset\":\"outfit\",\"refs\":[\"$P\",\"$J\"]}"   # preset：t2i / free / outfit / background / portrait
+```
+
+- 从零生成的可选字段：`aspect`、`look`、`seed`（不写固定是 1489，想每次不同就自己传）、`expand:false`（不扩写）；视频还有 `seconds`、`silent`、`phone`、`upscale`、`size`，图片还有 `quality`（`hd` / `fast`）、`size`。
+- 处理视频的可选字段：`frames`（24 帧/秒，73 约 3 秒）、`size`（`0.50mp` 更快）、`seed`、`phone`（默认多出一份手机质感版）、`face_pick`；多人替换给 `photos` 每项加 `hint`。
 - 要关掉默认项：`"look":"natural"`、`"upscale":"none"`、`"phone":false`。
 - 接口没有鉴权，只监听本机；远程用 SSH 隧道（`autodl/hela3-autodl up`），不要直接暴露到公网。
 - `tela serve`（8770）是引擎原始接口，不带上面这些默认组合，外部调用请用 8771。
@@ -258,9 +295,11 @@ Hela3/
 │   ├── extract_pose.py      # ComfyUI SDPose/RT-DETR 动作骨架提取（motion 模式用）
 │   ├── face_mask.py         # 人脸遮罩生成（OpenCV Haar，供 motion --face-fix 的 Tela --facefix 使用）
 │   ├── setup_comfyui_motion.sh # 给已有 ComfyUI 装 h3_tools / user_h3 / VHS 与动作模型
-│   ├── tela_image.py        # 图片 t2i/portrait/outfit/background/free
+│   ├── tela_image.py        # 图片：文字 / 参考图 / 换装 / 换背景 / 写真
+│   ├── tela_video.py        # 视频：文字 / 图片 / 参考图生成
+│   ├── prompt_expand.py     # 把一句话扩写成 H3 的提示词
 │   ├── webui.py / webui.html # 本地 WebUI 后端与页面
-│   ├── outfit_mask.py / outfit_mask_frames.py / garment_cutout.py
+│   ├── outfit_mask_frames.py / garment_cutout.py
 │   ├── bg_mask.py           # 背景替换逐帧人物遮罩
 │   ├── tela_modules.py / extended_modules.json / sync_modules.py
 │   ├── open_webui.sh / install_tela.sh
@@ -278,7 +317,7 @@ Hela3/
 ```
 
 安装后的路径：
-- `~/.local/bin/{tela,tela-image,tela-motion,tela-module,hela3,tela-open-webui}`
+- `~/.local/bin/{tela,tela-image,tela-video,tela-motion,tela-module,hela3,tela-open-webui}`
 - `~/.local/presets/`（`recipes.json` 供 `tela pull`；其他为 Tela 预设示例）
 - `~/.local/share/hela3/venv` → 遮罩 Python 环境（复用旧 venv 时为软链）
 - `~/.config/systemd/user/tela-{serve,webui}.service`
@@ -305,6 +344,7 @@ Hela3/
 | `HELA3_VRAM_BUDGET` | 自动，见 5.1 | `tela-motion` / `tela-image` / WebUI 任务的显存预算 |
 | `HELA3_VIDEO_DIT` | 自动，见 5.1 | 换人、换装、背景、人脸精修用的主模型精度：`int4` 或 `int8` |
 | `HELA3_MOTION_MAX_FRAMES` | 自动，见 5.1 | 旧的骨架方案单段最多帧数（5+17k），超过就分段拼接 |
+| `HELA3_LLM_URL` / `HELA3_LLM_MODEL` / `HELA3_LLM_KEY` | 空（用本机 Ollama） | 扩写提示词的语言模型，见 3.1；`HELA3_LLM=off` 关掉 |
 | `HELA3_DEFAULT_SIZE` | `0.70mp` | 默认生成尺寸（之后再放大 2 倍） |
 | `COMFYUI_DIR` | `~/Documents/Github/ComfyUI` | 动作迁移用 ComfyUI 目录（骨架模型默认在其 `models/` 下） |
 | `COMFYUI_CTL` | `~/bin/comfyui-h3.sh` | WebUI 自动启停 ComfyUI 的控制脚本（`start`/`stop`） |
@@ -319,7 +359,7 @@ Hela3/
 | 显卡 | 显存预算：接着桌面 / 不接 | 视频方案 | 验证情况 |
 |---|---|---|---|
 | 8 GB | 5 GB / 5 GB | 新方案 | 没测；最低测到 6 GB 预算 |
-| 12 GB（3060、4070） | 6 GB / 9 GB | 新方案 | 5090 上按 6、9 GB 预算跑通三条线路；3060 真机没跑过新方案 |
+| 12 GB（3060、4070） | 6 GB / 9 GB | 新方案 | 5090 上按 6、9 GB 预算跑通三条线路；3060 真机跑过 3 秒动作迁移：连超分 210 秒，整机显存峰值 9.3 GB |
 | 16 GB（4060 Ti、5080） | 10 GB / 13 GB | 新方案 | 5090 占掉 16 GB 后跑通 |
 | 24 GB（3090、4090） | 自动 | 新方案 | 5090 占掉 8 GB 后跑通 |
 | 32 GB（5090） | 自动 | 新方案 | 实测 |

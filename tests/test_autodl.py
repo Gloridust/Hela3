@@ -289,10 +289,13 @@ class WebuiCommand(unittest.TestCase):
         import urllib.request
         with tempfile.TemporaryDirectory() as d:
             engines = load("tela_engines")
-            for f in ("loras/" + engines.LORA_HEAD_SWAP, *(["loras/" + engines.LORA_MOTION_V2] if v2 else []),
+            video_model = load("tela_video")
+            for f in ("loras/" + engines.LORA_HEAD_SWAP, "loras/" + video_model.PIKA, "diffusion_models/" + video_model.hw_profile.INT8, *(["loras/" + engines.LORA_MOTION_V2] if v2 else []),
                       *engines.UPSCALER_FILES["relayvsr"]):
                 (Path(d) / f).parent.mkdir(exist_ok=True)
                 (Path(d) / f).touch()
+            for name in ("tela_image", "tela_video"):  # they read the model folder when imported
+                load(name, TELA_MODELS=d)
             webui = load("webui", TELA_WEBUI_STATE=d, TELA_OUTPUT_DIR=d, TELA_MODELS=d)
             webui.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
             queued = []
@@ -308,8 +311,9 @@ class WebuiCommand(unittest.TestCase):
                 try:
                     photo = post("/api/upload?kind=photo&name=me.png", b"x")
                     video = post("/api/upload?kind=video", b"x")
-                    post("/api/jobs", json.dumps({"photos": [{"upload_id": photo["id"]}], "video_upload_id": video["id"],
-                                                  **body}).encode())
+                    body = {"photos": [{"upload_id": photo["id"]}], "video_upload_id": video["id"], **body}
+                    body["refs"] = [photo["id"]] * body.pop("n_refs", 0)
+                    post("/api/jobs", json.dumps(body).encode())
                 finally:
                     server.shutdown()
                     server.server_close()
@@ -333,9 +337,115 @@ class WebuiCommand(unittest.TestCase):
         self.assertIn("best", e.exception.read().decode())
         self.assertEqual(self.submit({"mode": "motion", "engine": "classic"}, v2=False)["engine"], "classic")
 
+    def test_first_come_first_served(self):
+        webui = load("webui")
+        jobs = [{"id": i, "status": st} for i, st in ((4, "queued"), (3, "queued"), (2, "running"), (1, "done"))]
+        with mock.patch.object(webui, "JOBS", jobs):
+            self.assertEqual(webui.next_queued()["id"], 3)
+
     def test_classic_swap_names_the_old_engine(self):
         cmd = self.cmd(engine="classic")
         self.assertEqual(cmd[cmd.index("--swap-engine") + 1], "ref2va")
+
+
+class Create(unittest.TestCase):
+    """Pictures and videos made from a sentence and reference pictures."""
+    submit = WebuiCommand.submit
+
+    def test_api_needs_only_a_sentence(self):
+        p = self.submit({"kind": "image", "prompt": "一只猫"})
+        self.assertEqual({k: p[k] for k in ("preset", "quality", "aspect", "look", "expand", "size")},
+                         {"preset": "t2i", "quality": "hd", "aspect": "auto", "look": "auto", "expand": True, "size": ""})
+        self.assertEqual(self.submit({"kind": "image", "prompt": "x", "n_refs": 3})["preset"], "free")
+        p = self.submit({"mode": "i2v", "prompt": "她笑了"})
+        self.assertEqual((p["seconds"], p["upscale"], p["silent"], p["phone"], p["video"]), (5, "relayvsr", False, False, None))
+
+    def test_wrong_material_is_refused(self):
+        import urllib.error
+        for body in ({"kind": "image", "n_refs": 1, "preset": "outfit"}, {"kind": "image"}, {"mode": "t2v", "prompt": "x"},
+                     {"mode": "i2v"}, {"mode": "r2v", "prompt": "x", "seconds": 60}, {"kind": "image", "prompt": "x", "size": "100x100"}):
+            with self.assertRaises(urllib.error.HTTPError, msg=body) as e:
+                self.submit(body)
+            self.assertEqual(e.exception.code, 400)
+            e.exception.close()
+
+    def test_commands_parse(self):
+        webui = load("webui")
+        base = {"prompt": "-x y", "aspect": "3:4", "look": "auto", "seed": 1, "expand": True}
+        cmd = webui.build_create_cmd({"params": {**base, "mode": "r2v", "photos": [{"path": "a.png"}] * 2, "seconds": 5.0, "upscale": ""}}, "o.mp4")
+        self.assertEqual((cmd.count("--image"), cmd[cmd.index("--upscale") + 1], cmd[cmd.index("--seconds") + 1]), (2, "none", "5"))
+        cmd = webui.build_image_cmd({"params": {**base, "preset": "outfit", "refs": [{"path": "a.png"}] * 2}}, "o.png")
+        self.assertEqual((cmd.count("--ref"), cmd[cmd.index("--quality") + 1]), (2, "hd"))
+
+    def test_sizes(self):
+        image, video = load("tela_image"), load("tela_video")
+        for ratio in (*image.prompt_expand.RATIOS, 0.4, 2.9):
+            for area in (900_000, *image.QUALITY.values()):
+                w, h = image.dimensions(ratio, area)
+                self.assertFalse(w % 32 or h % 32 or max(w, h) > image.MAX_SIDE or w * h > area * 1.04, (ratio, area, w, h))
+        for seconds in (2, 3, 5, 10, video.MAX_SECONDS):
+            self.assertEqual((video.frames_for(seconds) - 5) % 17, 0)
+            self.assertLess(abs(video.frames_for(seconds) / 24 - seconds), 0.5)
+
+
+class PromptExpansion(unittest.TestCase):
+    answer = {"PICTURE 1": "A woman with round glasses", "KEEP 1": "face and hair must stay the same", "PICTURE 2": "the green jacket with a fox patch.",
+              "KEEP 2": "color", "TARGET": "The target image shows " + "word " * 40, "FINISH": "Soft light.", "SUMMARY": "She walks.",
+              "SHOT": "[Shot 1] " + "word " * 40 + "end. She stops. She stops.", "SOUNDSCAPE": "Wind.", "ASPECT_RATIO": "3:4"}
+
+    @staticmethod
+    def lines(d):
+        return "Here it is:\n" + "\n".join(f"**{k}:** {v}" if "KEEP" in k else f"{k}: {v}" for k, v in d.items())
+
+    def test_every_picture_gets_its_label(self):
+        pe = load("prompt_expand")
+        for kind in ("edit", "r2v"):
+            prompt, ratio = pe.parse(kind, self.lines(self.answer), 2)
+            for part in ("woman with round glasses in <Picture 1>", "<Subject 2>", "jacket with a fox patch in <Picture 2>"):
+                self.assertIn(part, prompt)
+            self.assertEqual(ratio, "3:4")
+            self.assertNotIn("must stay", prompt)
+        self.assertEqual((prompt.count("[Shot 1] word"), prompt.count("She stops.")), (1, 1))
+        self.assertTrue(prompt.endswith("non_diegetic_music:\nN/A"))
+        for bad in ({k: v for k, v in self.answer.items() if k != "PICTURE 2"}, {**self.answer, "SHOT": "too short"},
+                    {**self.answer, "SUMMARY": "<Subject 5> walks"}):
+            with self.assertRaises(ValueError):
+                pe.parse("r2v", self.lines(bad), 2)
+
+    def test_works_without_a_language_model(self):
+        pe = load("prompt_expand")
+        with mock.patch.object(pe, "ask", side_effect=OSError("down")), mock.patch("builtins.print"):
+            for kind, n in (("t2i", 0), ("edit", 2), ("t2v", 0), ("i2v", 1), ("r2v", 3)):
+                r = pe.expand(kind, "她穿着图2的外套", ["x.png"] * n)
+                self.assertEqual(r["by"], "template")
+                if kind in ("edit", "r2v"):
+                    self.assertTrue(all(f"<Picture {i + 1}>" in r["prompt"] for i in range(n)))
+            self.assertTrue(pe.expand("i2v", "x", ["x.png"])["prompt"].startswith("For the target video"))
+
+    def test_finished_prompts_are_left_alone(self):
+        pe = load("prompt_expand")
+        with mock.patch.object(pe, "ask", side_effect=AssertionError):
+            text = "subject_definitions:\n<Subject 1> is ..."
+            self.assertEqual(pe.expand("r2v", text, ["x.png"]), {"prompt": text, "aspect_ratio": None, "by": "user"})
+            self.assertEqual(pe.expand("t2i", "一只猫", mode="off")["prompt"], "一只猫")
+
+    def test_spoken_words_always_survive(self):
+        pe = load("prompt_expand")
+        line = "<d>[Chinese] 今天天气真好。</d>"
+        request = "她对着镜头说：“今天天气真好。”"
+        for end in ("", "She says LINE1.", "She (S1) says: “LINE1” and LINE1 again."):
+            prompt, _ = pe.parse("t2v", self.lines({"SHOT": "word " * 40 + end}), 0, request)
+            self.assertEqual((prompt.count(line), prompt.count("天气真好"), prompt.count("LINE")), (1, 1, 0), prompt)
+            self.assertNotRegex(prompt, "[“”\"]")
+        two = pe.parse("t2v", self.lines({"SHOT": "word " * 40 + "He says LINE1. She says LINE2."}), 0, "他说：“走了”，她喊：“早点回来！”")[0]
+        self.assertIn("He says: <d>[Chinese] 走了</d>. She says: <d>[Chinese] 早点回来！</d>.", two)
+        self.assertIn(line, pe.template("t2v", request, 0))
+        self.assertEqual(pe.spoken("招牌上写着“慢半拍”"), [])
+
+    def test_drawn_styles_skip_the_photo_lora(self):
+        pe = load("prompt_expand")
+        self.assertFalse(pe.wants_photo_look("水彩插画风格的猫"))
+        self.assertTrue(pe.wants_photo_look("街上的猫"))
 
 
 if __name__ == "__main__":

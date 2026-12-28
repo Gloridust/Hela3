@@ -57,12 +57,20 @@ undrain() { rm -f "${DRAIN:?}"; }
 start_all() {
   undrain
   if ! pid_alive webui && webui_ok; then say "端口 $TELA_WEBUI_PORT 已被别的进程占用" >&2; return 1; fi
+  start_llm
   spawn webui "$HELA3_PYTHON" "$HELA3_RELEASE/scripts/webui.py"
   local ok=0
   for _ in $(seq 1 40); do if webui_ok; then ok=1; break; fi; sleep 0.5; done
   if [ "$ok" -ne 1 ]; then tail -20 "$LOGS/webui.log" >&2; return 1; fi
   start_idle
   say "WebUI 已启动（服务器本机 127.0.0.1:$TELA_WEBUI_PORT，版本 $(basename "$HELA3_RELEASE")）"
+}
+
+# The language model that expands prompts. Loaded for the few seconds it writes, then unloaded (prompt_expand.py).
+LLM_DIR="$HELA3_BASE/llm"
+start_llm() {
+  [ -x "$LLM_DIR/env/bin/ollama" ] && [ "${HELA3_LLM:-}" != off ] && [ -z "${HELA3_LLM_URL:-}" ] || return 0
+  spawn llm env HOME="$LLM_DIR" OLLAMA_MODELS="$LLM_DIR/models" OLLAMA_HOST=127.0.0.1:11434 "$LLM_DIR/env/bin/ollama" serve
 }
 
 start_idle() {
@@ -84,13 +92,13 @@ require_idle() { # drain first, then look, so nothing can slip in between
   fi
 }
 
-stop_all() { kill_group idle; kill_group webui; "$HERE/comfyui-ctl.sh" stop >/dev/null 2>&1 || true; }
+stop_all() { kill_group idle; kill_group webui; kill_group llm; "$HERE/comfyui-ctl.sh" stop >/dev/null 2>&1 || true; }
 
 # ---------------------------------------------------------------- releases
 write_wrappers() { # stable entry points; the release is resolved on every call
   local name script tmp
   for name in tela-motion:scripts/tela_motion.py tela-image:scripts/tela_image.py \
-              tela-module:scripts/tela_modules.py; do
+              tela-video:scripts/tela_video.py tela-module:scripts/tela_modules.py; do
     script="${name#*:}"; name="${name%%:*}"
     tmp="$HELA3_BASE/bin/.$name.$$"
     cat > "$tmp" <<EOF
@@ -224,7 +232,7 @@ setup() {
 
   # ffmpeg: tela_motion.py needs -fps_mode (5.1+, Ubuntu 22.04 has 4.4). libegl / libgles: mediapipe.
   # From conda-forge because the data disk survives an image change and apt packages do not.
-  say "[1/4] ffmpeg 和图形库"
+  say "[1/5] ffmpeg 和图形库"
   if [ -x "$HELA3_BASE/tools/bin/ffmpeg" ] && [ -e "$HELA3_BASE/lib/libGLdispatch.so.0" ]; then say "  已安装"
   else
     local conda lib; conda="$(dirname "$HELA3_PYTHON")/conda"
@@ -241,7 +249,7 @@ setup() {
     done
   fi
 
-  say "[2/4] Tela 引擎"
+  say "[2/5] Tela 引擎"
   local variant asset; variant="$(engine_variant)"; cuda="$(driver_cuda)"
   say "  驱动 CUDA ${cuda:-未知，用兼容性更好的 cu128} -> $variant"
   if engine_ready "$variant"; then say "  已安装"
@@ -253,7 +261,7 @@ setup() {
     echo "$variant" > "$HELA3_BASE/engine/variant"
   fi
 
-  say "[3/4] 遮罩用的 Python 环境"
+  say "[3/5] 遮罩用的 Python 环境"
   local mask_check='import cv2, scipy, PIL, numpy as np, mediapipe as mp
 cv2.CascadeClassifier
 mp.Image(image_format=mp.ImageFormat.SRGB, data=np.zeros((8, 8, 3), np.uint8))'
@@ -271,11 +279,48 @@ mp.Image(image_format=mp.ImageFormat.SRGB, data=np.zeros((8, 8, 3), np.uint8))'
     "$TELA_MASK_PYTHON" -c "$mask_check" || die "mediapipe / opencv 装好后导入失败"
   fi
 
-  say "[4/4] 动作迁移用的 ComfyUI"
+  say "[4/5] 动作迁移用的 ComfyUI"
   if [ "$with_motion" -eq 1 ]; then setup_comfyui "$pip_index"
-  else say "  跳过（要用动作迁移请加 --with-motion）"; fi
+  else say "  跳过（旧的骨架方案才需要，要装请加 --with-motion）"; fi
+
+  say "[5/5] 自动扩写提示词用的语言模型"
+  setup_llm "$conda_channel"
   rm -rf "${ARTIFACTS:?}"
   say "安装完成"
+}
+
+setup_llm() { # conda_channel. Ollama from conda-forge (GitHub is unusable here), the model from Ollama's registry
+  local model="${HELA3_LLM_MODEL:-ornith-1.5:9b}" i
+  # The cuda_129 build: the cuda_134 one needs a newer driver than AutoDL has ("unsupported toolchain").
+  if [ ! -x "$LLM_DIR/env/bin/ollama" ]; then
+    export CONDA_PKGS_DIRS="$HELA3_BASE/cache/conda-pkgs"
+    "$(dirname "$HELA3_PYTHON")/conda" create -y -q -p "$LLM_DIR/env" --override-channels -c "$1" 'ollama>=0.40.26=cuda_129*' \
+      >"$LOGS/setup-llm.log" 2>&1 || { tail -20 "$LOGS/setup-llm.log" >&2; say "  Ollama 没装上；不影响使用，提示词会改用内置模板"; return; }
+    "$(dirname "$HELA3_PYTHON")/conda" clean -ayq >/dev/null 2>&1 || true
+  fi
+  start_llm
+  for i in $(seq 1 20); do curl -sf -m 2 http://127.0.0.1:11434/api/version >/dev/null && break; sleep 0.5; done
+  if OLLAMA_HOST=127.0.0.1:11434 "$LLM_DIR/env/bin/ollama" list | grep -qF "$model"; then say "  已安装"; return; fi
+  say "  下载 $model（约 6.6 GB，断了会接着下）"
+  if fetch_ollama_model "$model" >>"$LOGS/setup-llm.log" 2>&1; then say "  已安装 $model"
+  else say "  $model 没下载下来；不影响使用，提示词会改用内置模板。可以重新执行 setup"; fi
+}
+
+fetch_ollama_model() { # name:tag. curl instead of `ollama pull`, which gives up on this line's dropped connections
+  local name="${1%%:*}" tag="${1#*:}" dir="$LLM_DIR/models" url manifest digest file i
+  url="https://registry.ollama.ai/v2/library/$name"; manifest="$dir/manifests/registry.ollama.ai/library/$name/$tag"
+  mkdir -p "$dir/blobs" "$(dirname "$manifest")"
+  for i in $(seq 1 60); do curl -sf -m 10 -o "$manifest.part" "$url/manifests/$tag" && break; sleep 2; done
+  for digest in $("$HELA3_PYTHON" -c 'import json, sys; m = json.load(open(sys.argv[1])); print(*[x["digest"] for x in [m["config"], *m["layers"]]])' "$manifest.part"); do
+    file="$dir/blobs/${digest/:/-}"
+    if [ -f "$file" ]; then continue; fi
+    for i in $(seq 1 200); do
+      curl -sSL --fail -C - --connect-timeout 8 --speed-time 20 --speed-limit 50000 -o "$file.part" "$url/blobs/$digest" && break; sleep 2
+    done
+    echo "${digest#*:}  $file.part" | sha256sum -c --quiet || { rm -f "$file.part"; return 1; }
+    mv "$file.part" "$file"
+  done
+  mv "$manifest.part" "$manifest" # last, so that a listed model is always complete
 }
 
 engine_version() { # manifest.json pin, or HELA3_TELA_VERSION from config/local.env; no leading v
@@ -466,7 +511,7 @@ case "$cmd" in
   keep) keep "$@" ;;
   poweroff) poweroff_now ;;
   logs)
-    case "${1:-webui}" in webui | comfyui | models | idle) ;; *) die "日志：webui comfyui models idle" ;; esac
+    case "${1:-webui}" in webui | comfyui | models | idle | llm) ;; *) die "日志：webui comfyui models idle llm" ;; esac
     if [ "${1:-}" = models ]; then tail -c 300 "$LOGS/models-mirror.log" 2>/dev/null | tr '\r' '\n' | tail -n 3; fi
     tail -c 6000 "$LOGS/${1:-webui}.log" | tr '\r' '\n' | tail -n 60 ;;
   exec) exec "$@" ;; # run a command inside the Hela3 environment
