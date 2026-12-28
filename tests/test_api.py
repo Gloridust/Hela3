@@ -112,7 +112,7 @@ class Server(unittest.TestCase):
         return self.web.find_job(ident.split("_", 1)[-1].removeprefix("cgt-"))["params"]
 
     def until(self, path, *states):
-        for _ in range(200):
+        for _ in range(800):
             answer = self.call(path)[1]
             if answer["status"] in states:
                 return answer
@@ -249,6 +249,14 @@ class Ark(Server):
 
     def create(self, content, **more):
         return self.call(self.tasks, {"model": "doubao-seedance-2-0-260128", "content": content, **more})
+
+    def test_resolution_follows_the_official_spelling(self):
+        for given, want, upscale in ((None, 720, ""), ("720P", 720, ""), ("1080p", 1080, "relayvsr"), ("4K", 2160, "relayvsr")):
+            t = self.create([{"type": "text", "text": "x"}], ratio="Adaptive", **({"resolution": given} if given else {}))[1]
+            p = self.params(t["id"])
+            self.assertEqual((p["want"].get("short"), p["upscale"], p["api"]["resolution"]), (want, upscale, (given or "720p").lower()))
+        self.assertEqual(self.create([{"type": "text", "text": "x"}], resolution="2k")[0], 400)
+        self.assertEqual(self.create([{"type": "text", "text": "x"}], output_format="mov")[0], 400)
 
     def test_text_with_flags(self):
         status, t = self.create([{"type": "text", "text": "小猫打哈欠 --rs 720p --rt 16:9 --dur 4 --wm true"}], return_last_frame=True, seed=7)

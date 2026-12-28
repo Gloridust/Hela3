@@ -461,13 +461,13 @@ class Api:
         status = "expired" if api.get("expired") else ARK_STATUS.get(job["status"], "failed")
         stamp = self.finished_at(job) or int(job.get("started_at") or job["created_ts"])
         out = {"id": "cgt-" + job["id"], "model": api.get("model") or "hela3-video", "status": status, "error": None,
-               "created_at": int(job["created_ts"]), "updated_at": stamp, "seed": p.get("seed"), "service_tier": "default",
+               "created_at": int(job["created_ts"]), "updated_at": stamp, "seed": p.get("seed"), "service_tier": "default", "priority": 0,
                "execution_expires_after": api.get("expires", 172800), "generate_audio": not (p.get("silent") or (p.get("want") or {}).get("mute")), "draft": False,
                "duration": round(made.get("duration") or api.get("seconds") or 0), "framespersecond": 24}
         if made:
             w, height = made["w"], made["h"]
             tokens = int(w * height * 24 * made["duration"] / 1024)
-            out.update(resolution=api.get("resolution") or f"{min(w, height)}p", ratio=min(ARK_RATIOS, key=lambda r: abs(math.log(w / height / ratio_of(r)))),
+            out.update(resolution=api.get("resolution") or min(ARK_SHORT, key=lambda k: abs(math.log(ARK_SHORT[k] / min(w, height)))), ratio=min(ARK_RATIOS, key=lambda r: abs(math.log(w / height / ratio_of(r)))),
                        content={"video_url": self.output_url(h, job["id"], job["outputs"][0]["name"])}, usage={"completion_tokens": tokens, "total_tokens": tokens})
             last = next((o["name"] for o in job["outputs"] if o["name"].endswith("-last.png")), None)
             if last:
@@ -595,7 +595,11 @@ class Api:
             raise bad("首帧/尾帧和参考图不能同时使用", "content")
         if len(first) > 1 or len(last) > 1 or (last and not first):
             raise bad("首帧最多 1 张；有尾帧时必须有首帧", "content")
-        resolution, ratio = str(opt.get("resolution") or "").lower(), str(opt.get("ratio") or "adaptive")
+        resolution, ratio = str(opt.get("resolution") or "").strip().lower(), str(opt.get("ratio") or "adaptive").strip().lower()
+        if not resolution and not (f.get("model") in MODELS and MODELS[f["model"]][3].get("mode") == "upscale"):
+            resolution = "720p"  # the official default
+        if str(opt.get("output_format") or "mp4").lower() != "mp4":
+            raise bad("output_format 只支持 mp4", "output_format")
         want = {}
         if resolution:
             if resolution not in ARK_SHORT:
@@ -844,7 +848,7 @@ class Api:
 
 
 ARK_RATIOS = ("16:9", "4:3", "1:1", "3:4", "9:16", "21:9")
-ARK_SHORT = {"480p": 480, "720p": 720, "1080p": 1080}
+ARK_SHORT = {"480p": 480, "720p": 720, "1080p": 1080, "4k": 2160}  # spelled as in the official documentation
 ARK_FLAGS = {"rs": "resolution", "resolution": "resolution", "rt": "ratio", "ratio": "ratio", "dur": "duration", "duration": "duration", "seed": "seed",
              "frames": "frames", "wm": None, "watermark": None, "cf": None, "camerafixed": None, "fps": None, "framespersecond": None}
 

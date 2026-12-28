@@ -67,12 +67,13 @@ print(r.status, r.content.video_url)
 
 | 参数 | 说明 |
 |---|---|
-| `resolution` | `480p`、`720p`、`1080p`。不写时约 720p，不超分；`1080p` 会加一步 2 倍超分，多等十几秒 |
+| `resolution` | `480p`、`720p`（默认）、`1080p`、`4k`，和官方写法一样；大小写都认，返回时一律用官方的小写。`1080p`、`4k` 会加一步 2 倍超分，多等十几秒；`4k` 是超分后再放大，细节不如真 4K |
 | `ratio` | `16:9`、`4:3`、`1:1`、`3:4`、`9:16`、`21:9`、`adaptive`（默认）。有参考视频的功能跟随素材 |
 | `duration` / `frames` | 秒数或帧数。`hela3-video` 是 2–14 秒，默认 5；有参考视频的功能默认处理整段，写了就只取前面这么多秒 |
 | `seed` | 不写或 `-1` 时随机，结果里会返回实际用的值 |
 | `generate_audio` | `false` 不要声音 |
 | `return_last_frame` | `true` 时多给一张 `content.last_frame_url`，可以当下一段的首帧 |
+| `output_format` | 只有 `mp4` |
 | `callback_url` | 状态变化时把任务对象 POST 过去 |
 | `execution_expires_after` | 排队超过这么多秒就作废 |
 
