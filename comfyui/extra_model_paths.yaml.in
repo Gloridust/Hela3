@@ -1,0 +1,8 @@
+# Lets ComfyUI use the models Hela3 already downloaded instead of a second copy.
+hela3:
+    base_path: @TELA_MODELS@
+    diffusion_models: diffusion_models
+    text_encoders: text_encoders
+    vae: vae
+    loras: loras
+    model_patches: model_patches

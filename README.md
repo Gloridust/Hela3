@@ -60,6 +60,7 @@ python3 download_models.py --list                 # 查看分组、模型 id、�
 | `styles` | Realism People、IG/TikTok Aesthetic、Handheld、Character Swap v1.5 LoRA | ~0.5 GB |
 | `motion` | 动作迁移：INT8 Ref2VA DiT + Fun ControlNet Union 2.0（`~/.tela/models`）+ SDPose / RT-DETR（`ComfyUI/models`） | ~24 GB |
 | `optional` | AnyFlow2 Ref2VA/T2VA LoRA、3D Latent Upscaler、Turbo LoRA（可选） | ~7 GB |
+| `comfyui` / `scail2` / `qwen-image` | ComfyUI 工作流用的模型，见 [`docs/comfyui.md`](docs/comfyui.md)（不在 `all` 里） | 58 / 28 / 14 GB |
 | `v2` | 新方案的 LoRA：Motion Transfer v2.0 + Head Swap（需要 INT8 底模，不在 `all` 里） | 0.7 GB |
 | `upscale` | 2 倍超分：RelayVSR + SeedVR2 3B（不在 `all` 里） | 9.3 GB |
 | `all` | 以上全部（含动作迁移）+ Tela 引擎（已装则跳过） | ~99 GB |
@@ -84,6 +85,10 @@ python3 download_models.py --dest-tela /data/tela-models core --yes
 - 目标文件存在且大小一致则跳过；`.part` 断点续传；下载完校验大小与 SHA-256 后原子改名；校验失败自动重试 3 次。
 - 非交互环境需要 `--yes` 才会真正下载；`--check` 在缺文件时退出码 1（适合脚本/CI）。
 - **Sentinel7/h3 模块不进 `all`**：它们是第三方按需 LoRA（部分 NSFW），用 `tela-module list/download` 单独管理，默认拒绝 NSFW；详见 §7。
+
+**手动下载**：每个大文件的直链、大小、存放位置和许可证都在 [`docs/models.md`](docs/models.md)（由 `manifest.json` 生成，改清单后运行 `python3 download_models.py --markdown > docs/models.md`）。
+
+**什么在仓库里**：脚本、网页、预设、ComfyUI 工作流和自写节点、三个 MediaPipe 小模型、服务模板。**什么不在**：模型权重、Tela 引擎、扩写提示词的语言模型、ComfyUI 本体，都有下载链接或安装命令。
 
 ---
 
@@ -190,7 +195,18 @@ tela-motion --mode swap --photo person.png --video dance.mp4 --two-pass --out ~/
 - 多人替换默认**逐个替换**（多张照片按顺序一轮替换一张，上一轮结果作为下一轮视频）：每张照片只绑定一个 `--hint` 目标，避免一次多图时只换到一个/身份混合；耗时按人数线性增加。`--single-pass-swap` 可改回一次生成（更快，人类双人画面通常也可用）。未写 `--hint` 时 2 人默认左/右，3 人左/中/右，4 人按 #1–#4。
 - **WebUI 视频页**除了从零生成的三个按钮（文字生成、图片生成、参考生成），还有四个处理视频的按钮：**换脸**（1 张人脸照片 + 1 段视频）、**视频超分**（1 段视频）、**动作迁移**（1 张参考图 + 1 段动作视频）和**角色替换**（1–4 张角色照片 + 1 段参考视频，支持猫等非人角色；单人也可填位置/替换对象，多人默认勾选「多人逐个替换」）；默认「真人实拍 · 手机质感」（`--look real` + `--phone` 1080×1920），输出 `0.70mp`、默认约 3 秒；高级设置里默认勾选「人脸精修」（动作迁移二次重绘脸部），预设、精确帧数、种子、自定义 Prompt 和「成人向模块（一键启用）」也都在高级设置里。
 
-### 3.2.1 外部接口（WebUI 的 HTTP API）
+### 3.2.1 外部接口
+
+**接别的程序用 OpenAI 或 Seedance（火山方舟）格式**，两家的官方 SDK 只改地址就能用，每个功能对应一个模型名，见 [`docs/api.md`](docs/api.md)：
+
+```bash
+curl http://127.0.0.1:8771/v1/models
+curl http://127.0.0.1:8771/api/v3/contents/generations/tasks -H 'Content-Type: application/json' \
+  -d '{"model":"hela3-video","content":[{"type":"text","text":"清晨的海边，一只柯基追着浪花跑"}],"ratio":"9:16","duration":5}'
+```
+
+下面是网页自己用的接口：
+
 
 网页提交任务用的就是这套接口，端口 8771。**只传素材和模式就行**：没写或写 `null` 的字段都用和网页相同的默认值（引擎、LoRA、写实质感、2 倍超分、尺寸），唯一的区别是不写 `frames` 就处理整段视频。
 
@@ -294,23 +310,28 @@ Hela3/
 │   ├── ab_compare.py        # 同一素材跑多个方案，出对比视频和耗时/显存表
 │   ├── extract_pose.py      # ComfyUI SDPose/RT-DETR 动作骨架提取（motion 模式用）
 │   ├── face_mask.py         # 人脸遮罩生成（OpenCV Haar，供 motion --face-fix 的 Tela --facefix 使用）
-│   ├── setup_comfyui_motion.sh # 给已有 ComfyUI 装 h3_tools / user_h3 / VHS 与动作模型
+│   ├── setup_comfyui.sh / comfyui_ctl.sh # 一键装 ComfyUI + 工作流；启动和停止
+│   ├── setup_comfyui_motion.sh # 只给旧骨架方案：往已有 ComfyUI 装节点与动作模型
 │   ├── tela_image.py        # 图片：文字 / 参考图 / 换装 / 换背景 / 写真
 │   ├── tela_video.py        # 视频：文字 / 图片 / 参考图生成
 │   ├── prompt_expand.py     # 把一句话扩写成 H3 的提示词
 │   ├── webui.py / webui.html # 本地 WebUI 后端与页面
+│   ├── api_compat.py        # OpenAI 和 Seedance 格式的接口
 │   ├── outfit_mask_frames.py / garment_cutout.py
 │   ├── bg_mask.py           # 背景替换逐帧人物遮罩
 │   ├── tela_modules.py / extended_modules.json / sync_modules.py
 │   ├── open_webui.sh / install_tela.sh
 │   └── models/              # 随仓库携带的小模型：selfie_multi.tflite、hand_landmarker.task、selfie_segmenter.tflite（~24 MB）
-├── comfyui/                 # 动作骨架提取所需的 h3_tools 与 user/h3 辅助（setup_comfyui_motion.sh 复制进 ComfyUI）
+├── comfyui/                 # 14 个界面工作流（workflows/）、接口版工作流和生成脚本（user_h3/）、自写节点（h3_tools/）
 ├── presets/                 # Tela recipes.json 与示例预设（install.sh 复制到 ~/.local/presets）
 ├── systemd/                 # tela-serve.service.in / tela-webui.service.in
 ├── desktop/                 # tela-webui.desktop.in
 ├── config/                  # 90-tela.conf.in
 ├── autodl/                  # AutoDL 云端部署：hela3-autodl（本机命令）、remote/（服务器端）、profiles/（显卡配置档）
 ├── tests/                   # python3 -m unittest discover -s tests（不需要 GPU）
+├── docs/api.md              # OpenAI / Seedance 接口
+├── docs/models.md           # 所有模型的下载直链
+├── docs/comfyui.md          # ComfyUI 工作流
 ├── docs/autodl.md           # AutoDL 部署、更新、回滚、省钱
 ├── docs/tela-reference.md   # 旧版详细参考文档
 └── requirements-mask.txt    # mediapipe / opencv / numpy / pillow / scipy（遮罩 venv）
@@ -347,7 +368,9 @@ Hela3/
 | `HELA3_LLM_URL` / `HELA3_LLM_MODEL` / `HELA3_LLM_KEY` | 空（用本机 Ollama） | 扩写提示词的语言模型，见 3.1；`HELA3_LLM=off` 关掉 |
 | `HELA3_DEFAULT_SIZE` | `0.70mp` | 默认生成尺寸（之后再放大 2 倍） |
 | `COMFYUI_DIR` | `~/Documents/Github/ComfyUI` | 动作迁移用 ComfyUI 目录（骨架模型默认在其 `models/` 下） |
-| `COMFYUI_CTL` | `~/bin/comfyui-h3.sh` | WebUI 自动启停 ComfyUI 的控制脚本（`start`/`stop`） |
+| `HELA3_API_KEY` | 空 | OpenAI / Seedance 接口的 key；空 = 只给本机用、不检查。不保护网页，见 `docs/api.md` |
+| `HELA3_PUBLIC_URL` | 空（按请求地址） | 经反向代理访问时，返回的下载链接用这个地址 |
+| `COMFYUI_CTL` | `~/bin/comfyui-h3.sh`，没有就用 `scripts/comfyui_ctl.sh` | WebUI 自动启停 ComfyUI 的控制脚本（`start`/`stop`） |
 | `COMFYUI_URL` | `http://127.0.0.1:8188` | ComfyUI API 地址 |
 
 命令行里换路径不需要改脚本，设环境变量即可；例如 `TELA_MODELS=/data/models tela-motion ...`。
