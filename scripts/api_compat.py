@@ -298,7 +298,8 @@ class Api:
             if body["mode"] in ("motion", "face") and length > 27.1:
                 raise bad(f"视频太长（{length:.1f} 秒），{model} 一次最多 27 秒；可以用时长参数只取前面一段")
             if seconds and seconds < info["duration"]:
-                body["frames"] = self.web.snap_frames_24(seconds)
+                # The engines work on 5 + 17k frames: the nearest count that the video is long enough for.
+                body["frames"] = min(5 + 17 * max(0, round((seconds * 24 - 5) / 17)), self.web.snap_frames_24(info["duration"]))
             body.update(photos=[{"upload_id": p["id"], "hint": h} for p, h in zip(pictures, (extra.pop("hints", None) or []) + [""] * 9)],
                         video_upload_id=video["id"], phone=False)
             own = extra.pop("prompt", None)

@@ -150,7 +150,7 @@ class OpenAI(Server):
             status, v = self.form("/v1/videos", [("model", model), ("prompt", "跳舞"), ("seconds", "2"), ("video", self.clip)] + [("input_reference[]", self.photo)] * photos)
             self.assertEqual(status, 200, v)
             p = self.params(v["id"])
-            self.assertEqual((p["mode"], len(p["photos"]), p["frames"], p["prompt"], p["phone"]), (mode, photos, 39, "", False))
+            self.assertEqual((p["mode"], len(p["photos"]), p["frames"], p["prompt"], p["phone"]), (mode, photos, 56, "", False))
             self.assertIn("内置", v["notes"][0])
 
     def test_pictures(self):
