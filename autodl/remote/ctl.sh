@@ -302,11 +302,25 @@ setup_llm() { # conda_channel. Ollama from conda-forge (GitHub is unusable here)
   for i in $(seq 1 20); do curl -sf -m 2 http://127.0.0.1:11434/api/version >/dev/null && break; sleep 0.5; done
   if OLLAMA_HOST=127.0.0.1:11434 "$LLM_DIR/env/bin/ollama" list | grep -qF "$model"; then say "  已安装"; return; fi
   say "  下载 $model（约 6.6 GB，断了会接着下）"
-  for i in $(seq 1 40); do # the registry often drops connections from here; finished parts are kept
-    if OLLAMA_HOST=127.0.0.1:11434 "$LLM_DIR/env/bin/ollama" pull "$model" >>"$LOGS/setup-llm.log" 2>&1; then say "  已安装 $model"; return; fi
-    sleep 5
+  if fetch_ollama_model "$model" >>"$LOGS/setup-llm.log" 2>&1; then say "  已安装 $model"
+  else say "  $model 没下载下来；不影响使用，提示词会改用内置模板。可以重新执行 setup"; fi
+}
+
+fetch_ollama_model() { # name:tag. curl instead of `ollama pull`, which gives up on this line's dropped connections
+  local name="${1%%:*}" tag="${1#*:}" dir="$LLM_DIR/models" url manifest digest file i
+  url="https://registry.ollama.ai/v2/library/$name"; manifest="$dir/manifests/registry.ollama.ai/library/$name/$tag"
+  mkdir -p "$dir/blobs" "$(dirname "$manifest")"
+  for i in $(seq 1 60); do curl -sf -m 10 -o "$manifest.part" "$url/manifests/$tag" && break; sleep 2; done
+  for digest in $("$HELA3_PYTHON" -c 'import json, sys; m = json.load(open(sys.argv[1])); print(*[x["digest"] for x in [m["config"], *m["layers"]]])' "$manifest.part"); do
+    file="$dir/blobs/${digest/:/-}"
+    if [ -f "$file" ]; then continue; fi
+    for i in $(seq 1 200); do
+      curl -sSL --fail -C - --connect-timeout 8 --speed-time 20 --speed-limit 50000 -o "$file.part" "$url/blobs/$digest" && break; sleep 2
+    done
+    echo "${digest#*:}  $file.part" | sha256sum -c --quiet || { rm -f "$file.part"; return 1; }
+    mv "$file.part" "$file"
   done
-  say "  $model 没下载下来；不影响使用，提示词会改用内置模板。可以重新执行 setup"
+  mv "$manifest.part" "$manifest" # last, so that a listed model is always complete
 }
 
 engine_version() { # manifest.json pin, or HELA3_TELA_VERSION from config/local.env; no leading v
