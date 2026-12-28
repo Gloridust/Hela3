@@ -17,6 +17,8 @@ REPO = Path(__file__).resolve().parent
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 import download_models as dm  # noqa: E402
+sys.path.insert(1, str(REPO / "scripts"))
+import hw_profile  # noqa: E402
 
 SERVE_URL = os.environ.get("TELA_SERVE_URL", "http://127.0.0.1:8770")
 WEBUI_URL = os.environ.get("TELA_WEBUI_URL", "http://127.0.0.1:8771/")
@@ -125,7 +127,7 @@ def cmd_webui(args):
 def group_counts(manifest, roots):
     entries = manifest["models"]
     out = {}
-    for g in ("core", "image", "styles", "motion", "optional"):
+    for g in ("best", "core", "image", "styles", "motion", "optional"):
         es = [e for e in entries if g in e["groups"]]
         if g == "image":
             es = [e for e in entries if "image" in e["groups"]]
@@ -161,6 +163,8 @@ def cmd_doctor(args):
     print(f"comfyui models: {roots['comfyui']}")
     free = shutil.disk_usage(Path.home()).free
     print(f"disk free: {dm.human(free)}")
+
+    print(f"machine: {hw_profile.describe(roots['tela'])}")
 
     # tools
     for tool in ("ffmpeg", "ffprobe", "curl"):
@@ -218,14 +222,19 @@ def cmd_doctor(args):
     # model summaries
     counts = group_counts(manifest, roots)
     print("models:")
-    for g in ("core", "image", "styles", "motion", "optional"):
+    for g in ("best", "core", "image", "styles", "motion", "optional"):
         present, total, bytes_ = counts[g]
         print(f"  {g:8s}: {present}/{total} present  ({dm.human(bytes_)})")
     core_present, core_total, core_bytes = counts["core"]
-    if core_present < core_total:
+    best_present, best_total, _ = counts["best"]
+    best_done = best_present == best_total
+    if not best_done:
+        issues.append(f"default models missing ({best_present}/{best_total}); run: hela3 download best --yes")
+    if core_present < core_total and not best_done:
         issues.append(f"core models missing ({core_present}/{core_total}); run: hela3 download core --yes")
     motion_present, motion_total, _ = counts["motion"]
-    if motion_present < motion_total:
+    old_route = "旧方案" in hw_profile.describe(roots["tela"])
+    if motion_present < motion_total and old_route:
         issues.append(f"motion models missing ({motion_present}/{motion_total}); run: hela3 download motion --yes")
     comfy_dir = roots["comfyui"].parent
     for label, path in (
@@ -233,7 +242,7 @@ def cmd_doctor(args):
         ("ComfyUI user/h3/build.py", comfy_dir / "user/h3/build.py"),
         ("ComfyUI VideoHelperSuite", comfy_dir / "custom_nodes/ComfyUI-VideoHelperSuite"),
     ):
-        if not path.exists():
+        if not path.exists() and old_route:
             print(f"  {label:28s}: MISSING ({path})")
             issues.append(f"{label} missing ({path}); motion mode needs an existing ComfyUI (see scripts/setup_comfyui_motion.sh)")
 

@@ -22,6 +22,7 @@
     }
   },
   "groups": {
+    "best": "默认组合需要的全部模型：动作迁移、角色替换、换脸、2 倍超分、图片（约 61 GB，6 GB 显存预算就能跑）",
     "core": "基础视频（角色替换）+ 动作迁移 / 图片共用模型 + 默认风格所需（约 60 GB）",
     "image": "仅图片相关：H3-Image DiT + Ostris VAE + 共用的文本编码器 + 两条图片可用 LoRA",
     "styles": "写实 / IG-TikTok / 手持 / 换人 LoRA（约 0.5 GB）",
@@ -72,6 +73,7 @@
       "id": "text-encoder-int4",
       "title": "Qwen3-VL 32B MiniMax-H3 text encoder INT4 (w4a8)",
       "groups": [
+        "best",
         "core",
         "video",
         "image"
@@ -89,6 +91,7 @@
       "id": "video-vae-int8",
       "title": "MiniMax-H3 Video VAE INT8",
       "groups": [
+        "best",
         "core",
         "video"
       ],
@@ -105,6 +108,7 @@
       "id": "audio-vae-fp32",
       "title": "MiniMax-H3 Audio VAE FP32",
       "groups": [
+        "best",
         "core",
         "video"
       ],
@@ -121,6 +125,7 @@
       "id": "pika-ref2va-lora",
       "title": "Pika H3 Flex Ref2VA LoRA (6-step)",
       "groups": [
+        "best",
         "core",
         "video"
       ],
@@ -154,6 +159,7 @@
       "id": "image-int4",
       "title": "MiniMax-H3-Image DiT INT4 (w4a8)",
       "groups": [
+        "best",
         "core",
         "image"
       ],
@@ -170,6 +176,7 @@
       "id": "ostris-image-vae",
       "title": "Ostris H3 Image VAE FP16",
       "groups": [
+        "best",
         "core",
         "image"
       ],
@@ -186,6 +193,7 @@
       "id": "realism-people-lora",
       "title": "MiniMax-H3 Realism People LoRA",
       "groups": [
+        "best",
         "styles",
         "video",
         "image"
@@ -204,6 +212,7 @@
       "id": "ig-tiktok-lora",
       "title": "IG/TikTok Aesthetic H3 LoRA v2",
       "groups": [
+        "best",
         "styles",
         "video",
         "image"
@@ -221,6 +230,7 @@
       "id": "handheld-lora",
       "title": "Handheld Shaky Camera H3 LoRA",
       "groups": [
+        "best",
         "styles",
         "video"
       ],
@@ -236,6 +246,7 @@
       "id": "character-swap-lora",
       "title": "H3 Character Swap LoRA v1.5",
       "groups": [
+        "best",
         "styles",
         "video"
       ],
@@ -253,6 +264,7 @@
       "id": "ref2va-int8",
       "title": "MiniMax-H3 Ref2VA DiT INT8 (motion mode)",
       "groups": [
+        "best",
         "motion"
       ],
       "root": "tela",
@@ -518,6 +530,7 @@
       "id": "bfs-head-swap",
       "title": "BFS Head Swap v1.0 LoRA",
       "groups": [
+        "best",
         "v2"
       ],
       "root": "tela",
@@ -551,6 +564,7 @@
       "id": "relayvsr-x2-int8",
       "title": "RelayVSR x2 INT8",
       "groups": [
+        "best",
         "upscale"
       ],
       "root": "tela",
@@ -568,6 +582,7 @@
       "id": "relayvsr-vae-x2",
       "title": "RelayVSR Flash VAE x2",
       "groups": [
+        "best",
         "upscale"
       ],
       "root": "tela",
@@ -619,6 +634,7 @@
       "id": "motion-transfer-v2-lora",
       "title": "BFS Motion Transfer v2.0 LoRA (fro99)",
       "groups": [
+        "best",
         "v2"
       ],
       "root": "tela",

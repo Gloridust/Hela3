@@ -25,6 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import hw_profile
 import tela_engines
 import tela_modules  # noqa: E402
 
@@ -43,9 +44,10 @@ JOBS_FILE = STATE_DIR / "jobs.json"
 HTML_FILE = Path(__file__).with_name("webui.html")
 MAX_UPLOAD_BYTES = int(os.environ.get("TELA_WEBUI_MAX_UPLOAD_MB", "1024")) * 1024 * 1024
 MAX_LOG_CHARS = 24000
-# Machine profile (defaults: RTX 3060 12 GB; see autodl/profiles/*.env)
-VRAM_BUDGET = os.environ.get("HELA3_VRAM_BUDGET") or "6gb"
-DEFAULT_SIZE = os.environ.get("HELA3_DEFAULT_SIZE") or "0.70mp"
+# Chosen from the graphics card; HELA3_* variables pin single values.
+MODELS_DIR = Path(os.environ.get("TELA_MODELS") or "~/.tela/models").expanduser()
+VRAM_BUDGET = hw_profile.settings(MODELS_DIR)["vram_budget"]
+DEFAULT_SIZE = hw_profile.settings(MODELS_DIR)["default_size"]
 SERVE_ENABLED = os.environ.get("HELA3_SERVE", "1") != "0"
 # While this file exists new uploads / jobs / module downloads are refused, so a deploy or an
 # automatic shutdown cannot race with a job that is just being submitted.
@@ -388,7 +390,7 @@ def job_engine(p):
         return None
     plain = p.get("engine", "auto") != "classic" and p.get("preset") != "anyflow"
     motion, swap = tela_engines.resolve_auto(
-        p["mode"], "auto", "auto", int8=(os.environ.get("HELA3_VIDEO_DIT") or "int4").lower() == "int8", plain=plain,
+        p["mode"], "auto", "auto", int8=hw_profile.settings(models_dir())["video_dit"].lower() == "int8", plain=plain,
         models=models_dir())
     return motion if p["mode"] == "motion" else swap
 
@@ -852,7 +854,7 @@ class Handler(BaseHTTPRequestHandler):
                     }
                 self.send_json({
                     "serve": h, "serve_url": SERVE_URL,
-                    "serve_enabled": SERVE_ENABLED,
+                    "serve_enabled": SERVE_ENABLED, "machine": hw_profile.describe(models_dir()),
                     "jobs": summary, "output_dir": str(OUT_ROOT),
                     "active_requests": ACTIVE_REQUESTS, "last_activity": LAST_ACTIVITY,
                     "module_downloads": module_downloads_active(),

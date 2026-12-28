@@ -401,6 +401,7 @@ status() {
   if webui_ok; then say "WebUI:    运行中"; else say "WebUI:    没在运行"; fi
   say "引擎:     $("$TELA_BIN" --version 2>/dev/null || echo 未安装) $(cat "$HELA3_BASE/engine/variant" 2>/dev/null || true)"
   say "GPU:      $(nvidia-smi --query-gpu=memory.used,memory.total,utilization.gpu --format=csv,noheader 2>/dev/null || echo '无（无卡模式）')"
+  say "自动配置: $("$HELA3_PYTHON" "$HELA3_RELEASE/scripts/hw_profile.py")"
   if pid_alive idle; then say "空闲关机: ${HELA3_IDLE_SHUTDOWN_MINUTES} 分钟"; else say "空闲关机: 关闭"; fi
   why="$("$HELA3_PYTHON" "$HERE/busy.py" || true)"
   say "任务:     ${why:-空闲}"

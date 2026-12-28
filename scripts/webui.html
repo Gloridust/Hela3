@@ -227,6 +227,7 @@
   </div>
   <div class="status-row">
     <span class="pill" title="tela serve 常驻服务 (127.0.0.1:8770)"><span id="serveDot" class="dot"></span><span id="serveText">Tela serve: 检查中</span></span>
+    <span class="pill" id="machine" title="按显卡和已下载的模型自动选择"></span>
     <button class="btn small" id="freeBtn" title="让 tela serve 卸载显存，腾给 WebUI 渲染">释放 serve 显存</button>
   </div>
 </header>
@@ -1345,6 +1346,7 @@ async function refreshStatus() {
     const res = await fetch('/api/status');
     const d = await res.json();
     const serveOk = !!(d.serve && d.serve.ok);
+    $('machine').textContent = d.machine || '';
     $('serveDot').className = 'dot ' + (serveOk || d.serve_enabled === false ? 'ok' : 'bad');
     $('serveText').textContent = serveOk
       ? `Tela serve: 在线${d.serve.vram_loaded ? ' · 显存已载入' : ' · 空闲'}`

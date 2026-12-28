@@ -6,7 +6,7 @@ Hela3 把本机跑 **Tela MiniMax-H3**（`sfumato-ai/tela` v0.5.26）所需的�
 - 视频三条线路：**动作迁移**（保留照片的人物、服装和场景，只借用视频的动作与原声）、**角色替换**（保留视频的场景、构图、动作和原声，把人物换成照片里的人，支持多人）、**换脸**（只改面部，头发、身体、衣服和背景都取自原视频）。三条线路都可以再做 2 倍超分，也可以单独放大一段视频。
 - 图片：T2I / 写真 / 人物换装 / 背景替换 / 自由多图。换装和换场景建议先在图片页做好新图，再到视频页做动作迁移。
 - 进阶/旧版：视频两段锁脸、人物换装、背景替换仍保留在 `tela-motion` CLI 里；WebUI 只展示三条主线路和视频超分。WebUI 不展示 Sentinel7/h3 扩展包列表，只在高级设置里提供一个「成人向模块（一键启用）」开关。
-- 目标机器：Linux x86_64 + NVIDIA GPU，默认按 **RTX 3060 12 GB / 30 GB 内存** 调优（`--vram-budget 6gb`，同一时间只跑一个 GPU 任务）。
+- 目标机器：Linux x86_64 + NVIDIA GPU，按显卡自动选参数（见 5.1），同一时间只跑一个 GPU 任务。
 - **大模型不进 git**：仓库只带小脚本与 ~24 MB 的 MediaPipe 遮罩模型；视频/图片大模型通过 `download_models.py` 一键下载，支持断点续传、SHA-256 校验、`HF_ENDPOINT` 镜像、分组下载。
 - 本仓库是后续维护的唯一源头（旧 `~/tools/tela` 仅作为历史备份，install.sh 之后命令行与 WebUI 都使用本仓库代码）。
 
@@ -24,13 +24,8 @@ cd ~/Documents/Github/Hela3
 # 2) 安装 Tela 引擎 + 写 wrappers / 预设 / systemd / 桌面入口 / 遮罩 venv
 bash install.sh --with-tela
 
-# 3) 下载模型（核心 60 GB + 风格 0.5 GB；可先 --dry-run 看计划）
-python3 download_models.py core styles --yes
-# 24 GB 以上显存、用 INT8 底模的机器：动作迁移 / 角色替换 / 换脸的新方案（0.7 GB）和 2 倍超分（9.3 GB）
-# python3 download_models.py v2 upscale --yes
-# 12 GB 显卡的动作迁移还需要 24 GB 姿态/ControlNet 模型 + 本机 ComfyUI（已装过 ComfyUI 才需要）
-# python3 download_models.py motion --yes
-# bash scripts/setup_comfyui_motion.sh --yes
+# 3) 下载默认组合需要的全部模型（约 61 GB；可先 --dry-run 看计划）。不同显卡都用这一组
+python3 download_models.py best --yes
 
 # 4) 启动并打开 WebUI（http://127.0.0.1:8771/；后端 serve 在 8770）
 hela3 webui
@@ -59,7 +54,8 @@ python3 download_models.py --list                 # 查看分组、模型 id、�
 
 | 组 | 内容 | 约大小 |
 |---|---|---:|
-| `core` | Ref2VA INT4 DiT、FL2VA INT4 DiT、Qwen3-VL 32B INT4 文本编码器、Video/Audio VAE、Pika Ref2VA LoRA、Pika 8-step HD LoRA、H3-Image INT4 DiT、Ostris Image VAE（图片/视频共用） | ~60 GB |
+| **`best`** | **默认**：动作迁移、角色替换、换脸、2 倍超分和图片用到的全部模型（INT8 底模） | ~61 GB |
+| `core` | 旧的 INT4 组合： Ref2VA INT4 DiT、FL2VA INT4 DiT、Qwen3-VL 32B INT4 文本编码器、Video/Audio VAE、Pika Ref2VA LoRA、Pika 8-step HD LoRA、H3-Image INT4 DiT、Ostris Image VAE（图片/视频共用） | ~60 GB |
 | `image` | 仅图片相关：H3-Image DiT + Ostris VAE + 共用文本编码器 + 两条图片可用 LoRA（与 `core` 有重叠） | ~27 GB |
 | `styles` | Realism People、IG/TikTok Aesthetic、Handheld、Character Swap v1.5 LoRA | ~0.5 GB |
 | `motion` | 动作迁移：INT8 Ref2VA DiT + Fun ControlNet Union 2.0（`~/.tela/models`）+ SDPose / RT-DETR（`ComfyUI/models`） | ~24 GB |
@@ -133,7 +129,7 @@ tela-motion --mode swap --photo person.png --video dance.mp4 --out ~/tela-output
 tela-motion --mode swap --photo person.png --hint "the cat on the left wearing a straw hat" \
   --video twocats.mp4 --out ~/tela-output/cat-to-person.mp4
 
-# 动作迁移（保留图片人物/服装/场景，只借用视频动作与原声；INT4 机器需要 ComfyUI + motion 模型）
+# 动作迁移（保留图片人物/服装/场景，只借用视频动作与原声；不需要 ComfyUI）
 tela-motion --mode motion --photo image.png --video dance.mp4 --out ~/tela-output/motion.mp4
 # 旧的骨架方案 + 人脸精修（只对旧方案有用；加了 --face-fix 就会改用旧方案，INT8 机器不要加）
 tela-motion --mode motion --photo image.png --video dance.mp4 --face-fix --out ~/tela-output/motion-facefix.mp4
@@ -190,7 +186,7 @@ curl -s -o out.mp4 "$B/api/jobs/<任务 id>/file/<文件名>"
 
 ### 3.2.2 引擎选择与实测结论
 
-`--motion-engine` 和 `--swap-engine` 默认是 `auto`：底模为 INT8（`HELA3_VIDEO_DIT=int8`，5090 配置档就是）且下载了 `v2` 组时用新方案；INT4 机器（3060 默认）保持原来的做法，因为新方案没有在 INT4 上测过。WebUI 高级设置里可以勾选「使用旧方案」。
+`--motion-engine` 和 `--swap-engine` 默认是 `auto`：下载了 `best` 组（INT8 底模 + 新 LoRA）时用新方案，12 GB 显卡也一样；只有 INT4 底模的机器保持原来的做法，因为新方案没有在 INT4 上测过。WebUI 高级设置里可以勾选「使用旧方案」。
 
 | 线路 | 新方案（默认） | 做法 | 为什么选它 |
 |---|---|---|---|
@@ -306,21 +302,39 @@ Hela3/
 | `HF_TOKEN` | 空 | 下载 gated 仓库模型时使用（也可 `--token`） |
 | `HF_ENDPOINT` | `https://huggingface.co` | Hugging Face 镜像，如 `https://hf-mirror.com` |
 | `TELA_MODULE_DIR` | `~/.tela/models/loras/sentinel7` | Sentinel7 模块缓存目录 |
-| `HELA3_VRAM_BUDGET` | `6gb` | `tela-motion` / `tela-image` / WebUI 任务的显存预算 |
-| `HELA3_VIDEO_DIT` | `int4` | 换人、换装、背景、人脸精修用的主模型精度：`int4` 或 `int8` |
-| `HELA3_MOTION_MAX_FRAMES` | `39` | 动作迁移单段最多帧数（5+17k），超过就分段拼接 |
-| `HELA3_DEFAULT_SIZE` | `0.70mp` | WebUI 默认输出分辨率 |
+| `HELA3_VRAM_BUDGET` | 自动，见 5.1 | `tela-motion` / `tela-image` / WebUI 任务的显存预算 |
+| `HELA3_VIDEO_DIT` | 自动，见 5.1 | 换人、换装、背景、人脸精修用的主模型精度：`int4` 或 `int8` |
+| `HELA3_MOTION_MAX_FRAMES` | 自动，见 5.1 | 旧的骨架方案单段最多帧数（5+17k），超过就分段拼接 |
+| `HELA3_DEFAULT_SIZE` | `0.70mp` | 默认生成尺寸（之后再放大 2 倍） |
 | `COMFYUI_DIR` | `~/Documents/Github/ComfyUI` | 动作迁移用 ComfyUI 目录（骨架模型默认在其 `models/` 下） |
 | `COMFYUI_CTL` | `~/bin/comfyui-h3.sh` | WebUI 自动启停 ComfyUI 的控制脚本（`start`/`stop`） |
 | `COMFYUI_URL` | `http://127.0.0.1:8188` | ComfyUI API 地址 |
 
 命令行里换路径不需要改脚本，设环境变量即可；例如 `TELA_MODELS=/data/models tela-motion ...`。
 
+### 5.1 按显卡自动配置
+
+网页、命令行和外部接口启动时都会读显卡型号、显存、是否接着桌面，以及已经下载的模型，再自动选参数（`scripts/hw_profile.py`）。上表里手动设置的变量优先。看这台机器选了什么：`python3 scripts/hw_profile.py`，或看 `hela3 doctor`、WebUI 顶部。
+
+| 显卡 | 显存预算：接着桌面 / 不接 | 视频方案 | 验证情况 |
+|---|---|---|---|
+| 8 GB | 5 GB / 5 GB | 新方案 | 没测；最低测到 6 GB 预算 |
+| 12 GB（3060、4070） | 6 GB / 9 GB | 新方案 | 5090 上按 6、9 GB 预算跑通三条线路；3060 真机没跑过新方案 |
+| 16 GB（4060 Ti、5080） | 10 GB / 13 GB | 新方案 | 5090 占掉 16 GB 后跑通 |
+| 24 GB（3090、4090） | 自动 | 新方案 | 5090 占掉 8 GB 后跑通 |
+| 32 GB（5090） | 自动 | 新方案 | 实测 |
+| 48 GB 以上（PRO 6000 96 GB） | 自动 | 新方案 | 只测了选档逻辑，没有真机 |
+
+- 所有显卡默认用同一个模型、同样的步数和尺寸，成片尺寸也一样；显存小只是慢一些。73 帧动作迁移在 5090 上：6 GB 预算 56 秒，9 GB 39 秒，自动 33 秒。
+- 新方案要先下载 `best` 组。小显存机器如果同时有 INT4 底模、又还没下载新 LoRA，会继续用旧方案。
+- 内存：把引擎内存预算限制到 12 GB 时，6 GB 显存预算仍能跑通。
+- 旧的骨架方案一次最多跑的帧数也按显存选：39（30 GB 以下）、73（30 GB 以上）、141（44 GB 以上，没测）。
+
 ---
 
 ## 6. 系统要求与排障
 
-- **GPU**：RTX 3060 12 GB 已验证；默认 `--vram-budget 6gb`。**不要同时跑两个 GPU 任务**（CLI 或两个 WebUI 标签页也不行），会 OOM。WebUI 队列本身串行。
+- **GPU**：8 GB 以上的 NVIDIA 显卡，显存预算自动选（见 5.1）。**不要同时跑两个 GPU 任务**（CLI 或两个 WebUI 标签页也不行），会 OOM。WebUI 队列本身串行。
 - **内存**：30 GB 内存可跑；首次加载 32B 文本编码器较慢；常驻服务空闲 300 秒会卸载模型。
 - **磁盘**：不含动作迁移约 71 GB，含动作迁移约 95 GB（动作模型分别放在 `~/.tela/models` 和 `ComfyUI/models`）；下载前用 `--dry-run` / `--check` 看剩余空间。`~/.tela/models` 里旧模型若与别处共享硬链接，不要随意删除原文件。
 - **动作迁移报 ComfyUI/姿态提取器不可用**：需要本机有 ComfyUI，先跑 `bash scripts/setup_comfyui_motion.sh --yes` 准备 `h3_tools` / `user/h3` / VideoHelperSuite 与 `motion` 模型；再确认 `~/bin/comfyui-h3.sh start` 或 `COMFYUI_CTL` 可用、`~/Documents/Github/ComfyUI/models/checkpoints/sdpose_wholebody_fp16.safetensors` 与 `diffusion_models/rt_detr_v4-x-hgnet_fp16.safetensors` 存在。

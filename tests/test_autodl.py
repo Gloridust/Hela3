@@ -18,15 +18,22 @@ PROFILE_KEYS = ("HELA3_VRAM_BUDGET", "HELA3_VIDEO_DIT", "HELA3_MOTION_MAX_FRAMES
 
 
 def load(name, **env):
+    """Import a script as if on an RTX 3060 without models, unless the test says otherwise."""
     clean = {k: v for k, v in os.environ.items() if k not in PROFILE_KEYS}
-    with mock.patch.dict(os.environ, {**clean, **env}, clear=True):
-        sys.modules.pop(name, None)
-        return importlib.import_module(name)
+    with mock.patch.dict(os.environ, {**clean, "TELA_MODELS": "/nonexistent", **env}, clear=True):
+        hw = importlib.import_module("hw_profile")
+        with mock.patch.object(hw, "gpu", lambda: card(12, True)):
+            sys.modules.pop(name, None)
+            return importlib.import_module(name)
+
+
+def card(total, desktop=False):
+    return {"name": "test", "total": total, "desktop": desktop}
 
 
 class MotionProfile(unittest.TestCase):
     def test_defaults_are_the_3060_values(self):
-        m = load("tela_motion")
+        m = load("tela_motion", HELA3_VIDEO_DIT="int4")
         self.assertEqual((m.DEFAULT_VRAM_BUDGET, m.CKPT_VIDEO, m.QUANT_VIDEO, m.MOTION_MAX_FRAMES),
                          ("6gb", m.CKPT_INT4, "dit=w4a8", 39))
         self.assertEqual(m.motion_chunk_spans(39), [(0, 39)])
@@ -54,6 +61,45 @@ class MotionProfile(unittest.TestCase):
         for bad in ("40", "5", "x", "668"):
             with self.assertRaises(SystemExit):
                 m.motion_max_frames(bad)
+
+
+class HardwareProfile(unittest.TestCase):
+    def test_common_cards(self):
+        hw = importlib.import_module("hw_profile")
+        for total, desktop, budget, frames in (
+                (8, True, "5gb", 39), (11.99, True, "6gb", 39), (12, False, "9gb", 39), (15.99, True, "10gb", 39),
+                (16, False, "13gb", 39), (24, True, "auto", 39), (31.84, False, "auto", 73), (47.99, False, "auto", 141),
+                (95.6, False, "auto", 141)):
+            c = card(total, desktop)
+            self.assertEqual((hw.vram_budget(c), hw.motion_max_frames(c)), (budget, frames), c)
+        self.assertEqual((hw.vram_budget(None), hw.motion_max_frames(None)), ("6gb", 39))
+
+    def test_precision_follows_the_files(self):
+        hw = importlib.import_module("hw_profile")
+        int8, int4, lora = f"diffusion_models/{hw.INT8}", f"diffusion_models/{hw.INT4}", f"loras/{hw.MOTION_V2}"
+        for files, small, big in (((int8, lora), "int8", "int8"), ((int4,), "int4", "int4"), ((), "int8", "int8"),
+                                  ((int8, int4), "int4", "int8"), ((int8, int4, lora), "int8", "int8")):
+            with tempfile.TemporaryDirectory() as d:
+                for f in files:
+                    (Path(d) / f).parent.mkdir(exist_ok=True)
+                    (Path(d) / f).touch()
+                self.assertEqual((hw.video_dit(card(12), Path(d)), hw.video_dit(card(96), Path(d))), (small, big), files)
+
+    def test_reads_nvidia_smi_and_honours_pins(self):
+        hw = importlib.import_module("hw_profile")
+        text = "0, NVIDIA RTX PRO 6000 Blackwell Server Edition, 97887, Disabled\n1, NVIDIA GeForce RTX 3060, 12288, Enabled\n"
+        reply = subprocess.CompletedProcess([], 0, text, "")
+        for visible, budget in (("", "auto"), ("1", "6gb")):
+            hw.gpu.cache_clear()
+            self.addCleanup(hw.gpu.cache_clear)
+            with mock.patch.object(hw.subprocess, "run", return_value=reply), \
+                    mock.patch.dict(os.environ, {"CUDA_VISIBLE_DEVICES": visible}):
+                self.assertEqual(hw.settings("/nonexistent")["vram_budget"], budget)
+                with mock.patch.dict(os.environ, {"HELA3_VRAM_BUDGET": "8gb"}):
+                    self.assertEqual(hw.settings("/nonexistent")["vram_budget"], "8gb")
+        hw.gpu.cache_clear()
+        with mock.patch.object(hw.subprocess, "run", side_effect=FileNotFoundError):
+            self.assertIsNone(hw.gpu())
 
 
 class Profiles(unittest.TestCase):

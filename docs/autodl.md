@@ -104,13 +104,15 @@ autodl/hela3-autodl rollback 1a2b3c4d
 
 Tela v0.5.26 的发布包自带 `sm_120`（5090）内核。它有两个版本，`setup` 按驱动自动选：驱动支持 CUDA 13.0 以上（R580+）用 `cu134`，12.8 以上（R570+）用 `cu128`。无卡模式下 `nvidia-smi` 不能运行，改看内核驱动的版本号。
 
-| 项目 | 3060 默认 | 5090 配置档 | 依据 |
+显存预算、底模精度、默认尺寸和旧方案的单段长度由 `scripts/hw_profile.py` 按显卡自动选（README 5.1），换成别的卡不用改配置；`status` 会显示选了什么。配置档只剩模型清单和不启动 `tela serve`。
+
+| 项目 | 3060 | 5090 | 依据 |
 |---|---|---|---|
 | 显存预算 | `6gb` | `auto` | 32 GB 不用边算边换 |
-| 视频主模型 | INT4，动作迁移用 INT8 | 全部 INT8 | 画质基准，在 Blackwell 上也比 W4A8 快；少下 23.5 GB |
+| 视频主模型 | INT8（下载 `best` 组后） | INT8 | 画质基准，在 Blackwell 上也比 W4A8 快；少下 23.5 GB |
 | 文本编码器 | INT4 | INT4 | 官方测得和 INT8 的余弦相似度 0.9999 |
-| 默认分辨率 | 0.70mp | 0.70mp，再放大 2 倍 | 比直接出 0.92mp 清晰，超分只多约 12 秒 |
-| 视频引擎 | 旧方案 | Motion Transfer v2.0 / Head Swap | 见 README 3.2.2 |
+| 默认分辨率 | 同 5090 | 0.70mp，再放大 2 倍 | 比直接出 0.92mp 清晰，超分只多约 12 秒 |
+| 视频引擎 | 同 5090（下载 `best` 组后） | Motion Transfer v2.0 / Head Swap | 见 README 3.2.2 |
 | 旧动作迁移的单段长度 | 39 帧 | 73 帧 | 默认 3 秒一次出完，没有接缝 |
 | `tela serve` | 常驻 | 不启动 | WebUI 任务各自启动引擎，常驻只会占显存 |
 
@@ -136,7 +138,7 @@ Tela v0.5.26 的发布包自带 `sm_120`（5090）内核。它有两个版本，
 
 **旧方案，仅供参考**（WebUI 勾选「使用旧方案」，73 帧 0.70mp）：主渲染 30 秒，人脸精修 37 秒（其中找人脸 10 秒，`face_mask.py` 改成按帧并行之前是 33 秒），另外要启动 ComfyUI 并提取骨架约 48 秒。它要占 30.1 GiB 显存。
 
-显存不够时，先把 `HELA3_DEFAULT_SIZE` 改成 `0.50mp`、`HELA3_MOTION_MAX_FRAMES` 改回 `39`。命令行里临时设的同名变量会被配置档盖掉，要写进 `config/local.env`。
+显存不够时，先把 `HELA3_VRAM_BUDGET` 改成 `20gb` 或更小，再考虑把 `HELA3_DEFAULT_SIZE` 改成 `0.50mp`。命令行里临时设的同名变量会被配置档盖掉，要写进 `config/local.env`。
 
 **社区数据，仅供参考**（X 用户 @fanju_ai，5090 32 GB，ComfyUI 里的 Tela 0.5.18，INT8、6 步；不含 ControlNet，我们没有复现）：
 

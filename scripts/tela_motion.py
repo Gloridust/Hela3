@@ -29,6 +29,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import tela_modules  # noqa: E402  optional Sentinel7/h3 LoRA catalog
+import hw_profile
 import tela_engines
 
 TELA = os.environ.get("TELA_BIN") or shutil.which("tela") or str(Path.home() / ".local/bin/tela")
@@ -49,11 +50,11 @@ CONTROLNET = "minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensor
 
 PIKA_KNOTS = "1.0,0.972973,0.923077,0.8,0.571429,0.333333,0.0"
 
-# Machine profile. Defaults are the RTX 3060 12 GB values; bigger cards override them through the
-# environment (see autodl/profiles/*.env).
-DEFAULT_VRAM_BUDGET = os.environ.get("HELA3_VRAM_BUDGET") or "6gb"
+# Chosen from the graphics card and the models on disk; HELA3_* variables pin single values.
+MACHINE = hw_profile.settings(MODELS)
+DEFAULT_VRAM_BUDGET = MACHINE["vram_budget"]
 # DiT used by swap / two-pass / outfit / background / face-fix (motion always needs INT8 for ControlNet).
-VIDEO_DIT = (os.environ.get("HELA3_VIDEO_DIT") or "int4").lower()
+VIDEO_DIT = MACHINE["video_dit"].lower()
 if VIDEO_DIT not in ("int4", "int8"):
     sys.exit(f"HELA3_VIDEO_DIT must be int4 or int8, got {VIDEO_DIT!r}")
 CKPT_VIDEO = CKPT_INT8 if VIDEO_DIT == "int8" else CKPT_INT4
@@ -62,9 +63,7 @@ QUANT_VIDEO = "dit=int8" if VIDEO_DIT == "int8" else "dit=w4a8"
 
 def motion_max_frames(raw=None):
     """Longest single ControlNet pass (5+17k frames). 39 is what fits the 6 GB budget."""
-    raw = os.environ.get("HELA3_MOTION_MAX_FRAMES") if raw is None else raw
-    if not raw:
-        return 39
+    raw = MACHINE["motion_max_frames"] if raw is None else raw
     try:
         n = int(raw)
     except ValueError:
@@ -481,7 +480,7 @@ def main():
     ap.add_argument("--steps", type=int, default=None)
     ap.add_argument("--knots", default=None)
     ap.add_argument("--shift", default=None)
-    ap.add_argument("--size", default=None, help="e.g. 0.92mp or 720x1280 (default: $HELA3_DEFAULT_SIZE, else 0.70mp, or 0.92mp for the older swap engine)")
+    ap.add_argument("--size", default=None, help="e.g. 0.92mp or 720x1280 (default: $HELA3_DEFAULT_SIZE or 0.70mp)")
     ap.add_argument("--frames", type=int, default=None)
     ap.add_argument("--seed", type=int, default=1489)
     ap.add_argument("--prompt", default=None)
@@ -514,7 +513,7 @@ def main():
     ap.add_argument("--face-fix-denoise", type=float, default=0.80,
                     help="motion --face-fix denoise strength (default 0.80)")
     ap.add_argument("--vram-budget", default=DEFAULT_VRAM_BUDGET,
-                    help="Tela --vram-budget (default $HELA3_VRAM_BUDGET or 6gb for a shared 12GB card)")
+                    help="Tela --vram-budget (default: $HELA3_VRAM_BUDGET, else chosen from the card)")
     ap.add_argument("--ram-budget", default=None)
     ap.add_argument("--ref-cache", choices=["auto", "off", "dna"], default=None)
     ap.add_argument("--preview", default="off", help="Tela --preview (default off for scripts; auto/on for live HUD)")
@@ -638,8 +637,9 @@ def main():
     if args.mode == "upscale" and args.upscale == "none":
         sys.exit("--mode upscale needs an upscaler")
     tela_engines.default_finish(args, MODELS)
+    print("[machine] " + hw_profile.describe(MODELS), flush=True)
     if args.size is None and engine != "viggle":
-        args.size = os.environ.get("HELA3_DEFAULT_SIZE") or None
+        args.size = MACHINE["default_size"]
     if args.upscale == "refvsr" and (VIDEO_DIT != "int8" or n_photos != 1):
         sys.exit("--upscale refvsr needs exactly one --photo and HELA3_VIDEO_DIT=int8")
     if args.mode in ("outfit", "background", "motion", "face", "upscale"):

@@ -1,0 +1,84 @@
+"""Pick run settings from the machine: GPU memory, whether a desktop shares the card, and the models on disk.
+
+Every value can be pinned with its environment variable; a pinned value always wins:
+  HELA3_VRAM_BUDGET, HELA3_VIDEO_DIT, HELA3_MOTION_MAX_FRAMES, HELA3_DEFAULT_SIZE
+
+Run it to see what this machine gets:  python3 scripts/hw_profile.py [--json]
+The numbers behind the rules are in README, section 5.1.
+"""
+import functools
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+INT8 = "minimax_h3_ref2va_pruned_int8_convrot.safetensors"
+INT4 = "minimax-h3-ref2va-int4.safetensors"
+MOTION_V2 = "minimax_h3_motion_transfer_v2.0_ref2va_fro99.safetensors"
+VARS = {"vram_budget": "HELA3_VRAM_BUDGET", "video_dit": "HELA3_VIDEO_DIT",
+        "motion_max_frames": "HELA3_MOTION_MAX_FRAMES", "default_size": "HELA3_DEFAULT_SIZE"}
+
+
+@functools.lru_cache(maxsize=1)
+def gpu():
+    """{'name', 'total' (GiB), 'desktop'} of the card Tela will use, or None when there is none."""
+    try:
+        out = subprocess.run(["nvidia-smi", "--query-gpu=index,name,memory.total,display_active",
+                              "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=10)
+        rows = [[c.strip() for c in line.split(",")] for line in out.stdout.splitlines() if line.count(",") == 3]
+        wanted = os.environ.get("CUDA_VISIBLE_DEVICES", "").split(",")[0].strip()
+        row = next((r for r in rows if r[0] == wanted), rows[0])
+        return {"name": row[1].replace("NVIDIA ", ""), "total": float(row[2]) / 1024, "desktop": row[3] == "Enabled"}
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        return None
+
+
+def vram_budget(card):
+    """20 GB and up: Tela sizes itself to the free memory. Smaller cards get a fixed budget that leaves room for
+    the desktop and other programs; every route was run at 6, 9 and 13 GB."""
+    if card is None:
+        return "6gb"
+    if card["total"] >= 20:
+        return "auto"
+    return f"{max(5, int(card['total'] + 0.5 - (6 if card['desktop'] else 3)))}gb"
+
+
+def video_dit(card, models):
+    """INT8 is what the current engines were tuned on and it also fits a 6 GB budget. INT4 stays for machines
+    that only have that file, and for small cards without the Motion Transfer LoRA (the older route is made for it)."""
+    has8, has4 = ((models / "diffusion_models" / f).exists() for f in (INT8, INT4))
+    if not has4:
+        return "int8"
+    if not has8:
+        return "int4"
+    big = card is not None and card["total"] >= 20
+    return "int8" if big or (models / "loras" / MOTION_V2).exists() else "int4"
+
+
+def motion_max_frames(card):
+    """Longest single pass of the older skeleton route (ControlNet cannot split a clip by itself)."""
+    total = card["total"] if card else 0
+    return 141 if total >= 44 else 73 if total >= 30 else 39
+
+
+def settings(models):
+    card, models = gpu(), Path(models)
+    auto = {"vram_budget": vram_budget(card), "video_dit": video_dit(card, models),
+            "motion_max_frames": str(motion_max_frames(card)), "default_size": "0.70mp"}
+    return {k: os.environ.get(VARS[k]) or v for k, v in auto.items()}
+
+
+def describe(models):
+    card, s = gpu(), settings(models)
+    where = f"{card['name']} {card['total']:.0f} GB" if card else "没有检测到 NVIDIA 显卡"
+    new = s["video_dit"] == "int8" and (Path(models) / "loras" / MOTION_V2).exists()
+    pinned = [v for v in VARS.values() if os.environ.get(v)]
+    return (f"{where} · 显存预算 {s['vram_budget']} · 底模 {s['video_dit'].upper()} · "
+            + ("新方案" if new else "旧方案（下载 best 组后自动换成新方案）")
+            + (f" · 手动指定了 {'、'.join(pinned)}" if pinned else ""))
+
+
+if __name__ == "__main__":
+    root = Path(os.environ.get("TELA_MODELS") or "~/.tela/models").expanduser()
+    print(json.dumps({"gpu": gpu(), **settings(root)}, ensure_ascii=False) if "--json" in sys.argv else describe(root))
