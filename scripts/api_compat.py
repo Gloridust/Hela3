@@ -35,7 +35,7 @@ MAX_JSON = 256 * 1024 * 1024  # pictures may be inside as base64
 
 # id: (what it does, takes a video, pictures allowed, job fields)
 MODELS = {
-    "hela3-video": ("文字、首帧/尾帧图或参考图生成视频，2–14 秒，带声音", False, (0, 6), {}),
+    "hela3-video": ("文字、首帧/尾帧图或参考图生成视频，2–15 秒，带声音", False, (0, 6), {}),
     "hela3-motion": ("动作迁移：图片里的人做视频里的动作，保留图片的场景", True, (1, 1), {"mode": "motion"}),
     "hela3-swap": ("角色替换：把视频里的人换成图片里的人，保留视频的背景和动作", True, (1, 4), {"mode": "swap"}),
     "hela3-face": ("换脸：只换视频里的脸", True, (1, 1), {"mode": "face"}),

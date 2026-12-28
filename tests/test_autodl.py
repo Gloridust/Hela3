@@ -390,6 +390,17 @@ class Create(unittest.TestCase):
             self.assertLess(abs(video.frames_for(seconds) / 24 - seconds), 0.5)
 
 
+class FaceTrack(unittest.TestCase):
+    def test_no_face_is_pasted_on_a_head_that_looks_away(self):
+        try:
+            import cv2  # noqa: F401  (only in the mask environment)
+        except ImportError:
+            self.skipTest("needs opencv")
+        seen = load("face_track").visibility([100] * 9, [1, 1, 1, -0.9, -1, -1, 0, None, 1])
+        self.assertEqual((seen[0], seen[4], seen[-1]), (1.0, 0.0, 1.0))
+        self.assertEqual(load("face_track").visibility([100] * 5 + [0] * 5)[-1], 0.0)
+
+
 class PromptExpansion(unittest.TestCase):
     answer = {"PICTURE 1": "A woman with round glasses", "KEEP 1": "face and hair must stay the same", "PICTURE 2": "the green jacket with a fox patch.",
               "KEEP 2": "color", "TARGET": "The target image shows " + "word " * 40, "FINISH": "Soft light.", "SUMMARY": "She walks.",

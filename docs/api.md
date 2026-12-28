@@ -14,7 +14,7 @@
 
 | `model` | 做什么 | 图片 | 视频 |
 |---|---|---|---|
-| `hela3-video` | 文字、首帧（可加尾帧）或参考图生成视频，2–14 秒，带声音 | 0–6 | 不收 |
+| `hela3-video` | 文字、首帧（可加尾帧）或参考图生成视频，2–15 秒，带声音 | 0–6 | 不收 |
 | `hela3-motion` | 动作迁移：图里的人做视频里的动作，保留图里的场景 | 1 | 必须 |
 | `hela3-swap` | 角色替换：换掉视频里的人，保留视频的背景和动作 | 1–4 | 必须 |
 | `hela3-face` | 换脸 | 1 | 必须 |
@@ -69,7 +69,7 @@ print(r.status, r.content.video_url)
 |---|---|
 | `resolution` | `480p`、`720p`（默认）、`1080p`、`4k`，和官方写法一样；大小写都认，返回时一律用官方的小写。`1080p`、`4k` 会加一步 2 倍超分，多等十几秒；`4k` 是超分后再放大，细节不如真 4K |
 | `ratio` | `16:9`、`4:3`、`1:1`、`3:4`、`9:16`、`21:9`、`adaptive`（默认）。有参考视频的功能跟随素材 |
-| `duration` / `frames` | 秒数或帧数。`hela3-video` 是 2–14 秒，默认 5；有参考视频的功能默认处理整段，写了就只取前面这么多秒 |
+| `duration` / `frames` | 秒数或帧数。`hela3-video` 是 2–15 秒，默认 5；有参考视频的功能默认处理整段，写了就只取前面这么多秒 |
 | `seed` | 不写或 `-1` 时随机，结果里会返回实际用的值 |
 | `generate_audio` | `false` 不要声音 |
 | `return_last_frame` | `true` 时多给一张 `content.last_frame_url`，可以当下一段的首帧 |
@@ -110,7 +110,7 @@ curl http://127.0.0.1:8771/v1/videos -F model=hela3-swap -F prompt= -F seconds=5
   -F video=@clip.mp4 -F input_reference=@left.png -F input_reference=@right.png
 ```
 
-- `seconds` 可以是 2–14 的任意数；`size` 可以是任意 `宽x高`，成片就是这个尺寸。`size` 不写时约 720p；短边超过 768 才会加一步 2 倍超分。已有的视频单独放大用 `hela3-upscale`。
+- `seconds` 可以是 2–15 的任意数；`size` 可以是任意 `宽x高`，成片就是这个尺寸。`size` 不写时约 720p；短边超过 768 才会加一步 2 倍超分。已有的视频单独放大用 `hela3-upscale`。
 - `input_reference`：一张是首帧，两张以上是参考图。要改时写 `hela3`，例如两张图做首尾帧：`{"mode": "i2v"}`；一张图只作参考：`{"mode": "r2v"}`。
 - `input_reference`、`video`、`image` 都可以是表单文件、网址、data URL、`file-…`，或已完成视频的 id（`video_…`）。
 - 也有 `GET /videos`（列表）、`DELETE /videos/{id}`（取消或删除）、`POST /videos/edits`、`POST /videos/{id}/remix`（同样的图和种子，换提示词）、`content?variant=thumbnail|spritesheet`。

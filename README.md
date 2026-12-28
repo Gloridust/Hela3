@@ -121,7 +121,7 @@ tela-video "她合上书，抬头微笑" --mode i2v --image start.jpg --image en
 tela-video "她穿着图2的外套走进图3的书店，抽出一本书翻开看" --mode r2v --image person.jpg --image jacket.jpg --image shop.jpg
 ```
 
-- 图片：`--aspect 3:4`、`--quality fast`（约 400 万像素，更快）、`--size WxH`、`--look natural`。视频：`--seconds 2–14`、`--aspect`、`--silent`、`--upscale relayvsr`、`--phone`。
+- 图片：`--aspect 3:4`、`--quality fast`（约 400 万像素，更快）、`--size WxH`、`--look natural`。视频：`--seconds 2–15`、`--aspect`、`--silent`、`--upscale relayvsr`、`--phone`。
 - 比例不写就自动选；换装、换背景和「图片生成」跟第一张图一致。
 - 写「动漫」「水彩」这类画风时，会自动不加真人质感 LoRA。
 - 要人物说话：写成 `她说：“今天天气真好。”`，台词会原样念出来，画面上不会有字幕。中文实测正确，两个人对话也行。要画面里出现文字（招牌等），把字放在引号里即可。

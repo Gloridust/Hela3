@@ -23,12 +23,12 @@ from tela_image import LORA_REALISM, OUT_ROOT, TELA, TELA_MODELS, dimensions, fr
 PIKA = "pika_h3_flex_ref2va_v1_bf16.safetensors"
 PIKA_KNOTS = "1.0,0.972973,0.923077,0.8,0.571429,0.333333,0.0"
 MAX_IMAGES = {"t2v": 0, "i2v": 2, "r2v": 6}
-MAX_SECONDS = 14
+MAX_SECONDS = 15
 
 
 def frames_for(seconds):
     """The model works on 5 + 17k frames; take the nearest count."""
-    return 5 + 17 * max(1, min(20, round((seconds * 24 - 5) / 17)))
+    return 5 + 17 * max(1, min(21, round((seconds * 24 - 5) / 17)))
 
 
 def ready():
