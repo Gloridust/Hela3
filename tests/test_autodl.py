@@ -433,9 +433,12 @@ class PromptExpansion(unittest.TestCase):
         pe = load("prompt_expand")
         line = "<d>[Chinese] 今天天气真好。</d>"
         request = "她对着镜头说：“今天天气真好。”"
-        for shot in ("word " * 40, "word " * 40 + "she says 今天天气真好。", "word " * 40 + line):
-            prompt, _ = pe.parse("t2v", self.lines({"SHOT": shot}), 0, request)
-            self.assertEqual((prompt.count(line), prompt.count("今天天气真好")), (1, 1))
+        for end in ("", "She says LINE1.", "She (S1) says: “LINE1” and LINE1 again."):
+            prompt, _ = pe.parse("t2v", self.lines({"SHOT": "word " * 40 + end}), 0, request)
+            self.assertEqual((prompt.count(line), prompt.count("天气真好"), prompt.count("LINE")), (1, 1, 0), prompt)
+            self.assertNotRegex(prompt, "[“”\"]")
+        two = pe.parse("t2v", self.lines({"SHOT": "word " * 40 + "He says LINE1. She says LINE2."}), 0, "他说：“走了”，她喊：“早点回来！”")[0]
+        self.assertIn("He says: <d>[Chinese] 走了</d>. She says: <d>[Chinese] 早点回来！</d>.", two)
         self.assertIn(line, pe.template("t2v", request, 0))
         self.assertEqual(pe.spoken("招牌上写着“慢半拍”"), [])
 

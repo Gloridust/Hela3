@@ -48,11 +48,11 @@ def spoken(request):
 
 
 def with_speech(shot, request):
-    """Small models drop or translate the lines; whatever is missing is added at the end."""
-    for line in spoken(request):
-        if line not in shot:
-            words = line[line.index("]") + 2:-4]
-            shot = shot.replace(words, line, 1) if words in shot else f"{shot} Looking at the camera, the main person says in a natural, clear voice (S1): {line}"
+    """Put the spoken words back for LINE1, LINE2, ... Written in quotation marks they would be drawn into the picture as subtitles."""
+    for k, line in enumerate(spoken(request), 1):
+        first, *more = re.split(rf"[:,]?\s*[\"“'(\[]*\bLINE\s?{k}\b[\"”')\]]*", shot)
+        shot = f"{first}: {line}" + "it".join(more) if more else (
+            f"{shot} Looking up, the {'main person' if k == 1 else 'other person'} says in a natural, clear voice (S{min(k, 2)}): {line}")
     return shot
 
 
@@ -134,8 +134,14 @@ def ask(kind, request, images, seconds, aspect, timeout=180):
     note = [f"There are {len(images)} attached pictures: " + ", ".join(f"<Picture {i + 1}>" for i in range(len(images))) + "."] if images else []
     if kind in ("t2v", "i2v", "r2v"):
         note.append(f"Video duration: {seconds:g} seconds.")
-        for line in spoken(request):
-            note.append(f"In SHOT, at the moment the words are spoken, write exactly this once: The <who> with a <kind of> voice (S1) says: {line}")
+        lines = spoken(request)
+        for k, line in enumerate(lines, 1):
+            words = line[line.index("]") + 2:-4]
+            request = re.sub("[\"“「『]" + re.escape(words) + "[\"”」』]", f"LINE{k}", request, count=1)
+            note.append(f"LINE{k} stands for these spoken words: {words}")
+        if lines:
+            note.append("In SHOT, write each LINE label exactly once where it is spoken, never the words themselves, in this form: "
+                        "The <who> with a <kind of> voice (S1) says LINE1. A second speaker is (S2).")
     if aspect:
         note.append(f"The user chose the aspect ratio {aspect}; compose for it and return it.")
     user = "\n".join(note + [f"Request: {request}"])
