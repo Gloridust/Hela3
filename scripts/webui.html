@@ -207,6 +207,7 @@
   .tab-content.active { display: block; }
   .segmented.wrap { flex-wrap: wrap; }
   .segmented.wrap button { flex: 1 1 30%; min-width: 96px; }
+  #modeSeg button { flex: 1 1 20%; min-width: 76px; }
   .output img { width: 100%; max-height: 520px; object-fit: contain; display: block; background: #f3f5f2; }
   .dropzone.small { min-height: 56px; padding: 10px; }
   .extra-card { border: 1px solid var(--line); border-radius: 12px; background: #fcfdfc; padding: 10px; display: flex; gap: 10px; align-items: center; }
@@ -226,6 +227,7 @@
   </div>
   <div class="status-row">
     <span class="pill" title="tela serve 常驻服务 (127.0.0.1:8770)"><span id="serveDot" class="dot"></span><span id="serveText">Tela serve: 检查中</span></span>
+    <span class="pill" id="machine" title="按显卡和已下载的模型自动选择"></span>
     <button class="btn small" id="freeBtn" title="让 tela serve 卸载显存，腾给 WebUI 渲染">释放 serve 显存</button>
   </div>
 </header>
@@ -242,6 +244,8 @@
       <div class="segmented wrap" id="modeSeg">
         <button data-mode="motion" class="active">动作迁移</button>
         <button data-mode="swap">角色替换</button>
+        <button data-mode="face">换脸</button>
+        <button data-mode="upscale">视频超分</button>
       </div>
       <div class="muted mode-desc" id="modeDesc"></div>
 
@@ -315,6 +319,25 @@
           </select>
         </div>
       </div>
+      <div class="grid2" style="margin-top:10px">
+        <div class="field">
+          <label for="upscale">2 倍超分</label>
+          <select id="upscale">
+            <option value="" selected>不超分</option>
+            <option value="relayvsr">RelayVSR（推荐，几秒完成）</option>
+            <option value="seedvr2">SeedVR2（慢约 10 倍，画质接近）</option>
+          </select>
+        </div>
+        <div class="field" id="facePickField" style="display:none">
+          <label for="facePick">换哪张脸</label>
+          <select id="facePick">
+            <option value="largest" selected>最大的脸</option>
+            <option value="left">最左边</option>
+            <option value="right">最右边</option>
+            <option value="center">最中间</option>
+          </select>
+        </div>
+      </div>
       <div class="muted" id="qualityDesc" style="margin-top:6px"></div>
 
       <details class="adv" id="advBox">
@@ -328,6 +351,7 @@
             <div class="field">
               <label for="size">输出分辨率</label>
               <select id="size">
+                <option value="0.50mp">0.50mp 更快（建议配合超分）</option>
                 <option value="0.70mp" selected>0.70mp（推荐）</option>
                 <option value="0.92mp">0.92mp 更清晰（更慢）</option>
               </select>
@@ -356,6 +380,7 @@
               </select>
             </div>
           </div>
+          <label class="check" id="classicField" title="新方案不提取骨架，动作更准、换人更稳；旧方案仅在新方案效果不理想时备用。没有 INT8 模型的机器始终使用旧方案。"><input id="classicEngine" type="checkbox"> 使用旧方案（动作迁移走骨架，角色替换走参考视频）</label>
           <label class="check" id="seqSwapField" title="多人角色替换时按照片顺序逐个单独生成（每次只替换一个人，上一轮结果作为下一轮视频），角色与参考图的对应关系更准，也能替换猫/动物等非人角色；耗时按人数线性增加。取消勾选则所有照片一次生成（更快，但多人/非人角色容易只换到一个或混脸）。"><input id="seqSwap" type="checkbox" checked> 多人逐个替换（角色替换）：更准、支持猫/动物等非人角色，耗时按人数增加</label>
           <label class="check" title="动作迁移渲染完成后再对脸部做一次高细节裁剪重绘（Tela --facefix）；约多花 1–2 分钟，可明显改善小脸/五官糊。"><input id="faceFix" type="checkbox" checked> 人脸精修（动作迁移）：二次重绘脸部，更清晰，约多 1–2 分钟</label>
           <div style="margin-top:2px;border-top:1px solid var(--line);padding-top:8px;">
@@ -522,6 +547,8 @@ const MODE_DESC = {
   motion: '动作迁移：上传 1 张图片 + 1 段动作视频。成片完整保留图片里的场景、人物、服装、光线和构图，只把视频里的动作和节奏迁移过来（有原声会自动保留）。',
   swap: '角色替换：上传参考角色照片 + 1 段视频。成片沿用视频里的场景、构图、镜头、动作和原声，只把视频里的角色换成参考图里的角色（支持人类、猫/动物、动画角色，最多 4 个；单人可在高级设置/照片下填写替换对象，多人默认逐个替换保证对应关系）。',
 };
+MODE_DESC.face = '换脸：上传 1 张清晰的人脸照片 + 1 段视频。只改面部，发型、衣服、身体和背景都直接取自原视频，画面尺寸和原声不变。';
+MODE_DESC.upscale = '视频超分：上传 1 段视频，把宽高各放大到 2 倍，不改变内容。';
 const QUALITY_PRESETS = {
   real_phone: { look: 'real', phone: true },
   real: { look: 'real', phone: false },
@@ -541,7 +568,8 @@ function updateQualityDesc() {
   $('qualityDesc').textContent = QUALITY_DESC[$('qualityPreset').value] || QUALITY_DESC.real_phone;
 }
 function maxPhotosForMode(mode = state.mode) {
-  if (mode === 'motion') return 1;
+  if (mode === 'motion' || mode === 'face') return 1;
+  if (mode === 'upscale') return 0;
   if (mode === 'background' || mode === 'outfit') return 0;
   return 4;
 }
@@ -585,7 +613,9 @@ function renderPhotos() {
     const card = document.createElement('div');
     card.className = 'photo-card';
     let hintHtml;
-    if (state.mode === 'motion') {
+    if (state.mode === 'face') {
+      hintHtml = `<div class="muted">只取这张照片的五官</div>`;
+    } else if (state.mode === 'motion') {
       hintHtml = `<div class="muted">成片只保留这张图片的人物、服装和场景</div>`;
     } else if (state.mode === 'swap' || state.mode === 'two-pass') {
       hintHtml = `<input class="hint-input" data-i="${i}" value="${esc(p.hint || '')}" placeholder="${i === 0 ? '替换对象/位置（可选），如：左边戴帽子的猫 / 左边穿黑衣服的男生' : (i === 1 ? '第 2 个替换对象，如：右边拿香肠的猫 / 右边穿白裙子的女生' : '第 ' + (i + 1) + ' 个替换对象/位置')}">`;
@@ -607,7 +637,9 @@ function renderPhotos() {
   $('addPhotoBtn').disabled = state.photos.length >= maxP;
   const title = $('photoStepTitle');
   if (title) {
-    if (state.mode === 'motion') {
+    if (state.mode === 'face') {
+      title.textContent = '上传人脸照片（1 张）';
+    } else if (state.mode === 'motion') {
       title.textContent = '上传参考图片（1 张）';
     } else if (state.mode === 'outfit') {
       title.textContent = '人物照片（换装模式不换人，保留视频原人物）';
@@ -618,7 +650,9 @@ function renderPhotos() {
     }
   }
   let help;
-  if (state.mode === 'motion') {
+  if (state.mode === 'face') {
+    help = '正脸或微侧脸、五官清楚、没有遮挡的照片效果最好。';
+  } else if (state.mode === 'motion') {
     help = '上传想让画面动起来的图片（建议全身/半身，景别与动作视频接近；大头特写会补画看不到的身体和背景）。原图的场景、人物、服装、光线都会保留，只借用视频里的动作。换装/换场景请先用「图片」页生成新图。';
   } else if (state.mode === 'swap' && state.photos.length > 1) {
     help = '多人替换：每张照片下方的位置/特征说明会写进 Prompt，用来绑定「照片 ↔ 视频里的角色」（建议用英文写得更明确，如 the cat on the left wearing a straw hat）。默认逐个替换，每张照片单独一轮，保证对应关系和替换效果。';
@@ -699,9 +733,9 @@ function renderVideo() {
 
 function setMode(mode) {
   const maxP = maxPhotosForMode(mode);
-  if ((mode === 'background' || mode === 'outfit') && state.photos.length) {
+  if ((mode === 'background' || mode === 'outfit' || mode === 'upscale') && state.photos.length) {
     state.photos = [];
-    toast(mode === 'background' ? '背景替换会保留视频原人物，已清空人物照片' : '人物换装只换衣服、保留视频原人物，已清空人物照片');
+    if (mode !== 'upscale') toast(mode === 'background' ? '背景替换会保留视频原人物，已清空人物照片' : '人物换装只换衣服、保留视频原人物，已清空人物照片');
   } else if (state.photos.length > maxP) {
     state.photos = state.photos.slice(0, maxP);
     toast(`已保留前 ${maxP} 张人物照片（${MODE_DESC[mode].split('：')[0]}最多 ${maxP} 张）`);
@@ -711,12 +745,19 @@ function setMode(mode) {
   $('modeDesc').textContent = MODE_DESC[mode] || '';
   const rf = $('refineSizeField'); if (rf) rf.style.display = mode === 'two-pass' ? '' : 'none';
   const seqF = $('seqSwapField'); if (seqF) seqF.style.display = mode === 'swap' ? '' : 'none';
-  $('videoStepTitle').textContent = mode === 'motion' ? '上传动作视频（只借用动作）' : '上传参考视频（保留场景、构图和动作）';
+  $('classicField').style.display = mode === 'motion' || mode === 'swap' ? '' : 'none';
+  $('facePickField').style.display = mode === 'face' ? '' : 'none';
+  const up = $('upscale');
+  up.options[0].disabled = mode === 'upscale';
+  if (mode === 'upscale' && !up.value) up.value = Array.from(up.options).find(o => o.value && !o.disabled)?.value || '';
+  $('videoStepTitle').textContent = mode === 'upscale' ? '上传要放大的视频' : mode === 'motion' ? '上传动作视频（只借用动作）' : '上传参考视频（保留场景、构图和动作）';
   $('videoHelp').textContent = mode === 'motion'
     ? '视频只提供动作和节奏（有原声会自动保留到成片）；视频里的场景、人物和服装不会进入成片。参考图尽量与动作视频景别接近；长动作会自动分段并拼接，最多约 27 秒（651 帧）。'
+    : mode === 'face' ? '人脸要全程能看清；脸在画面里太小、转到背面或被挡住时，那几帧可能不自然。'
+    : mode === 'upscale' ? '整段视频都会放大，时长选项不起作用。'
     : '成片沿用视频的场景、构图、镜头、动作和原声，只把人物换成上面的参考图人物。';
   $('videoZone').querySelector('.big').textContent = videoDropLabel(!!state.video);
-  const hidePhotos = mode === 'background' || mode === 'outfit';
+  const hidePhotos = mode === 'background' || mode === 'outfit' || mode === 'upscale';
   $('photoStepTitle').parentElement.style.display = hidePhotos ? 'none' : '';
   $('photoHelp').style.display = hidePhotos ? 'none' : '';
   $('photoList').style.display = hidePhotos ? 'none' : '';
@@ -773,11 +814,12 @@ async function setModeRefFile(file) {
 function updateSubmitHint() {
   const blockers = [];
   if (!state.video) blockers.push('还需上传视频');
-  const needsPhoto = ['swap', 'motion', 'two-pass'].includes(state.mode);
+  const needsPhoto = ['swap', 'motion', 'face', 'two-pass'].includes(state.mode);
   if (needsPhoto && !state.photos.length) blockers.push(state.mode === 'motion' ? '还需上传参考图片' : '还需上传人物照片');
   if ((state.mode === 'outfit' || state.mode === 'background') && !currentModeRef()) {
     blockers.push(state.mode === 'outfit' ? '还需上传服装参考图' : '还需上传背景参考图');
   }
+  if (state.mode === 'upscale' && !$('upscale').value) blockers.push('超分模型还没下载');
   if (state.uploading) blockers.push('正在上传…');
   if (state.adultChecked && state.adultModuleId && !state.selectedModules.has(state.adultModuleId)) {
     blockers.push('成人向模块下载中…');
@@ -791,7 +833,7 @@ function updateSubmitHint() {
 
 async function submitJob() {
   if (!state.video) { toast('请先上传视频', true); return; }
-  const needsPhoto = ['swap', 'motion', 'two-pass'].includes(state.mode);
+  const needsPhoto = ['swap', 'motion', 'face', 'two-pass'].includes(state.mode);
   if (needsPhoto && !state.photos.length) { toast(state.mode === 'motion' ? '请先上传参考图片' : '请先上传人物照片', true); return; }
   if ((state.mode === 'outfit' || state.mode === 'background') && !currentModeRef()) {
     toast(state.mode === 'outfit' ? '请上传服装参考图' : '请上传背景参考图', true); return;
@@ -814,6 +856,9 @@ async function submitJob() {
     seed: $('seed').value ? Number($('seed').value) : 1489,
     phone: quality.phone,
     face_fix: $('faceFix').checked,
+    upscale: $('upscale').value,
+    face_pick: $('facePick').value,
+    engine: $('classicEngine').checked ? 'classic' : 'auto',
     sequential_swap: $('seqSwap').checked,
     prompt: videoPrompt,
     refine_size: '',
@@ -1285,15 +1330,27 @@ async function refreshJobs() {
   } catch (e) { /* ignore transient */ }
 }
 
+// Default size comes from the machine profile (webui.py fills the placeholder).
+(function () {
+  const upscalers = '__HELA3_UPSCALERS__'.split(',');
+  for (const o of $('upscale').options) {
+    if (o.value && !upscalers.includes(o.value)) { o.disabled = true; o.textContent += '（模型未下载）'; }
+  }
+  if (upscalers.includes('relayvsr')) $('upscale').value = 'relayvsr';
+  const def = '__HELA3_DEFAULT_SIZE__';
+  if ([...$('size').options].some(o => o.value === def)) $('size').value = def;
+})();
+
 async function refreshStatus() {
   try {
     const res = await fetch('/api/status');
     const d = await res.json();
     const serveOk = !!(d.serve && d.serve.ok);
-    $('serveDot').className = 'dot ' + (serveOk ? 'ok' : 'bad');
+    $('machine').textContent = d.machine || '';
+    $('serveDot').className = 'dot ' + (serveOk || d.serve_enabled === false ? 'ok' : 'bad');
     $('serveText').textContent = serveOk
       ? `Tela serve: 在线${d.serve.vram_loaded ? ' · 显存已载入' : ' · 空闲'}`
-      : 'Tela serve: 离线';
+      : (d.serve_enabled === false ? 'Tela serve: 未启用（按任务加载）' : 'Tela serve: 离线');
   } catch (e) {
     $('serveDot').className = 'dot bad';
     $('serveText').textContent = 'WebUI 状态查询失败';

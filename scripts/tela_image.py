@@ -15,6 +15,8 @@ import sys
 import urllib.request
 from pathlib import Path
 
+import hw_profile
+
 TELA = os.environ.get("TELA_BIN") or shutil.which("tela") or str(Path.home() / ".local/bin/tela")
 TELA_MODELS = Path(os.environ.get("TELA_MODELS", os.path.expanduser("~/.tela/models"))).expanduser()
 OUT_ROOT = Path(os.environ.get("TELA_OUTPUT_DIR", os.path.expanduser("~/tela-output"))).expanduser()
@@ -133,7 +135,7 @@ def main():
                     help="backward-compatible alias for --look real (Realism People LoRA + prompt suffix)")
     ap.add_argument("--lora", action="append", default=[], metavar="SPEC",
                     help="extra LoRA (name or path, optional :weight[:branch|fold|ref])")
-    ap.add_argument("--vram-budget", default="6gb")
+    ap.add_argument("--vram-budget", default=hw_profile.settings(TELA_MODELS)["vram_budget"])
     ap.add_argument("--ram-budget", default=None)
     ap.add_argument("--steps", type=int, default=None, help="override default 6-step H3-Image schedule")
     ap.add_argument("--sampler", default=None)

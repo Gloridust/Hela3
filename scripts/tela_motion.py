@@ -7,8 +7,8 @@
   - motion (动作迁移): one image + a motion video. Extracts a pose skeleton (ComfyUI
     SDPose/RT-DETR), then renders INT8 Ref2VA + Fun ControlNet with the image as --ref and
     --first-frame so the image's person/clothing/scene stay fixed while only motion transfers.
-    ControlNet cannot context-window, so clips above 39 frames are rendered as overlapping
-    39/22-frame chunks and stitched automatically. Optional --face-fix adds a Tela --facefix
+    ControlNet cannot context-window, so clips above 39 frames (HELA3_MOTION_MAX_FRAMES) are
+    rendered as overlapping chunks and stitched automatically. Optional --face-fix adds a Tela --facefix
     crop-and-paste pass to restore a clear, coherent face.
   - outfit / background: legacy CLI modes (hidden from the WebUI; use the image tab instead for outfits).
   - --two-pass: legacy X/Twitter two-stage lock-face workflow (swap only).
@@ -22,11 +22,15 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
+import time
 import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import tela_modules  # noqa: E402  optional Sentinel7/h3 LoRA catalog
+import hw_profile
+import tela_engines
 
 TELA = os.environ.get("TELA_BIN") or shutil.which("tela") or str(Path.home() / ".local/bin/tela")
 MODELS = Path(os.environ.get("TELA_MODELS", os.path.expanduser("~/.tela/models"))).expanduser()
@@ -38,7 +42,7 @@ LORA_PIKA6 = "pika_h3_flex_ref2va_v1_bf16.safetensors"
 LORA_PIKA8_HD = "pika_h3_flex_turbo_8step_hd_ref2va.safetensors"
 LORA_ANYFLOW = "anyflow2_h3_ref2va_33b_4step_bf16.safetensors"
 LORA_CHAR_SWAP = "h3_character_swap_v1.5.safetensors"
-LORA_REALISM = "h3-realism-people-t2v-i2v-r2v.safetensors"
+LORA_REALISM = tela_engines.LORA_REALISM
 LORA_TIKTOK = "ig_tiktok_aesthetic_h3_lora_v2_500.safetensors"
 LORA_HANDHELD = "handheld_h3_100.safetensors"
 LATENT_UPSCALER = "minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors"
@@ -46,8 +50,31 @@ CONTROLNET = "minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensor
 
 PIKA_KNOTS = "1.0,0.972973,0.923077,0.8,0.571429,0.333333,0.0"
 
-# ControlNet cannot use context windowing; keep each single-pass chunk <= 39 frames (5+17k)
-MOTION_MAX_FRAMES = 39
+# Chosen from the graphics card and the models on disk; HELA3_* variables pin single values.
+MACHINE = hw_profile.settings(MODELS)
+DEFAULT_VRAM_BUDGET = MACHINE["vram_budget"]
+# DiT used by swap / two-pass / outfit / background / face-fix (motion always needs INT8 for ControlNet).
+VIDEO_DIT = MACHINE["video_dit"].lower()
+if VIDEO_DIT not in ("int4", "int8"):
+    sys.exit(f"HELA3_VIDEO_DIT must be int4 or int8, got {VIDEO_DIT!r}")
+CKPT_VIDEO = CKPT_INT8 if VIDEO_DIT == "int8" else CKPT_INT4
+QUANT_VIDEO = "dit=int8" if VIDEO_DIT == "int8" else "dit=w4a8"
+
+
+def motion_max_frames(raw=None):
+    """Longest single ControlNet pass (5+17k frames). 39 is what fits the 6 GB budget."""
+    raw = MACHINE["motion_max_frames"] if raw is None else raw
+    try:
+        n = int(raw)
+    except ValueError:
+        n = 0
+    if n < 22 or n > 651 or (n - 5) % 17:
+        sys.exit(f"HELA3_MOTION_MAX_FRAMES must be 5+17k between 22 and 651 (39, 73, 124, 141...), got {raw!r}")
+    return n
+
+
+# ControlNet cannot use context windowing; keep each single-pass chunk within this many frames
+MOTION_MAX_FRAMES = motion_max_frames()
 
 
 def default_mask_python():
@@ -93,20 +120,22 @@ def snap_down_frames(n):
     return cands[-1] if cands else 0
 
 
-def motion_chunk_spans(frames):
+def motion_chunk_spans(frames, max_frames=None):
     """Return (start, length) spans for ControlNet motion rendering.
 
-    Tela's ControlNet path is single-pass only and rejects renders above ~39 frames on
-    the 6 GB VRAM budget. Longer valid frame counts (5 + 17k) are split into 39/22-frame
-    chunks with 5-frame overlaps, then stitched with the overlapping frames dropped.
+    Tela's ControlNet path is single-pass only: it rejects renders that would need context
+    windowing (above 39 frames on the 6 GB VRAM budget). Longer valid frame counts (5 + 17k) are
+    split into chunks of at most ``max_frames`` with 5-frame overlaps, then stitched with the
+    overlapping frames dropped.
     """
-    if frames <= MOTION_MAX_FRAMES or frames < 5 or (frames - 5) % 17 != 0:
+    max_frames = max_frames or MOTION_MAX_FRAMES
+    if frames <= max_frames or frames < 5 or (frames - 5) % 17 != 0:
         return [(0, frames)]
     n = (frames - 5) // 17
-    if n % 2 == 0:
-        lengths = [39] * (n // 2)
-    else:
-        lengths = [39] * ((n - 1) // 2) + [22]
+    per_chunk = (max_frames - 5) // 17
+    lengths = [max_frames] * (n // per_chunk)
+    if n % per_chunk:
+        lengths.append(5 + 17 * (n % per_chunk))
     spans = []
     start = 0
     for length in lengths:
@@ -380,6 +409,7 @@ def write_white_png(path):
 
 
 def main():
+    global CKPT_VIDEO, CKPT_INT8  # --base-model
     ap = argparse.ArgumentParser(description="Tela MiniMax-H3 video (motion transfer / character replacement)")
     ap.add_argument("--photo", "-p", action="append", default=[],
                     help="person reference photo (repeat for multi-person: becomes <Picture 1>, <Picture 2>, ...). "
@@ -388,10 +418,51 @@ def main():
                     help="location/appearance hint for the corresponding --photo, e.g. 'the man on the left in black' (repeatable)")
     ap.add_argument("--video", "-v", help="dance / motion reference video (becomes <Video 1>)")
     ap.add_argument("--out", "-o", default=None, help="output mp4")
-    ap.add_argument("--mode", choices=["swap", "motion", "outfit", "background"], default="swap",
+    ap.add_argument("--mode", choices=["swap", "motion", "face", "upscale", "outfit", "background"], default="swap",
                     help="swap = 角色替换（保留视频场景/构图/动作，把人物换成照片人物）；"
                          "motion = 动作迁移（只借视频动作，保留原图人物/服装/环境）；"
+                         "face = 换脸（只换面部，其余像素取自原视频）；"
+                         "upscale = 只放大 --video（配合 --upscale）；"
                          "outfit/background = legacy CLI modes")
+    ap.add_argument("--motion-engine", choices=["auto", "pose", "ref", "ref-v2", "lora"], default="auto",
+                    help="motion: pose = skeleton + ControlNet (needs ComfyUI); "
+                         "ref = photo + raw video as references, no skeleton; "
+                         "ref-v2 = ref + Motion Transfer v2.0 LoRA; lora = Motion Transfer v1.0 LoRA with guide latents; "
+                         "auto = ref-v2 on INT8 machines, pose elsewhere")
+    ap.add_argument("--plain-motion", action=argparse.BooleanOptionalAction, default=None,
+                    help="motion (ref engines): grey out the background of --video so that it cannot replace the photo's scene "
+                         "(default: on for clips longer than 141 frames)")
+    ap.add_argument("--swap-engine", choices=["auto", "ref2va", "viggle", "bfs", "mt2", "figure"], default="auto",
+                    help="swap: ref2va = the clip as reference video; viggle = Viggle Remake Swap checkpoint; "
+                         "bfs = BFS Character Swap v1.1 LoRA with guide latents; mt2 = Motion Transfer v2.0 LoRA; "
+                         "figure = grey-figure motion reference + repaint only the person; "
+                         "auto = mt2 with the photo cut out on INT8 machines, ref2va elsewhere")
+    ap.add_argument("--face-engine", choices=["repaint", "lora", "lora-mask", "head", "head-mask", "face-guide", "head-keep", "head-keep2"], default="head",
+                    help="face mode: head (default) = BFS Head Swap LoRA on a close-up, only the face is pasted back; repaint = redraw the masked face; lora / lora-mask = UntMods FaceSwap LoRA, "
+                         "full close-up or masked; the other head-*/face-* values are test variants, see README")
+    ap.add_argument("--face-only-photo", action="store_true", help="face mode: hide the hair of --photo from the model")
+    ap.add_argument("--face-pick", choices=["largest", "left", "right", "center"], default="largest",
+                    help="face mode: which face to replace when there are several")
+    ap.add_argument("--face-size", type=int, default=640, help="face mode: side of the square close-up (multiple of 32)")
+    ap.add_argument("--face-denoise", type=float, default=None, help="face mode: repaint 0.8, lora-mask 1.0 by default")
+    ap.add_argument("--base-model", default=None,
+                    help="Ref2VA checkpoint to use instead of the standard one (same precision as HELA3_VIDEO_DIT), "
+                         "e.g. Minimax-h3_Singularity_ref2va_v3_pruned_int8.safetensors")
+    ap.add_argument("--scene-photo", default=None,
+                    help="motion ref/lora engines: separate scene picture (default: the scene of --photo)")
+    ap.add_argument("--subject-details", default=None,
+                    help="short head-to-toe description of the person in --photo, e.g. "
+                         "'young woman, slim build, long black hair, white tank top, blue jeans' "
+                         "(ref/lora/viggle/bfs engines; bfs relies on it)")
+    ap.add_argument("--pin-first-frame", action="store_true",
+                    help="motion ref engine: also pin --photo as the first frame")
+    ap.add_argument("--photo-cutout", action="store_true",
+                    help="put the person of --photo on plain grey first, so the photo's room cannot replace the "
+                         "video's scene (swaps)")
+    ap.add_argument("--identity-copies", type=int, default=0, metavar="N",
+                    help="also inject N copies (1-10) of the person as a pre-encoded RefMod to weigh identity more")
+    ap.add_argument("--codec-prune", action="store_true",
+                    help="CodecOPSD: drop redundant reference-video tokens for speed (needs its LoRA)")
     ap.add_argument("--outfit-photo", default=None, help="garment/outfit reference image for --mode outfit (clothing-only reference; preserves source performer)")
     ap.add_argument("--background-photo", default=None, help="background/scene reference image for --mode background (<Picture 1>)")
     ap.add_argument("--background-desc", default=None, help="optional textual description of the target background scene (--mode background)")
@@ -409,7 +480,7 @@ def main():
     ap.add_argument("--steps", type=int, default=None)
     ap.add_argument("--knots", default=None)
     ap.add_argument("--shift", default=None)
-    ap.add_argument("--size", default=None, help="e.g. 0.92mp or 720x1280 (default swap 0.92mp; two-pass 0.70mp)")
+    ap.add_argument("--size", default=None, help="e.g. 0.92mp or 720x1280 (default: $HELA3_DEFAULT_SIZE or 0.70mp)")
     ap.add_argument("--frames", type=int, default=None)
     ap.add_argument("--seed", type=int, default=1489)
     ap.add_argument("--prompt", default=None)
@@ -418,7 +489,7 @@ def main():
     ap.add_argument("--audio-file", default=None, help="external audio path when --audio path")
     # style / extra LoRAs
     ap.add_argument("--look", choices=["natural", "real", "tiktok"], default=None,
-                    help="convenience: real = Realism People 0.6; tiktok = Realism 0.5 + TikTok 0.6 + Handheld 1.2")
+                    help="default: real when its LoRA is downloaded and no strength is set by hand. real = Realism People 0.6; tiktok = Realism 0.5 + TikTok 0.6 + Handheld 1.2")
     ap.add_argument("--realism", type=float, default=None, help="Realism People LoRA strength (0 disables)")
     ap.add_argument("--tiktok", type=float, default=None, help="IG/TikTok aesthetic LoRA strength")
     ap.add_argument("--handheld", type=float, default=None, help="handheld camera shake LoRA strength")
@@ -441,15 +512,26 @@ def main():
                     help="motion: second-pass Tela --facefix on the rendered video for a clearer, more coherent face")
     ap.add_argument("--face-fix-denoise", type=float, default=0.80,
                     help="motion --face-fix denoise strength (default 0.80)")
-    ap.add_argument("--vram-budget", default="6gb", help="Tela --vram-budget (default 6gb for shared 12GB card)")
+    ap.add_argument("--vram-budget", default=DEFAULT_VRAM_BUDGET,
+                    help="Tela --vram-budget (default: $HELA3_VRAM_BUDGET, else chosen from the card)")
     ap.add_argument("--ram-budget", default=None)
     ap.add_argument("--ref-cache", choices=["auto", "off", "dna"], default=None)
     ap.add_argument("--preview", default="off", help="Tela --preview (default off for scripts; auto/on for live HUD)")
+    ap.add_argument("--upscale", choices=["auto", "none", "relayvsr", "seedvr2", "refvsr"], default="auto",
+                    help="enlarge the finished clip 2x: auto = relayvsr when its model is downloaded; relayvsr = fastest; seedvr2 = more skin texture; "
+                         "refvsr = redraws detail from --photo (INT8 only)")
+    ap.add_argument("--upscale-opts", default="", help="extra upscaler modifiers, e.g. ':detail=0.8'")
+    ap.add_argument("--lora-mode", choices=["auto", "branch", "fold"], default="auto",
+                    help="fold merges the LoRAs into INT8 weights while loading, so each step runs faster "
+                         "(auto: fold for the newer engines and face swap on INT8)")
+    ap.add_argument("--tela-arg", action="append", default=[], metavar="ARG",
+                    help="pass ARG on to `tela render` (repeat; write --tela-arg=--flag), for experiments")
     ap.add_argument("--phone", action="store_true", help="also write a phone/TikTok-finished 1080p version")
     ap.add_argument("--crf", type=int, default=None)
     # two-pass refine options
-    ap.add_argument("--refine-mode", choices=["canvas", "latent"], default="canvas",
+    ap.add_argument("--refine-mode", choices=["canvas", "latent", "refvsr"], default="canvas",
                     help="canvas (default/recommended): --canvas stage1 + --size + --denoise 0.28 + HD LoRA; "
+                         "refvsr: TaoMate-RefVSR, two steps to twice the size (needs HELA3_VIDEO_DIT=int8); "
                          "latent: --latent-upscaler conv3d refine with --canvas + white --mask (also reruns stage1 DiT)")
     ap.add_argument("--refine-size", default="1.5mp", help="refine target: e.g. 1.5mp or 1080x1920")
     ap.add_argument("--refine-denoise", type=float, default=0.28)
@@ -458,6 +540,11 @@ def main():
     ap.add_argument("--refine-hd-lora", default="0.6", help="Pika 8-step HD LoRA strength in pass 2 (default 0.6)")
     ap.add_argument("--prompt-refine", default=None)
     ap.add_argument("--prompt-refine-file", default=None)
+    ap.add_argument("--look-stage", choices=["first", "refine"], default="first",
+                    help="two-pass: apply the look LoRAs in pass 1 (default) or only in the refine pass "
+                         "(realism then defaults to 0.35)")
+    ap.add_argument("--stage1-video", default=None,
+                    help="two-pass: refine this existing clip instead of rendering pass 1 (--video is then optional)")
     ap.add_argument("--keep-stage1", action="store_true", help="keep intermediate pass1 mp4")
     ap.add_argument("--dry-run", action="store_true", help="print planned commands without running")
     args = ap.parse_args()
@@ -492,8 +579,52 @@ def main():
         edit_ref = Path(args.background_photo).expanduser().resolve()
         if not edit_ref.exists():
             sys.exit(f"background photo not found: {edit_ref}")
+    if args.mode == "face":
+        if n_photos != 1:
+            sys.exit("--mode face takes exactly one --photo with a clear face")
+        if args.face_size % 32 or not 256 <= args.face_size <= 1024:
+            sys.exit("--face-size must be a multiple of 32 between 256 and 1024")
     if args.mode == "swap" and n_photos < 1:
         sys.exit("--photo is required in swap mode")
+    auto_swap, auto_motion = args.swap_engine == "auto", args.motion_engine == "auto"
+    plain = (args.preset != "anyflow" and not args.two_pass and not args.pose_video and not args.face_fix
+             and not (args.mode == "swap" and (args.codec_prune or args.character_swap is not None
+                                               or args.sequential_swap is False)))
+    args.motion_engine, args.swap_engine = tela_engines.resolve_auto(
+        args.mode, args.motion_engine, args.swap_engine, models=MODELS, int8=VIDEO_DIT == "int8", plain=plain)
+    if auto_motion and args.mode == "motion" and args.motion_engine == "pose":
+        print("[warning] 正在用旧的骨架方案，成片动作可能和视频完全不一样。下载新方案的模型：python3 download_models.py best --yes",
+              flush=True)
+    if auto_swap and args.swap_engine == "mt2":
+        args.photo_cutout = True  # otherwise the photo's room replaces the scene of the video
+    engine = tela_engines.validate(args, n_photos)
+    if args.lora_mode == "auto":
+        newer = (engine and engine != "viggle") or args.mode == "face"
+        args.lora_mode = "fold" if newer and VIDEO_DIT == "int8" else "branch"
+    if args.identity_copies and (not 0 <= args.identity_copies <= 10 or n_photos != 1 or args.two_pass
+                                 or args.mode not in ("motion", "swap") or (args.mode == "motion" and not engine)):
+        sys.exit("--identity-copies takes 1-10 and works with one --photo, for swap or --motion-engine ref/lora")
+    if args.base_model:
+        if args.swap_engine == "viggle":
+            sys.exit("--base-model does not apply to --swap-engine viggle, which has its own model")
+        CKPT_VIDEO = args.base_model
+        if args.mode == "motion" and VIDEO_DIT == "int8":
+            CKPT_INT8 = args.base_model
+    stage1_given = None
+    if args.stage1_video:
+        if not args.two_pass:
+            sys.exit("--stage1-video needs --two-pass")
+        stage1_given = Path(args.stage1_video).expanduser().resolve()
+        if not stage1_given.exists():
+            sys.exit(f"stage-1 video not found: {stage1_given}")
+        args.video = str(stage1_given)
+    if args.look_stage == "refine" and not args.two_pass:
+        sys.exit("--look-stage refine needs --two-pass")
+    scene_photo = None
+    if args.scene_photo:
+        scene_photo = Path(args.scene_photo).expanduser().resolve()
+        if not scene_photo.exists():
+            sys.exit(f"scene photo not found: {scene_photo}")
     if args.mode == "motion":
         if args.two_pass:
             sys.exit("--two-pass only supports --mode swap")
@@ -506,11 +637,19 @@ def main():
     if n_photos > 1:
         defaults = default_hints(n_photos)
         hints = [str(h).strip() or defaults[i] for i, h in enumerate(hints)]
-    if args.mode in ("outfit", "background", "motion"):
+    if args.mode == "upscale" and args.upscale == "none":
+        sys.exit("--mode upscale needs an upscaler")
+    tela_engines.default_finish(args, MODELS)
+    print("[machine] " + hw_profile.describe(MODELS), flush=True)
+    if args.size is None and engine != "viggle":
+        args.size = MACHINE["default_size"]
+    if args.upscale == "refvsr" and (VIDEO_DIT != "int8" or n_photos != 1):
+        sys.exit("--upscale refvsr needs exactly one --photo and HELA3_VIDEO_DIT=int8")
+    if args.mode in ("outfit", "background", "motion", "face", "upscale"):
         hints = [""]
     masked_outfit = (args.mode == "outfit")
     photo = photos[0] if photos else None
-    if args.mode in ("swap", "motion", "outfit", "background") and not args.video:
+    if not args.video:
         sys.exit(f"--video is required in {args.mode} mode")
     video = Path(args.video).expanduser().resolve() if args.video else None
     if video and not video.exists():
@@ -522,7 +661,7 @@ def main():
     # Resolve look / style strengths
     realism, tiktok, handheld = args.realism, args.tiktok, args.handheld
     if args.look == "real":
-        realism = 0.6 if realism is None else realism
+        realism = (0.35 if args.look_stage == "refine" else 0.6) if realism is None else realism
     elif args.look == "tiktok":
         realism = 0.5 if realism is None else realism
         tiktok = 0.6 if tiktok is None else tiktok
@@ -544,6 +683,23 @@ def main():
             stem += "-2p"
         out = (OUT_ROOT / stem).with_suffix(".mp4")
     out.parent.mkdir(parents=True, exist_ok=True)
+
+    if args.photo_cutout:
+        if args.mode != "swap":
+            sys.exit("--photo-cutout only applies to --mode swap")
+        cutter = Path(__file__).resolve().with_name("person_cutout.py")
+        for i, source in enumerate(photos):
+            cut = out.with_name(f".{out.stem}.person{i + 1}.png")
+            cmd = [os.environ.get("TELA_MASK_PYTHON") or default_mask_python(), str(cutter), str(source), str(cut)]
+            print("[photo-cutout] " + shlex.join(cmd), flush=True)
+            rc = 0 if args.dry_run else subprocess.run(cmd).returncode
+            if rc == 2:
+                continue  # no clear person: use the photo as it is
+            if rc:
+                sys.exit("cutting out the person failed")
+            photos[i] = cut
+            atexit.register(lambda path=cut: path.unlink(missing_ok=True))
+        photo = photos[0]
 
     # outfit: masked inpaint keeps the source performer as canvas and updates only clothes.
     # background: background image alone is <Picture 1> via canvas/mask inpaint.
@@ -572,8 +728,10 @@ def main():
         f.write_text(text, encoding="utf-8")
         return f
 
-    def style_loras():
+    def style_loras(look=True):
         specs = []
+        if not look:
+            return list(args.extra_lora) + list(module_loras)
         if realism > 0:
             specs.append(f"{LORA_REALISM}:{realism}:branch")
         if tiktok > 0:
@@ -584,26 +742,46 @@ def main():
         specs += list(module_loras)
         return specs
 
-    def with_trigger(text):
+    def codec_prune(cmd):
+        """CodecOPSD on the ref2va swap paths; the reference cache is left off so timings stay comparable."""
+        if not args.codec_prune:
+            return
+        while "--ref-cache" in cmd:
+            i = cmd.index("--ref-cache")
+            del cmd[i:i + 2]
+        cmd += ["--lora", f"{tela_engines.LORA_CODECOPSD}:1.0:ref", "--ref-tokens", "codec"]
+
+    def identity_boost(cmd):
+        """Bake --photo into a RefMod (VAE only, < 4 GB) and add it next to the raw reference."""
+        if args.identity_copies <= 0:
+            return
+        ref_mod = out.with_name("." + out.stem + ".identity.safetensors")
+        if run([TELA, "refmod", "--ref", f"{photo}:1mp", "--concept", "character", "--retention", "fully_preserved",
+                "--dtype", "bf16", "-o", str(ref_mod)], stage="refmod") != 0:
+            sys.exit("could not encode the identity RefMod")
+        atexit.register(lambda: ref_mod.unlink(missing_ok=True))
+        cmd += ["--refmod", f"{ref_mod}:1.0:{args.identity_copies}"]
+
+    def with_trigger(text, look=True):
         prefix = []
         lower = text.lower()
         for trig in module_triggers:
             if trig.lower() not in lower:
                 prefix.append(trig)
-        if realism > 0 and not text.lstrip().lower().startswith("r34l1sm"):
+        if look and realism > 0 and not text.lstrip().lower().startswith("r34l1sm"):
             prefix.append("r34l1sm")
         if prefix:
             return ", ".join(prefix) + ", " + text
         return text
 
-    def get_prompt(custom, custom_file, default_text, suffix):
+    def get_prompt(custom, custom_file, default_text, suffix, look=True):
         if custom_file:
             text = Path(custom_file).expanduser().read_text(encoding="utf-8")
         elif custom:
             text = custom
         else:
             text = default_text
-        text = with_trigger(text)
+        text = with_trigger(text, look)
         return write_prompt(text, suffix)
 
     def base_env():
@@ -612,11 +790,19 @@ def main():
         return env
 
     def run(cmd, env=None, stage=None):
+        cmd = [str(c) for c in cmd]
+        if args.tela_arg and cmd[:2] == [str(TELA), "render"] and stage != "upscale":
+            cmd = cmd[:2] + args.tela_arg + cmd[2:]
+        if args.lora_mode == "fold":
+            cmd = [c[:-len(":branch")] + ":fold" if c.endswith(":branch") else c for c in cmd]
         if args.dry_run:
             print((f"[{stage}] " if stage else "") + shlex.join(cmd))
             return 0
         print((f"[{stage}] " if stage else "") + shlex.join(cmd), flush=True)
-        return subprocess.run(cmd, env=env).returncode
+        started = time.time()
+        rc = subprocess.run(cmd, env=env).returncode
+        print(f"[time] {stage or 'step'} {time.time() - started:.1f}s", flush=True)
+        return rc
 
     def prepare_garment_ref():
         """Clothing-only cutout for outfit mode (fallback to original on flat-lay/product photos)."""
@@ -648,8 +834,159 @@ def main():
     if not args.dry_run:
         free_serve_vram()
 
+    def turbo_args():
+        base = ["--lora", f"{LORA_PIKA6}:1.0:branch", "--sampler", "lcm"]
+        if args.preset == "anyflow":
+            base = ["--lora", "none", "--lora", f"{LORA_ANYFLOW}:1.0:branch",
+                    "--sampler", "euler", "--steps", "4", "--shift", "12/3"]
+        elif args.preset == "pika8":
+            base += ["--steps", "8", "--shift", "12/3"]
+        else:
+            base += ["--knots", PIKA_KNOTS]
+        base += ["--cfg", "1.0"]
+        normalize_schedule(base, args)
+        return base
+
+    # ---------------- face swap: only the face changes ----------------
+    if args.mode == "face":
+        frames = args.frames or snap_down_frames(int(vinfo["duration"] * 24))
+        if frames < 5 or (frames - 5) % 17:
+            sys.exit(f"--frames must be 5+17k (39, 73, 124, 243...), got {frames}")
+        here = Path(__file__).resolve().parent
+        mask_py = os.environ.get("TELA_MASK_PYTHON") or default_mask_python()
+        work = Path(tempfile.mkdtemp(prefix=".face-", dir=str(out.parent)))
+        try:
+            head = work / "head.png"
+            with ThreadPoolExecutor(2) as pool:  # both are CPU work; the GPU waits for them
+                photo_job = pool.submit(run, [mask_py, str(here / "person_cutout.py"), str(photo), str(head), "--head"]
+                                        + (["--no-hair"] if args.face_only_photo else []), stage="face-photo")
+                track_job = pool.submit(run, [mask_py, str(here / "face_track.py"), "cut", str(video), str(work), "--frames",
+                                              str(frames), "--size", str(args.face_size), "--pick", args.face_pick],
+                                        stage="face-track")
+            if photo_job.result() == 2:
+                sys.exit("no clear face in --photo")
+            if track_job.result() == 2:
+                sys.exit("no steady face in the video")
+            if photo_job.result() or track_job.result():
+                sys.exit("preparing the face swap failed")
+            keep = args.face_engine.startswith("head-keep")
+            second = None
+            if keep:  # draw the new face under the original hair on a few frames; that picture then leads the whole clip
+                best = json.loads((work / "track.json").read_text())["best"] if not args.dry_run else 0
+                best = max(0, min(best, frames - 5))
+                for name in ("crop", "mask"):
+                    if run(["ffmpeg", "-v", "error", "-y", "-i", str(work / f"{name}.mp4"), "-vf",
+                            f"select=gte(n\\,{best}),setpts=N/24/TB", "-r", "24", "-frames:v", "5", "-c:v", "libx264", "-crf", "6",
+                            str(work / f"still-{name}.mp4")], stage="face-still") != 0:
+                        sys.exit("preparing the face swap failed")
+                cmd, text = tela_engines.build_face(
+                    "repaint", args, tela=TELA, crop=work / "still-crop.mp4", mask=work / "still-mask.mp4", head=head,
+                    frames=5, size=args.face_size, base_loras=turbo_args(), style=[], ckpt=CKPT_VIDEO, ckpt_quant=QUANT_VIDEO)
+                if run(cmd + ["--prompt", "@" + str(write_prompt(text, ".still.prompt.txt")), "--crf", "6", "-o",
+                              str(work / "still.mp4")], env=base_env(), stage="face-still") != 0:
+                    sys.exit("drawing the first face failed")
+                if run(["ffmpeg", "-v", "error", "-y", "-i", str(work / "still.mp4"), "-vf", "select=eq(n\\,2)", "-frames:v", "1",
+                        str(work / "still.png")], stage="face-still") != 0:
+                    sys.exit("drawing the first face failed")
+                second, head = (head if args.face_engine == "head-keep2" else None), work / "still.png"
+            cmd, default_prompt = tela_engines.build_face(
+                "head" if keep else args.face_engine, args, photo=second, tela=TELA, crop=work / "crop.mp4", mask=work / "mask.mp4", head=head,
+                frames=frames, size=args.face_size, base_loras=turbo_args(), style=style_loras(),
+                ckpt=CKPT_VIDEO, ckpt_quant=QUANT_VIDEO)
+            prompt_file = get_prompt(args.prompt, args.prompt_file, default_prompt, ".prompt.txt")
+            face_clip = work / "face.mp4"
+            rc = run(cmd + ["--prompt", "@" + str(prompt_file), "--crf", "8", "-o", str(face_clip)],
+                     env=base_env(), stage=f"face-{args.face_engine}")
+            if rc:
+                sys.exit(rc)
+            if run([mask_py, str(here / "face_track.py"), "paste", str(video), str(work), str(face_clip), str(out),
+                    "--crf", str(args.crf or 14)], stage="face-paste") != 0:
+                sys.exit("pasting the face back failed")
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+        final_out = out
+
+    elif args.mode == "upscale":
+        final_out = video
+
+    # ---------------- alternative engines (scripts/tela_engines.py) ----------------
+    elif engine:
+        frames = args.frames or snap_down_frames(int(round(vinfo["duration"] * 24)))
+        if frames < 5 or (frames - 5) % 17:
+            sys.exit(f"--frames must be 5+17k (39, 73, 124, 243...), got {frames}")
+        if frames / 24.0 > vinfo["duration"] + 0.05:
+            sys.exit(f"--frames {frames} is longer than the video ({vinfo['duration']:.1f}s)")
+        size_arg = args.size or ("0.57mp" if engine == "viggle" else "0.70mp")
+        if size_arg.endswith("mp"):
+            # ref: the photo decides the framing; the others follow the video frame by frame
+            shape = probe(scene_photo or photo) if engine in ("ref", "ref-v2") else vinfo
+            W, H = pixels_for(float(size_arg[:-2]), shape["w"], shape["h"])
+        else:
+            W, H = (int(x) for x in size_arg.lower().split("x"))
+        base = turbo_args() if engine != "viggle" else []
+        if args.plain_motion is None:
+            args.plain_motion = frames > 141
+        work = Path(tempfile.mkdtemp(prefix=".engine-", dir=str(out.parent)))
+        try:
+            guide = work / "guide.mp4"
+            if engine in ("lora", "bfs", "figure"):
+                if run(tela_engines.guide_clip_cmd(video, guide, W, H, frames), stage="guide") != 0:
+                    sys.exit("could not prepare the guide clip")
+            if engine == "figure":
+                mask_py = os.environ.get("TELA_MASK_PYTHON") or default_mask_python()
+                here = Path(__file__).resolve().parent
+                if run([mask_py, str(here / "grey_figure.py"), str(guide), str(here / "models/selfie_multi.tflite"),
+                        str(work / "figure.mp4"), str(work / "mask.mp4")], stage="figure") != 0:
+                    sys.exit("could not cut out the person (this engine needs one clearly visible person)")
+            source = video
+            group = engine == "mt2" and n_photos > 1  # all pictures in one render
+            if engine in ("ref", "ref-v2") and args.plain_motion:
+                mask_py = os.environ.get("TELA_MASK_PYTHON") or default_mask_python()
+                rc = run([mask_py, str(Path(__file__).resolve().parent / "person_only.py"), str(video), str(work / "performer.mp4"),
+                          "--frames", str(frames)], stage="performer")
+                if rc not in (0, 2):
+                    sys.exit("could not cut the performer out of the clip")
+                source = video if rc == 2 else work / "performer.mp4"
+            for i, person in enumerate([] if group else photos[:-1]):  # several people: one at a time, each on the previous result
+                step = work / f"person{i + 1}.mp4"
+                cmd, text = tela_engines.build(
+                    engine, args, tela=TELA, video=source, photo=person, scene=None, frames=frames, size=(W, H),
+                    guide=guide, has_audio=has_audio, hint=hints[i], base_loras=base,
+                    style=style_loras(), char_swap_lora=LORA_CHAR_SWAP, ckpt=CKPT_VIDEO, ckpt_quant=QUANT_VIDEO)
+                rc = run(cmd + ["--audio", "none", "--prompt", "@" + str(write_prompt(text, f".person{i + 1}.prompt.txt")),
+                                "--crf", "8", "-o", str(step)], env=base_env(), stage=f"{args.mode}-{engine}")
+                if rc != 0:
+                    sys.exit(rc)
+                guide = source = step
+            cmd, default_prompt = tela_engines.build(
+                engine, args, tela=TELA, video=source, photo=photos[0 if group else -1], more_photos=photos[1:] if group else (), scene=scene_photo, frames=frames,
+                size=(W, H), guide=guide, has_audio=has_audio,
+                hint=hints if group else hints[-1], base_loras=base,
+                style=style_loras(), char_swap_lora=LORA_CHAR_SWAP, ckpt=CKPT_VIDEO, ckpt_quant=QUANT_VIDEO)
+            identity_boost(cmd)
+            if args.audio == "auto":
+                # "forced" copies <Video 1>'s soundtrack; guide-latent engines have no <Video 1>
+                src = str(video) if engine in ("lora", "bfs", "figure") or source != video else "forced"
+                cmd += ["--audio", src if has_audio else "none"]
+            elif args.audio == "path":
+                if not args.audio_file:
+                    sys.exit("--audio path needs --audio-file")
+                cmd += ["--audio", str(Path(args.audio_file).expanduser().resolve())]
+            else:
+                cmd += ["--audio", args.audio]
+            prompt_file = get_prompt(args.prompt, args.prompt_file, default_prompt, ".prompt.txt")
+            cmd += ["--prompt", "@" + str(prompt_file), "-o", str(out)]
+            if args.crf is not None:
+                cmd += ["--crf", str(args.crf)]
+            rc = run(cmd, env=base_env(), stage=f"{args.mode}-{engine}")
+            if rc != 0:
+                sys.exit(rc)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+        final_out = out
+
     # ---------------- motion transfer (pose skeleton + ControlNet, keep Picture 1 scene/outfit) ----------------
-    if args.mode == "motion":
+    elif args.mode == "motion":
         photo_info = probe(photo)
         if args.frames:
             frames = args.frames
@@ -860,8 +1197,8 @@ def main():
                         else:
                             face_prompt_path = face_tmpd / "facefix.prompt.txt"
                             face_prompt_path.write_text(with_trigger(default_face_fix_prompt()), encoding="utf-8")
-                            face_cmd = [TELA, "render", "--checkpoint", CKPT_INT4,
-                                        "--quant", "dit=w4a8", "--quant", "text=w4a8",
+                            face_cmd = [TELA, "render", "--checkpoint", CKPT_VIDEO,
+                                        "--quant", QUANT_VIDEO, "--quant", "text=w4a8",
                                         "--spark", "on", "--vram-budget", args.vram_budget,
                                         "--preview", args.preview]
                             if args.ram_budget:
@@ -896,11 +1233,12 @@ def main():
     elif args.two_pass:
         preset = args.preset or "pika8"
         size1 = args.size or "0.70mp"
-        stage1 = out.with_name(out.stem + ".stage1.mp4")
+        stage1 = stage1_given or out.with_name(out.stem + ".stage1.mp4")
+        look_first = args.look_stage == "first"
         env = base_env()
         env["TELA_OVERWRITE"] = "1"
         # stage 1
-        cmd1 = [TELA, "render", "--checkpoint", CKPT_INT4, "--spark", "on",
+        cmd1 = [TELA, "render", "--checkpoint", CKPT_VIDEO, "--spark", "on",
                 "--vram-budget", args.vram_budget, "--preview", args.preview]
         if args.ram_budget:
             cmd1 += ["--ram-budget", args.ram_budget]
@@ -916,11 +1254,12 @@ def main():
             cmd1 += ["--lora", f"{LORA_PIKA6}:1.0:branch", "--sampler", "lcm",
                      "--knots", PIKA_KNOTS, "--cfg", "1.0"]
         normalize_schedule(cmd1, args)
-        for spec in style_loras():
+        for spec in style_loras(look_first):
             add_lora(cmd1, spec)
         char_swap = 0.65 if args.character_swap is None else args.character_swap
         if char_swap > 0:
             add_lora(cmd1, f"{LORA_CHAR_SWAP}:{char_swap}:branch")
+        codec_prune(cmd1)
         for p in photos:
             cmd1 += ["--ref", f"{p}:0.92mp"]
         cmd1 += ["--ref", str(video)]
@@ -935,11 +1274,15 @@ def main():
         cmd1 += ["--size", size1, "--seed", str(args.seed)]
         if args.frames:
             cmd1 += ["--frames", str(args.frames)]
-        p1 = get_prompt(args.prompt, args.prompt_file, default_swap_prompt(has_audio, hints), ".stage1.prompt.txt")
+        p1 = get_prompt(args.prompt, args.prompt_file, default_swap_prompt(has_audio, hints), ".stage1.prompt.txt",
+                        look=look_first)
         cmd1 += ["--prompt", "@" + str(p1), "--crf", str(args.crf if args.crf is not None else 12), "-o", str(stage1)]
-        rc = run(cmd1, env=env, stage="pass1")
-        if rc != 0:
-            sys.exit(rc)
+        if stage1_given:
+            print(f"[pass1] skipped: refining {stage1_given}", flush=True)
+        else:
+            rc = run(cmd1, env=env, stage="pass1")
+            if rc != 0:
+                sys.exit(rc)
 
         # stage 2 refine
         if args.refine_size.endswith("mp"):
@@ -948,19 +1291,28 @@ def main():
             W2, H2 = args.refine_size.lower().split("x")
             W2, H2 = int(W2), int(H2)
         refine_size = f"{W2}x{H2}"
-        cmd2 = [TELA, "render", "--checkpoint", CKPT_INT4, "--spark", "on",
+        cmd2 = [TELA, "render", "--checkpoint", CKPT_VIDEO, "--spark", "on",
                 "--vram-budget", args.vram_budget, "--preview", args.preview]
         if args.ram_budget:
             cmd2 += ["--ram-budget", args.ram_budget]
         hd = args.refine_hd_lora
-        cmd2 += ["--lora", f"{LORA_PIKA8_HD}:{hd}:branch"]
-        cmd2 += ["--sampler", args.refine_sampler, "--cfg", "1.0", "--shift", "12/3",
-                 "--steps", str(args.refine_steps)]
-        for spec in args.extra_lora:
+        if args.refine_mode == "refvsr":
+            # The upscaler file sets denoise 0.5 and two Euler steps; the HD LoRA and sampler flags do not apply.
+            if VIDEO_DIT != "int8":
+                sys.exit("--refine-mode refvsr needs the INT8 model (HELA3_VIDEO_DIT=int8)")
+            cmd2 += ["--quant", QUANT_VIDEO, "--cfg", "1.0", "--lora", f"{tela_engines.LORA_REFVSR}:1.0"]
+        else:
+            cmd2 += ["--lora", f"{LORA_PIKA8_HD}:{hd}:branch"]
+            cmd2 += ["--sampler", args.refine_sampler, "--cfg", "1.0", "--shift", "12/3",
+                     "--steps", str(args.refine_steps)]
+        for spec in (list(args.extra_lora) if look_first else style_loras()):
             add_lora(cmd2, spec)
         for p in photos:
             cmd2 += ["--ref", f"{p}:0.92mp"]
         cmd2 += ["--canvas", str(stage1)]
+        # Tela keeps the canvas soundtrack by itself; spelled out so --audio none also works here.
+        stage1_audio = has_audio if args.audio == "auto" else args.audio != "none"
+        cmd2 += ["--audio", str(stage1) if stage1_audio else "none"]
         if args.refine_mode == "latent":
             white_mask = out.with_name(out.stem + ".refine-mask.png")
             if not args.dry_run:
@@ -968,6 +1320,8 @@ def main():
             cmd2 += ["--mask", str(white_mask)]
             cmd2 += ["--latent-upscaler",
                      f"{LATENT_UPSCALER}:denoise={args.refine_denoise}:steps={args.refine_steps}:sampler={args.refine_sampler}:size={refine_size}"]
+        elif args.refine_mode == "refvsr":
+            cmd2 += ["--latent-upscaler", f"{tela_engines.UPSAMPLER_REFVSR}:x2"]
         else:
             cmd2 += ["--size", refine_size, "--denoise", str(args.refine_denoise)]
         if args.frames:
@@ -979,7 +1333,7 @@ def main():
         rc = run(cmd2, env=base_env(), stage="pass2")
         if rc != 0:
             sys.exit(rc)
-        if not args.keep_stage1 and not args.dry_run and stage1.exists():
+        if not stage1_given and not args.keep_stage1 and not args.dry_run and stage1.exists():
             stage1.unlink()
         final_out = out
 
@@ -1002,7 +1356,7 @@ def main():
                     pass_out = out
                 pfile = out.with_name(out.stem + f".pass{pass_no}.prompt.txt")
                 pfile.write_text(with_trigger(default_swap_prompt(has_audio, [hints[i]])), encoding="utf-8")
-                cmd = [TELA, "render", "--checkpoint", CKPT_INT4, "--spark", "on",
+                cmd = [TELA, "render", "--checkpoint", CKPT_VIDEO, "--spark", "on",
                        "--vram-budget", args.vram_budget, "--preview", args.preview]
                 if args.ram_budget:
                     cmd += ["--ram-budget", args.ram_budget]
@@ -1025,6 +1379,7 @@ def main():
                 char_swap = 0.65 if args.character_swap is None else args.character_swap
                 if char_swap > 0:
                     add_lora(cmd, f"{LORA_CHAR_SWAP}:{char_swap}:branch")
+                codec_prune(cmd)
                 cmd += ["--ref", f"{p}:0.92mp", "--ref", str(guide)]
                 if args.audio == "auto":
                     cmd += ["--audio", "forced" if has_audio else "none"]
@@ -1125,7 +1480,7 @@ def main():
                         "-pix_fmt", "yuv420p", "-crf", "10", str(bg_mask)]
                 if subprocess.run(ecmd).returncode != 0:
                     sys.exit("failed to encode mask video for background mode")
-        cmd = [TELA, "render", "--checkpoint", CKPT_INT4, "--spark", "on",
+        cmd = [TELA, "render", "--checkpoint", CKPT_VIDEO, "--spark", "on",
                "--vram-budget", args.vram_budget, "--preview", args.preview]
         if args.ram_budget:
             cmd += ["--ram-budget", args.ram_budget]
@@ -1149,6 +1504,8 @@ def main():
         char_swap = (0.65 if args.mode == "swap" else 0.0) if args.character_swap is None else args.character_swap
         if char_swap > 0:
             add_lora(cmd, f"{LORA_CHAR_SWAP}:{char_swap}:branch")
+        codec_prune(cmd)
+        identity_boost(cmd)
         garment_ref = prepare_garment_ref() if args.mode == "outfit" else None
         if args.mode == "background":
             cmd += ["--ref", f"{edit_ref}:0.92mp",
@@ -1203,6 +1560,48 @@ def main():
         final_out = out
 
     # ---------------- optional phone finish ----------------
+    # ---------------- 2x upscaling ----------------
+    if args.upscale != "none":
+        big = out.with_name("." + out.stem + ".2x.mp4")
+        cmd = [TELA, "render", "--vram-budget", args.vram_budget]
+        if args.upscale == "refvsr":
+            text = (default_refine_prompt(hints) if args.mode != "upscale" else
+                    "Restore the clip in high resolution. The person is the one in <Picture 1>: keep exactly the same face, "
+                    "hair, clothing, movement, framing, background and light as the clip, with crisp natural skin, "
+                    "hair strands and fabric texture.")
+            cmd += ["--checkpoint", CKPT_VIDEO, "--quant", QUANT_VIDEO, "--spark", "on", "--cfg", "1.0", "--preview", "off",
+                    "--lora", f"{tela_engines.LORA_REFVSR}:1.0", "--ref", f"{photo}:0.92mp", "--canvas", str(final_out),
+                    "--latent-upscaler", f"{tela_engines.UPSAMPLER_REFVSR}:x2{args.upscale_opts}", "--seed", str(args.seed),
+                    "--prompt", "@" + str(write_prompt(text, ".upscale.prompt.txt"))]
+        else:
+            # RelayVSR works on 4k+1 frames and drops the rest, so hold the last frame a little longer and trim later.
+            padded = out.with_name("." + out.stem + ".pad.mp4")
+            if run(["ffmpeg", "-v", "error", "-y", "-i", str(final_out), "-vf", "tpad=stop_mode=clone:stop=4", "-an",
+                    "-c:v", "libx264", "-crf", "6", "-preset", "veryfast", "-pix_fmt", "yuv420p", str(padded)],
+                   stage="upscale-prepare") != 0:
+                sys.exit("could not read the clip to upscale")
+            atexit.register(lambda: padded.unlink(missing_ok=True))
+            cmd += ["-i", str(padded), "--upscaler", f"{args.upscale}:x2{args.upscale_opts}", "--crf", "6"]
+        rc = run(cmd + ["-o", str(big)], env=base_env(), stage="upscale")
+        if rc:
+            sys.exit(rc)
+        if not args.dry_run:
+            if args.upscale == "refvsr":
+                os.replace(big, out)
+            else:
+                count = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries",
+                                        "stream=nb_read_packets", "-of", "csv=p=0", str(final_out)],
+                                       capture_output=True, text=True, check=True).stdout.strip().strip(",")
+                done = out.with_name("." + out.stem + ".done.mp4")
+                rc = run(["ffmpeg", "-v", "error", "-y", "-i", str(big), "-i", str(final_out), "-map", "0:v", "-map", "1:a?",
+                          "-frames:v", count, "-c:v", "libx264", "-crf", str(args.crf or 16), "-preset", "fast",
+                          "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart", str(done)], stage="upscale-finish")
+                big.unlink(missing_ok=True)
+                if rc != 0:
+                    sys.exit("could not finish the upscaled clip")
+                os.replace(done, out)
+        final_out = out
+
     if args.phone:
         if args.dry_run:
             print(f"[phone] would run ffmpeg phone look on {final_out}")
