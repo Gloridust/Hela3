@@ -33,29 +33,38 @@ COMMON = f"""Rules for every answer:
 - Fill in what is missing with concrete, visible, physically plausible detail that fits the request. Never contradict it: rain means no sunshine.
 - Unless the user asks for another style (anime, 3D, painting, ...), it is a real photograph or live-action footage: {PHOTO}. If the user asks for another style, follow that style and leave the photographic wording out.
 - Never invent text, captions, signs, logos, watermarks or brand names. Text the user asks for goes in double quotes, unchanged.
-- Never add speech the user did not ask for. Never guess names or ethnicity.
+- Never add people, animals or speech that the request does not mention. Never guess names or ethnicity. Never repeat a sentence.
 - aspect_ratio is one of {', '.join(RATIOS)}: vertical for one standing person, a tall object or a phone video, horizontal for landscapes, groups and movement to the side, otherwise 4:5, 1:1 or 4:3.
-- Answer with one JSON object with exactly these keys:"""
+- Answer in plain text with exactly the following lines and nothing else. Every line starts with its label in capitals and a colon:"""
 
-SUBJECTS = """- subjects: a list with one entry for every attached picture, in order. picture: its number. what: 12-30 words, a noun phrase that starts with "the" and names 4-7 distinctive visible features of the person, garment, object or place that the request takes from this picture (colour, material, shape, hair, glasses, marks, patches). keep: 6-20 words, the features that must stay the same; for a person: identity, facial features, hairstyle, glasses and marks, skin tone and body proportions."""
+SUBJECTS = "%PICTURES%"  # filled in with one PICTURE and one KEEP line per attached picture
+
+
+def subject_lines(n):
+    return "\n".join(
+        f"PICTURE {i}: the ... (12-30 words: 4-7 distinctive visible features of the person, garment, object or place that is taken from "
+        f"attached picture {i}: colour, material, shape, hair, glasses, marks, patches)\n"
+        f"KEEP {i}: ... (6-20 words: what of it must stay the same; for a person: identity, facial features, hairstyle, glasses and marks, "
+        "skin tone, body proportions)" for i in range(1, n + 1))
+
 
 LABELS = "Call them <Subject 1> (from picture 1), <Subject 2> (from picture 2) and so on every time you mention them."
 
-T2I = ("""You write prompts for a text-to-image model that needs a detailed description of the finished picture.""", """- prompt: one paragraph of 150-260 words: kind of picture and camera angle; main subject with appearance, clothing, pose, hands and gaze; what stands in the foreground, middle and background and where (left, right, upper, lower); materials and surface detail; light source, direction and colour; lens and depth of field; mood.""")
+T2I = ("""You write prompts for a text-to-image model that needs a detailed description of the finished picture.""", """PROMPT: one paragraph of 150-260 words: kind of picture and camera angle; main subject with appearance, clothing, pose, hands and gaze; what stands in the foreground, middle and background and where (left, right, upper, lower); materials and surface detail; light source, direction and colour; lens and depth of field; mood.""")
 
 EDIT = ("You turn a short request plus reference pictures into a description for a reference-based image model. Look at every picture closely.", SUBJECTS + """
-- target: 60-120 words that start with "The target image shows": who does what, where, wearing or holding what; framing (say how much of the person is visible), pose, hands and gaze. """ + LABELS + """ If the request edits one picture (other clothes, another background, one object changed), say that framing, pose, hands, expression and everything the request does not name stay identical to that picture.
-- finish: 40-90 words: lens, light source and direction, contact and shadows, skin, fabric and material texture. When the place changes, the light on the person matches the new place.""")
+TARGET: 60-120 words that start with "The target image shows": who does what, where, wearing or holding what; framing (say how much of the person is visible), pose, hands and gaze. """ + LABELS + """ If the request edits one picture (other clothes, another background, one object changed), say that framing, pose, hands, expression and everything the request does not name stay identical to that picture.
+FINISH: 40-90 words: lens, light source and direction, contact and shadows, skin, fabric and material texture. Do not describe the people, clothes and objects a second time. When the place changes, the light on the person matches the new place.""")
 
-SHOT = """- shot: 150-260 words: style and framing first, then subject appearance and position, place, light, then the action in the order it happens from the first to the last second. About one simple action per 2 seconds. Every movement has a cause, weight and contact. The camera as a plain sentence with type, amplitude and speed, e.g. "The camera pushes in with small amplitude at slow speed." One continuous shot, unless the user asks for cuts; a later shot starts with "[Shot 2] At 00:03.500, the camera cuts to". Speech only if the user gives the words: The young woman with a soft voice (S1) says: <d>[Chinese] exact words</d>
-- soundscape: 1-3 sentences about ambience and physical sounds.
-- music: 1-2 sentences about instruments and tempo, or N/A when music is not wanted or does not fit."""
+SHOT = """SHOT: 150-260 words: style and framing first, then subject appearance and position, place, light, then the action in the order it happens from the first to the last second. About one simple action per 2 seconds. Every movement has a cause, weight and contact. The camera as a plain sentence with type, amplitude and speed, e.g. "The camera pushes in with small amplitude at slow speed." One continuous shot, unless the user asks for cuts; a later shot starts with "[Shot 2] At 00:03.500, the camera cuts to".
+SOUNDSCAPE: at most 40 words about ambience and physical sounds, no voices.
+MUSIC: at most 25 words about instruments and tempo, or N/A when music is not wanted or does not fit."""
 
 T2V = ("You write prompts for a text-to-video model with sound.", SHOT)
 I2V = ("You write prompts for an image-to-video model with sound. The attached picture is the first frame of the video. Look at it closely.", SHOT + """
-- In shot, begin with what the picture shows (style, subject, clothing, composition, place), call it <Picture 1>, and say that appearance, clothing, objects and place stay unchanged; then describe what happens next. Do not describe anything as already different from the picture. A second attached picture is the last frame, <Picture 2>: describe the continuous way from the first to the last.""")
+- In SHOT, begin with what the picture shows (style, subject, clothing, composition, place), call it <Picture 1>, and say that appearance, clothing, objects and place stay unchanged; then describe what happens next. Do not describe anything as already different from the picture. A second attached picture is the last frame, <Picture 2>: describe the continuous way from the first to the last.""")
 R2V = ("You turn a short request plus reference pictures into a description for a reference-to-video model with sound. Look at every picture closely.",
-       SUBJECTS + "\n- summary: one or two sentences: who does what, where, wearing or holding what. " + LABELS + "\n" + SHOT + "\n- In shot use the same labels.")
+       SUBJECTS + "\nSUMMARY: one or two sentences: who does what, where, wearing or holding what. " + LABELS + "\n" + SHOT + "\n- In SHOT use the same labels.")
 
 SYSTEM = {"t2i": T2I, "edit": EDIT, "t2v": T2V, "i2v": I2V, "r2v": R2V}
 KEYS = {"t2i": ("prompt",), "edit": ("target", "finish"), "t2v": ("shot", "soundscape", "music"),
@@ -103,22 +112,15 @@ def picture(path, side=768):
          "-frames:v", "1", "-q:v", "3", "-f", "image2pipe", "-c:v", "mjpeg", "-"], capture_output=True, check=True).stdout).decode()
 
 
-def schema(kind, n):
-    text = {"type": "string"}
-    props = {k: text for k in KEYS[kind]}
-    if kind in ("edit", "r2v"):
-        subject = {"type": "object", "properties": {"picture": {"type": "integer"}, "what": text, "keep": text}, "required": ["picture", "what", "keep"]}
-        props = {"subjects": {"type": "array", "items": subject, "minItems": n, "maxItems": n}, **props}
-    props["aspect_ratio"] = {"type": "string", "enum": list(RATIOS)}
-    return {"type": "object", "properties": props, "required": list(props)}
-
-
 def ask(kind, request, images, seconds, aspect, timeout=180):
     """One call to the language model; returns (answer text, model name) or None when there is none."""
-    system = SYSTEM[kind][0] + "\n\n" + COMMON + "\n" + SYSTEM[kind][1] + "\n- aspect_ratio: \"W:H\""
+    system = SYSTEM[kind][0] + "\n\n" + COMMON + "\n" + SYSTEM[kind][1].replace(SUBJECTS, subject_lines(len(images))) + "\nASPECT_RATIO: W:H"
     note = [f"There are {len(images)} attached pictures: " + ", ".join(f"<Picture {i + 1}>" for i in range(len(images))) + "."] if images else []
     if kind in ("t2v", "i2v", "r2v"):
         note.append(f"Video duration: {seconds:g} seconds.")
+        if re.search(r"[\"“”「」『』]|\bsays?\b|说[:：]", request):
+            note.append('The user gave words to be spoken. In SHOT, write them exactly once, in the original language, in this form: '
+                        'The <who> with a <kind of> voice (S1) says: <d>[Chinese] exact words</d>')
     if aspect:
         note.append(f"The user chose the aspect ratio {aspect}; compose for it and return it.")
     user = "\n".join(note + [f"Request: {request}"])
@@ -139,30 +141,34 @@ def ask(kind, request, images, seconds, aspect, timeout=180):
     LOADED["name"] = model
     r = _post(OLLAMA + "/api/chat",
               {"model": model, "stream": False, "think": False, "keep_alive": 60,
-               "options": {"num_ctx": 8192, "temperature": 0.5, "num_predict": 1600},
-               "format": schema(kind, len(images)),
+               "options": {"num_ctx": 8192, "temperature": 0.5, "num_predict": 1400},
                "messages": [{"role": "system", "content": system},
                             {"role": "user", "content": user, **({"images": pics} if pics else {})}]}, timeout)
     return r["message"]["content"], model
 
 
 def parse(kind, text, n_images):
-    """The JSON answer assembled into (prompt, ratio); raises ValueError when something the model needs is missing."""
-    m = re.search(r"\{.*\}", re.sub(r"<think>.*?</think>", "", text, flags=re.S), re.S)
-    data = json.loads(m.group(0), strict=False) if m else {}
-    f = {k: " ".join(str(data.get(k) or "").split()) for k in KEYS[kind]}
+    """The labelled lines assembled into (prompt, ratio); raises ValueError when something the model needs is missing."""
+    text = re.sub(r"<think>.*?</think>", "", text, flags=re.S)
+    parts = re.split(r"(?m)^[\s*#-]*(PICTURE \d+|KEEP \d+|ASPECT_RATIO|" + "|".join(k.upper() for k in KEYS[kind]) + r")\**\s*:\**", text)
+    data = {parts[i].lower(): " ".join(parts[i + 1].split()) for i in range(1, len(parts) - 1, 2)}
+    label = r"(?<!<)\b(?:the )?(picture|subject|image) ([1-9])\b"
+    f = {k: re.sub(label, lambda m: f"<{'Subject' if m[1].lower() == 'subject' else 'Picture'} {m[2]}>",
+                   data.get(k, ""), flags=re.I) for k in KEYS[kind]}
+    for k, v in f.items():  # small models sometimes loop
+        f[k] = " ".join(dict.fromkeys(re.split(r"(?<=[.!?]) (?=[A-Z<\[])", v)))
     main = {"t2i": "prompt", "edit": "target"}.get(kind, "shot")
     if len(f[main].split()) < 35:
         raise ValueError("the description is too short")
     subjects = []
     if kind in ("edit", "r2v"):
-        for i, sub in enumerate(data.get("subjects") or []):
-            what, keep = (" ".join(str(sub.get(k) or "").split()).strip(" .,") for k in ("what", "keep"))
+        for i in range(1, n_images + 1):
+            what, keep = (data.get(f"{k} {i}", "").strip(" .,<>") for k in ("picture", "keep"))
+            what = re.sub(r"^(the )?(\.\.\.|…) *", "", what, flags=re.I)
+            what = re.sub(r"^(the )?<?subject \d+>?( is|:)? ", "", what, flags=re.I)
             if len(what.split()) < 3:
-                raise ValueError(f"picture {i + 1} is not described")
+                raise ValueError(f"picture {i} is not described")
             subjects.append((re.sub(r"^(The|A|An|a|an) ", "the ", what), keep or "color, shape, material and details"))
-        if len(subjects) != n_images:
-            raise ValueError(f"{len(subjects)} of {n_images} pictures described")
     names = [int(k) for v in f.values() for k in re.findall(r"<(?:Picture|Subject) (\d+)>", v)]
     if any(not 1 <= k <= n_images for k in names):
         raise ValueError("a picture is named that does not exist")
@@ -179,8 +185,8 @@ def parse(kind, text, n_images):
                   + f"\n\ndetailed_description:\n{shot}\n\noverall_soundscape:\n{f['soundscape'] or 'N/A'}\n\nnon_diegetic_music:\n{f['music'] or 'N/A'}")
     else:
         prompt = f"integrated_multimodal_description: {shot}\n\noverall_soundscape: {f['soundscape'] or 'N/A'}\n\nnon_diegetic_music: {f['music'] or 'N/A'}"
-    ratio = data.get("aspect_ratio")
-    return prompt, ratio if ratio in RATIOS else None
+    ratio = next((r for r in RATIOS if re.search(rf"(?<!\d){r}(?!\d)", data.get("aspect_ratio", ""))), None)
+    return prompt, ratio
 
 
 def release():
@@ -249,7 +255,7 @@ def expand(kind, request, images=(), seconds=5.0, aspect=None, mode="auto"):
                         break  # nothing is listening
             release()
             if done["by"] == "template":
-                print("[prompt] 没有可用的语言模型，改用内置模板，效果会差一些。推荐：ollama pull qwen3.5:9b", flush=True)
+                print("[prompt] 没有可用的语言模型，改用内置模板，效果会差一些。推荐：ollama pull qwen3-vl:8b-instruct", flush=True)
     if kind == "i2v" and not re.match(r"(For the target video|How the reference pictures)", done["prompt"]):
         done["prompt"] = frame_line(seconds, len(images) > 1) + done["prompt"]
     return done

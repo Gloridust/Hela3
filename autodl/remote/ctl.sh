@@ -291,7 +291,7 @@ mp.Image(image_format=mp.ImageFormat.SRGB, data=np.zeros((8, 8, 3), np.uint8))'
 
 setup_llm() { # Ollama from ModelScope (GitHub is unusable here), the model from Ollama's own registry
   local tag=v0.17.5 sha=ad2a74bd158f63bc0a880f83f525c7acb00227606788b9f66494f045befc4ea2
-  local file="$LLM_DIR/ollama.tar.zst" model="${HELA3_LLM_MODEL:-qwen3.5:9b}" i
+  local file="$LLM_DIR/ollama.tar.zst" model="${HELA3_LLM_MODEL:-qwen3-vl:8b-instruct}" i
   mkdir -p "$LLM_DIR"
   if [ ! -x "$LLM_DIR/bin/ollama" ]; then
     for i in $(seq 1 30); do

@@ -22,8 +22,8 @@ autodl/hela3-autodl check
 # 3) 推代码并启动 WebUI
 autodl/hela3-autodl deploy
 
-# 4) 装引擎、ffmpeg、Python 环境和 ComfyUI
-autodl/hela3-autodl setup --with-motion
+# 4) 装引擎、ffmpeg、Python 环境和扩写提示词用的语言模型（旧的骨架方案才需要加 --with-motion）
+autodl/hela3-autodl setup
 
 # 5) 下载模型（后台进行，断线不影响）
 autodl/hela3-autodl models
@@ -41,8 +41,8 @@ autodl/hela3-autodl up
 
 | 组 | 用途 | 大小 |
 |---|---|---:|
-| `video` | 动作迁移、角色替换、换脸 | 42.3 GB |
-| `image` | 图片页（配合 `video` 里的文本编码器） | 12.9 GB |
+| `video` | 文字 / 图片 / 参考图生成视频，动作迁移、角色替换、换脸 | 42.3 GB |
+| `image` | 图片页（配合 `video` 里的文本编码器） | 13.1 GB |
 | `upscale` | 2 倍超分 | 9.3 GB |
 | `motion` | 旧的骨架动作迁移，新方案用不到 | 6.6 GB |
 | `twopass` | `--two-pass` 两段锁脸，默认不下 | 3.9 GB |
@@ -55,6 +55,7 @@ autodl/hela3-autodl up
 |---|---|---|
 | Tela 引擎、ComfyUI 源码 | 本机从 GitHub 下载并核对校验值，再由 `setup` 传上去 | 服务器直连 GitHub：网页 12 秒才打开，发布文件和 git 都超时 |
 | 模型 | ModelScope 和 hf-mirror 同时下 | 15 个文件里 12 个在 ModelScope 有校验值相同的副本；hf-mirror 单连接 1–3 MB/s，开多连接更慢 |
+| 扩写提示词用的 Ollama 和语言模型（约 8 GB） | ModelScope | 能连上，有校验值；GitHub 不可用 |
 | Python 包 | 清华源 | 镜像自带的阿里云源返回 403 |
 
 这次下完四组共 65 GB 用了 5 小时 14 分：ModelScope 那 38 GB 用了 2 小时 41 分（平均 4 MB/s），其余 26.6 GB 走 hf-mirror，平均 1.4 MB/s。无卡模式按 0.1 元/小时算，下载约 0.5 元。装环境另外用了约 20 分钟。

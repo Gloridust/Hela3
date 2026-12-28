@@ -222,7 +222,7 @@
     <div class="logo">H3</div>
     <div>
       <h1>Tela H3 · 视频工作台</h1>
-      <p class="sub">MiniMax-H3 视频（换人 / 换装 / 背景替换 / 两阶段）· H3-Image 图片 · 手机质感</p>
+      <p class="sub">文字 / 图片 / 参考图生成视频和图片，动作迁移，角色替换，换脸，超分</p>
     </div>
   </div>
   <div class="status-row">
@@ -343,7 +343,7 @@
       </div>
       </div>
 
-      <div class="step" style="margin-top:16px"><span class="num">4</span> 生成选项（默认即可）</div>
+      <div class="step" style="margin-top:16px"><span class="num" id="optNum">4</span> 生成选项（默认即可）</div>
       <div class="grid2">
         <div class="field">
           <label for="qualityPreset">画面效果</label>
@@ -523,7 +523,7 @@
         <h2>任务队列</h2>
         <button class="btn small" id="refreshBtn">刷新</button>
       </div>
-      <div id="emptyQueue" class="empty">还没有任务。上传图片和视频后点击「开始生成」。</div>
+      <div id="emptyQueue" class="empty">还没有任务。在左边选好功能，提交后会显示在这里。</div>
       <div id="jobList"></div>
     </section>
   </div>
@@ -824,6 +824,7 @@ function setMode(mode) {
   $('videoStep').style.display = create ? 'none' : '';
   $('advBox').style.display = create ? 'none' : '';
   $('durationPreset').parentElement.style.display = create ? 'none' : '';
+  $('optNum').textContent = mode === 't2v' ? '3' : '4';
   if (create) {
     $('createNum').textContent = create.need ? '3' : '2';
     $('createPrompt').placeholder = create.placeholder;

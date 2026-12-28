@@ -383,24 +383,27 @@ class Create(unittest.TestCase):
 
 
 class PromptExpansion(unittest.TestCase):
-    answer = {"subjects": [{"picture": 1, "what": "A woman with round glasses", "keep": "face and hair"},
-                           {"picture": 2, "what": "the green jacket with a fox patch.", "keep": "color"}],
-              "target": "The target image shows " + "word " * 40, "finish": "Soft light.", "summary": "She walks.",
-              "shot": "[Shot 1] " + "word " * 40, "soundscape": "Wind.", "music": "", "aspect_ratio": "3:4"}
+    answer = {"PICTURE 1": "A woman with round glasses", "KEEP 1": "face and hair", "PICTURE 2": "the green jacket with a fox patch.",
+              "KEEP 2": "color", "TARGET": "The target image shows " + "word " * 40, "FINISH": "Soft light.", "SUMMARY": "She walks.",
+              "SHOT": "[Shot 1] " + "word " * 40 + "end. She stops. She stops.", "SOUNDSCAPE": "Wind.", "ASPECT_RATIO": "3:4"}
+
+    @staticmethod
+    def lines(d):
+        return "Here it is:\n" + "\n".join(f"**{k}:** {v}" if "KEEP" in k else f"{k}: {v}" for k, v in d.items())
 
     def test_every_picture_gets_its_label(self):
         pe = load("prompt_expand")
         for kind in ("edit", "r2v"):
-            prompt, ratio = pe.parse(kind, "noise " + json.dumps(self.answer), 2)
+            prompt, ratio = pe.parse(kind, self.lines(self.answer), 2)
             for part in ("woman with round glasses in <Picture 1>", "<Subject 2>", "jacket with a fox patch in <Picture 2>"):
                 self.assertIn(part, prompt)
             self.assertEqual(ratio, "3:4")
-        self.assertEqual(prompt.count("[Shot 1] word"), 1)
+        self.assertEqual((prompt.count("[Shot 1] word"), prompt.count("She stops.")), (1, 1))
         self.assertTrue(prompt.endswith("non_diegetic_music:\nN/A"))
-        for bad in ({**self.answer, "subjects": self.answer["subjects"][:1]}, {**self.answer, "shot": "too short"},
-                    {**self.answer, "summary": "<Subject 5> walks"}):
+        for bad in ({k: v for k, v in self.answer.items() if k != "PICTURE 2"}, {**self.answer, "SHOT": "too short"},
+                    {**self.answer, "SUMMARY": "<Subject 5> walks"}):
             with self.assertRaises(ValueError):
-                pe.parse("r2v", json.dumps(bad), 2)
+                pe.parse("r2v", self.lines(bad), 2)
 
     def test_works_without_a_language_model(self):
         pe = load("prompt_expand")
