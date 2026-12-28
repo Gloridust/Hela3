@@ -362,7 +362,7 @@
             <option value="73" selected>约 3 秒（推荐先试）</option>
             <option value="141">约 6 秒</option>
             <option value="260">约 10.8 秒</option>
-            <option value="">跟原视频（可能较慢）</option>
+            <option value="">整段视频</option>
             <option value="custom">自定义帧数…</option>
           </select>
         </div>
@@ -1362,6 +1362,10 @@ async function refreshJobs() {
   const upscalers = '__HELA3_UPSCALERS__'.split(',');
   for (const o of $('upscale').options) {
     if (o.value && !upscalers.includes(o.value)) { o.disabled = true; o.textContent += '（模型未下载）'; }
+  }
+  if ('__HELA3_WHOLE_CLIPS__' === 'yes') {  // fast enough for full-length clips
+    $('durationPreset').value = $('frames').value = '';
+    $('createSeconds').value = '10';
   }
   const def = '__HELA3_DEFAULT_SIZE__';
   if ([...$('size').options].some(o => o.value === def)) $('size').value = def;

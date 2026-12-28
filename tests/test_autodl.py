@@ -390,6 +390,14 @@ class Create(unittest.TestCase):
             self.assertLess(abs(video.frames_for(seconds) / 24 - seconds), 0.5)
 
 
+class WebDefaults(unittest.TestCase):
+    def test_clip_length_follows_the_card(self):
+        hw = importlib.import_module("hw_profile")
+        self.assertEqual([hw.whole_clips(card(n, False)) for n in (8, 12, 16, 24, 32, 96)], [False] * 3 + [True] * 3)
+        page = (REPO / "scripts/webui.html").read_text(encoding="utf-8")
+        self.assertIn("__HELA3_WHOLE_CLIPS__", page)
+
+
 class FaceTrack(unittest.TestCase):
     def test_no_face_is_pasted_on_a_head_that_looks_away(self):
         try:

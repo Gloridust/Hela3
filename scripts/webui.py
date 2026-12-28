@@ -1010,6 +1010,7 @@ class Handler(BaseHTTPRequestHandler):
             if path in ("/", "/index.html"):
                 body = HTML_FILE.read_text(encoding="utf-8").replace(
                     "__HELA3_DEFAULT_SIZE__", DEFAULT_SIZE).replace(
+                    "__HELA3_WHOLE_CLIPS__", "yes" if hw_profile.whole_clips() else "no").replace(
                     "__HELA3_UPSCALERS__", ",".join(ready_upscalers())).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
