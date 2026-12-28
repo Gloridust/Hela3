@@ -337,6 +337,12 @@ class WebuiCommand(unittest.TestCase):
         self.assertIn("best", e.exception.read().decode())
         self.assertEqual(self.submit({"mode": "motion", "engine": "classic"}, v2=False)["engine"], "classic")
 
+    def test_first_come_first_served(self):
+        webui = load("webui")
+        jobs = [{"id": i, "status": st} for i, st in ((4, "queued"), (3, "queued"), (2, "running"), (1, "done"))]
+        with mock.patch.object(webui, "JOBS", jobs):
+            self.assertEqual(webui.next_queued()["id"], 3)
+
     def test_classic_swap_names_the_old_engine(self):
         cmd = self.cmd(engine="classic")
         self.assertEqual(cmd[cmd.index("--swap-engine") + 1], "ref2va")

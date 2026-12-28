@@ -715,11 +715,16 @@ def run_job(job_id):
             update_job(job_id, save=True, status="error", stage="失败", finished_at=now_iso(), error=str(e))
 
 
+def next_queued():
+    """Oldest waiting job; JOBS is kept newest first."""
+    return next((j for j in reversed(JOBS) if j.get("status") == "queued"), None)
+
+
 def worker_loop():
     while True:
         job_id = None
         with LOCK:
-            j = next((x for x in JOBS if x.get("status") == "queued"), None)
+            j = next_queued()
             if j:
                 job_id = j.get("id")
                 j["status"] = "starting"
