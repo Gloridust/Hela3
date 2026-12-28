@@ -204,7 +204,7 @@
       "path": "H3_Image_Fidelity_E10.safetensors",
       "size": 149192784,
       "sha256": "4d4487dddc3b61f11765e963b6b24afafa8820a7de72bb08c2bcf7cea4ec3844",
-      "license": "See upstream repo",
+      "license": "MiniMax-H3-Image Community License",
       "note": "used whenever tela-image gets reference pictures"
     },
     {

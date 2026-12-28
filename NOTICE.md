@@ -8,6 +8,7 @@ Hela3 仓库本身（脚本、WebUI 封装、模型清单、安装/下载器）�
 | MiniMax-H3 / MiniMax-H3-Image | https://huggingface.co/sfumato-ai/MiniMax-H3-INT4 、https://huggingface.co/Comfy-Org/MiniMax-H3 | MiniMax-H3 Community License + MiniMax-H3-Image License；Qwen3-VL 部分 Apache-2.0 |
 | Qwen3-VL 32B 文本编码器 | `sfumato-ai/MiniMax-H3-INT4` / `Comfy-Org/MiniMax-H3` | Qwen3-VL Apache-2.0 + MiniMax-H3 条款 |
 | Ostris H3 Image VAE | https://huggingface.co/ostris/ostris_h3_image_vae | license=other，见仓库 README |
+| H3-Image Reference Fidelity LoRA | https://huggingface.co/banyenbkk/H3_Image_Reference_Fidelity | MiniMax-H3-Image Community License（对外提供托管服务，或年收入超过 100 万美元，需要 MiniMax 书面授权） |
 | Pika H3 Flex / Turbo LoRA | https://huggingface.co/Pika-Labs/Pika-H3-Flex 、https://huggingface.co/Pika-Labs/Pika-H3-Flex-Turbo-LoRA | license=other，见上游仓库/License；Comfy-Org 镜像同源 |
 | AnyFlow2 H3 LoRAs | https://huggingface.co/sfumato-ai/AnyFlow2-H3-safetensors | Apache-2.0 |
 | 3D Latent Upscaler | https://huggingface.co/LBH-123-AI/Minimax_h3_latent_Upscaler | Apache-2.0 |
