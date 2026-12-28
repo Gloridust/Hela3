@@ -113,6 +113,14 @@ def smooth(values, sigma):
     return np.convolve(pad, k / k.sum(), "valid")
 
 
+def visibility(areas):
+    """0-1 per frame: how much of the new face to paste. 0 while the head is turned away, with a short fade."""
+    seen = [a for a in areas if a]
+    usual = np.median(seen) if seen else 1
+    v = np.clip((np.asarray(areas, float) / usual - 0.02) / 0.06, 0, 1)  # the mask itself already follows a face that turns away
+    return [round(float(x), 3) for x in np.convolve(np.pad(v, 1, mode="edge"), [0.25, 0.5, 0.25], "valid")]
+
+
 def cut(args):
     seg = Segmenter(args.model)
     work = Path(args.work)
@@ -203,7 +211,7 @@ def cut(args):
         p.stdin.close()
         if p.wait():
             sys.exit("writing the close-up failed")
-    (work / "track.json").write_text(json.dumps({
+    (work / "track.json").write_text(json.dumps({"visible": visibility([int(r.sum()) for r in regions]),
         "start": args.start, "frames": len(frames), "size": size, "best": int(np.argmax(front)),
         "box": [[float(cx[i]), float(cy[i] - 0.04 * fh[i]), float(CLOSE_UP * fh[i])] for i in range(len(frames))]}))
     print(f"face_track: {len(frames)} frames, face seen in {len(seen)} of {looked} checked, face height {fh.min():.0f}-{fh.max():.0f}px of {H}, "
@@ -248,7 +256,7 @@ def paste(args):
             table = np.clip(np.arange(256)[:, None] + args.skin * tone + 0.5, 0, 255).astype(np.uint8)
             new = cv2.cvtColor(cv2.LUT(lab, table[:, None]), cv2.COLOR_LAB2BGR)
         inner = int(0.05 * size / CLOSE_UP)
-        soft = cv2.GaussianBlur(cv2.erode(soft, np.ones((inner, inner), np.uint8)), (0, 0), max(1.0, inner * 0.7))
+        soft = t.get("visible", [1] * n)[i] * cv2.GaussianBlur(cv2.erode(soft, np.ones((inner, inner), np.uint8)), (0, 0), max(1.0, inner * 0.7))
         k = side / size
         # Only the square around the face changes; everything else is copied as it is.
         x0, y0 = max(0, int(x - side / 2) - 2), max(0, int(y - side / 2) - 2)

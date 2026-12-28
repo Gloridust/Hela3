@@ -46,6 +46,7 @@ LORA_CHAR_SWAP = "h3_character_swap_v1.5.safetensors"
 LORA_REALISM = tela_engines.LORA_REALISM
 LORA_TIKTOK = "ig_tiktok_aesthetic_h3_lora_v2_500.safetensors"
 LORA_HANDHELD = "handheld_h3_100.safetensors"
+NO_WRITER = "没有可用的语言模型，改用内置模板，效果会差一些，长视频可能换不掉人。装上推荐的模型：hela3 llm"
 LATENT_UPSCALER = "minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors"
 CONTROLNET = "minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors"
 
@@ -689,6 +690,7 @@ def main():
         out = (OUT_ROOT / stem).with_suffix(".mp4")
     out.parent.mkdir(parents=True, exist_ok=True)
 
+    originals = list(photos)
     if args.photo_cutout:
         if args.mode != "swap":
             sys.exit("--photo-cutout only applies to --mode swap")
@@ -951,6 +953,12 @@ def main():
                             str(video), str(work / "performer.mp4"), "--frames", str(frames)], stage="performer")
 
             helper = ThreadPoolExecutor(1)  # cutting out the performer takes longest: start it before looking at the photo
+            if engine == "mt2" and not (args.prompt or args.prompt_file or args.subject_details or args.dry_run):
+                # Without a description, a clip of 10 seconds or more outweighs the photo and the old person stays.
+                print("[describe] looking at the photo", flush=True)
+                found = [prompt_expand.describe(p, release_after=p is originals[-1]) for p in originals]
+                args.subject_details = [d and d[0] for d in found] if group else found[0] and found[0][0]
+                print(f"[describe] {args.subject_details if any(found) else NO_WRITER}", flush=True)
             cutting = helper.submit(cut_performer) if engine in ("ref", "ref-v2") and args.plain_motion else None
             if engine == "ref-v2":
                 if args.match_framing:
@@ -965,7 +973,7 @@ def main():
                     args.subject_details, args.scene_details = prompt_expand.describe(photos[0]) or (None, None)
                     if scene_photo:
                         args.scene_details = None
-                    print(f"[describe] {args.subject_details or '没有可用的语言模型，改用内置模板，效果会差一些。装上推荐的模型：hela3 llm'} | {args.scene_details or '-'}", flush=True)
+                    print(f"[describe] {args.subject_details or NO_WRITER} | {args.scene_details or '-'}", flush=True)
                     if auto_plain and not args.scene_details:
                         args.plain_motion = True  # nothing but the photo names the place: keep the clip's own out of sight
             if engine in ("ref", "ref-v2") and args.plain_motion:

@@ -446,6 +446,9 @@ class PromptExpansion(unittest.TestCase):
                 mock.patch.object(pe, "release", lambda: None):
             who, where = pe.describe("x.png")
         prompt = load("tela_engines").motion_v2_prompt(True, False, who, "", where)
+        group = load("tela_engines").group_swap_prompt(True, ["the man", "the woman"], [who, None])
+        self.assertIn("<Subject 1> is the woman with short black hair", group)
+        self.assertIn("<Subject 2> is the person or character, shown in <Picture 2>.", group)
         self.assertIn("<Subject 1> is the woman with short black hair", prompt)
         self.assertIn("colors and light: plain grey wall in soft light.", prompt)
 

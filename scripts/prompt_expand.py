@@ -193,13 +193,13 @@ def chat(system, user, pics, timeout, limit, temperature):
 
 DESCRIBE = ("You describe one photo so that a video model can redraw the person and the place. Answer in English with exactly two lines, facts "
             "only, nothing about pose, expression, gaze, camera, mood or quality, no guesses about parts outside the picture:\n"
-            "PERSON: one noun phrase of 25 to 45 words: apparent age group, gender presentation, hair colour, length and style, glasses, "
+            "PERSON: one noun phrase of 25 to 45 words for the person (or the animal or character): apparent age group, gender presentation, hair colour, length and style, glasses, "
             "jewellery or marks if present, then every visible garment with colour, cut and print\n"
             "PLACE: one noun phrase of 12 to 30 words: the kind of place behind the person, wall, floor, furniture and objects with "
             "their colours, and the light")
 
 
-def describe(photo, timeout=60):
+def describe(photo, timeout=60, release_after=True):
     """(person, place) as two noun phrases, or None without a language model. Keeps looks and place stable in motion transfer."""
     if (os.environ.get("HELA3_LLM") or "").lower() == "off":
         return None
@@ -217,7 +217,8 @@ def describe(photo, timeout=60):
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as e:
         print(f"[prompt] 没能描述照片：{e}", flush=True)
     finally:
-        release()
+        if release_after:
+            release()
     return None
 
 

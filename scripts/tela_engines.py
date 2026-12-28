@@ -68,10 +68,11 @@ overall_soundscape: {"Matches <Audio 1> verbatim with synchronized movement." if
 non_diegetic_music: N/A"""
 
 
-def group_swap_prompt(has_audio, hints):
+def group_swap_prompt(has_audio, hints, details=()):
     """Motion Transfer v2.0 with one picture per person: every subject names the character it replaces."""
     n = len(hints)
-    who = "\n".join(f"<Subject {i}> is the person or character shown in <Picture {i}>." for i in range(1, n + 1))
+    details = [*details, *[None] * n][:n]
+    who = "\n".join(f"<Subject {i}> is the {_details(d, 'person or character')}, shown in <Picture {i}>." for i, d in enumerate(details, 1))
     edit = " ".join(f"Replace {h} in <Video 1> with <Subject {i}>." for i, h in enumerate(hints, 1))
     keep = "\n".join(f"<Subject {i}>: attribute_transfer" for i in range(1, n + 1))
     acts = " ".join(f"<Subject {i}> takes the place of {h} and makes the same movements, gestures, head turns and expressions at "
@@ -348,7 +349,7 @@ def build(engine, args, *, tela, video, photo, scene, frames, size, guide, has_a
             for p in more_photos:
                 refs += ["--ref", f"{p}:0.92mp"]
             refs += ["--ref", str(video)]
-            prompt = (group_swap_prompt(has_audio, hint) if more_photos
+            prompt = (group_swap_prompt(has_audio, hint, details if isinstance(details, list) else ()) if more_photos
                       else motion_v2_prompt(has_audio, engine == "mt2", details, hint, args.scene_details))
         elif engine == "ref":
             if args.character_swap:

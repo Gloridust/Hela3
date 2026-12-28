@@ -40,7 +40,7 @@ RECIPES = {
                  "Relaxed candid portrait by a window in soft daylight, simple neutral clothes that fit the place."),
     "outfit": ((2, 2), "Edit picture 1: the person puts on the clothing shown in picture 2. Take only the clothing from picture 2, no person and "
                        "no place. The person, pose, framing, hands, expression, background and light of picture 1 stay identical.", ""),
-    "background": ((2, 2), "Edit picture 1: put its person or object into the place shown in picture 2. Face, hair, clothing, pose, framing and size "
+    "background": ((2, 2), "Edit picture 1: put its person or object into the place shown in picture 2. Where the edge of picture 1 cuts through an arm, shoulder or object, complete that part naturally. Face, hair, clothing, pose, framing and size "
                            "in the picture stay the same; the light on the subject matches the new place.", ""),
 }
 
