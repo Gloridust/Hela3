@@ -400,6 +400,22 @@ class FaceTrack(unittest.TestCase):
         self.assertEqual((seen[0], seen[4], seen[-1]), (1.0, 0.0, 1.0))
         self.assertEqual(load("face_track").visibility([100] * 5 + [0] * 5)[-1], 0.0)
 
+    def test_both_helpers_read_a_clip(self):
+        """person_only.py and face_track.py share their workers; both have to get through a real clip (here one without a person)."""
+        try:
+            import cv2  # noqa: F401
+            import mediapipe  # noqa: F401
+        except ImportError:
+            self.skipTest("needs opencv and mediapipe")
+        scripts, model = REPO / "scripts", str(REPO / "scripts/models/selfie_multi.tflite")
+        with tempfile.TemporaryDirectory() as d:
+            clip = f"{d}/clip.mp4"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x480:r=24:d=0.5", "-pix_fmt", "yuv420p", clip], check=True)
+            for cmd in (["person_only.py", clip, f"{d}/out.mp4", "--frames", "9"], ["face_track.py", "cut", clip, d, "--frames", "9", "--model", model]):
+                done = subprocess.run([sys.executable, str(scripts / cmd[0]), *cmd[1:]], capture_output=True, text=True)
+                self.assertNotIn("Traceback", done.stderr)
+                self.assertIn(done.returncode, (0, 2))
+
 
 class PromptExpansion(unittest.TestCase):
     answer = {"PICTURE 1": "A woman with round glasses", "KEEP 1": "face and hair must stay the same", "PICTURE 2": "the green jacket with a fox patch.",

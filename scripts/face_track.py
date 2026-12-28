@@ -104,13 +104,22 @@ class Heading:
 
 
 def start_worker(model):
-    global WORKER, HEADING
+    global WORKER
     WORKER = Segmenter(model)
+
+
+def run_worker(img):
+    return WORKER(img)
+
+
+def start_head_worker(model):
+    global HEADING
+    start_worker(model)
     pose = Path(__file__).resolve().parent / "models/pose_landmarker_full.task"
     HEADING = Heading(pose) if pose.is_file() else None
 
 
-def run_worker(pair):
+def run_head_worker(pair):
     head, body = pair
     return WORKER(head), HEADING and HEADING(body)
 
@@ -197,10 +206,10 @@ def cut(args):
     crops = [square(frames[i], cx[i], cy[i] - 0.04 * fh[i], CLOSE_UP * fh[i], size)[0] for i in range(len(frames))]
     small = [cv2.resize(c, (256, 256), interpolation=cv2.INTER_AREA) for c in crops]  # the model's own resolution
     with ProcessPoolExecutor(max(2, min(12, (os.cpu_count() or 4) - 4)), mp_context=multiprocessing.get_context("spawn"),
-                             initializer=start_worker, initargs=(args.model,)) as pool:
+                             initializer=start_head_worker, initargs=(args.model,)) as pool:
         # Head and torso, five face heights wide: enough for the pose model, and nobody else in the frame gets in.
         bodies = (square(frames[i], cx[i], cy[i] + 1.2 * fh[i], 5 * fh[i], 384)[0] for i in range(len(frames)))
-        classes, headings = zip(*pool.map(run_worker, zip(small, bodies), chunksize=4))
+        classes, headings = zip(*pool.map(run_head_worker, zip(small, bodies), chunksize=4))
     regions, front = [], []
     for crop, cm in zip(crops, classes):
         crop_out.stdin.write(crop.tobytes())
