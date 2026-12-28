@@ -383,7 +383,7 @@ class Create(unittest.TestCase):
 
 
 class PromptExpansion(unittest.TestCase):
-    answer = {"PICTURE 1": "A woman with round glasses", "KEEP 1": "face and hair", "PICTURE 2": "the green jacket with a fox patch.",
+    answer = {"PICTURE 1": "A woman with round glasses", "KEEP 1": "face and hair must stay the same", "PICTURE 2": "the green jacket with a fox patch.",
               "KEEP 2": "color", "TARGET": "The target image shows " + "word " * 40, "FINISH": "Soft light.", "SUMMARY": "She walks.",
               "SHOT": "[Shot 1] " + "word " * 40 + "end. She stops. She stops.", "SOUNDSCAPE": "Wind.", "ASPECT_RATIO": "3:4"}
 
@@ -398,6 +398,7 @@ class PromptExpansion(unittest.TestCase):
             for part in ("woman with round glasses in <Picture 1>", "<Subject 2>", "jacket with a fox patch in <Picture 2>"):
                 self.assertIn(part, prompt)
             self.assertEqual(ratio, "3:4")
+            self.assertNotIn("must stay", prompt)
         self.assertEqual((prompt.count("[Shot 1] word"), prompt.count("She stops.")), (1, 1))
         self.assertTrue(prompt.endswith("non_diegetic_music:\nN/A"))
         for bad in ({k: v for k, v in self.answer.items() if k != "PICTURE 2"}, {**self.answer, "SHOT": "too short"},

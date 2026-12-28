@@ -290,7 +290,7 @@ mp.Image(image_format=mp.ImageFormat.SRGB, data=np.zeros((8, 8, 3), np.uint8))'
 }
 
 setup_llm() { # conda_channel. Ollama from conda-forge (GitHub is unusable here), the model from Ollama's registry
-  local model="${HELA3_LLM_MODEL:-qwen3-vl:8b-instruct}" i
+  local model="${HELA3_LLM_MODEL:-ornith-1.5:9b}" i
   # The cuda_129 build: the cuda_134 one needs a newer driver than AutoDL has ("unsupported toolchain").
   if [ ! -x "$LLM_DIR/env/bin/ollama" ]; then
     export CONDA_PKGS_DIRS="$HELA3_BASE/cache/conda-pkgs"

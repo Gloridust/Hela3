@@ -29,9 +29,10 @@ LOADED = {}  # the Ollama model this process used
 PHOTO = "natural unretouched skin with visible pores, real fabric and material texture, believable natural light, no plastic sheen"
 
 COMMON = f"""Rules for every answer:
-- The request may be in any language. Answer in English. Keep every fact the user gave: subject, number, age, colour, action, place, style, words to be shown.
+- The request may be in any language. Answer in English only, except for words that are shown or spoken. Keep every fact the user gave: subject, number, age, colour, action, place, style, words to be shown.
 - Fill in what is missing with concrete, visible, physically plausible detail that fits the request. Never contradict it: rain means no sunshine.
 - Unless the user asks for another style (anime, 3D, painting, ...), it is a real photograph or live-action footage: {PHOTO}. If the user asks for another style, follow that style and leave the photographic wording out.
+- Clothes and accessories taken from a picture are already worn or held from the start; nobody puts them on, unless the request says so.
 - Never invent text, captions, signs, logos, watermarks or brand names. Text the user asks for goes in double quotes, unchanged.
 - Never add people, animals or speech that the request does not mention. Never guess names or ethnicity. Never repeat a sentence.
 - aspect_ratio is one of {', '.join(RATIOS)}: vertical for one standing person, a tall object or a phone video, horizontal for landscapes, groups and movement to the side, otherwise 4:5, 1:1 or 4:3.
@@ -171,6 +172,7 @@ def parse(kind, text, n_images, request=""):
                    data.get(k, ""), flags=re.I) for k in KEYS[kind]}
     for k, v in f.items():  # small models sometimes loop
         f[k] = " ".join(dict.fromkeys(re.split(r"(?<=[.!?]) (?=[A-Z<\[])", v)))
+        f[k] = re.sub(r"^\d+:\d+[.,:]? ", "", f[k])
     main = {"t2i": "prompt", "edit": "target"}.get(kind, "shot")
     if len(f[main].split()) < 35:
         raise ValueError("the description is too short")
@@ -180,6 +182,7 @@ def parse(kind, text, n_images, request=""):
             what, keep = (data.get(f"{k} {i}", "").strip(" .,<>") for k in ("picture", "keep"))
             what = re.sub(r"^(the )?(\.\.\.|…) *", "", what, flags=re.I)
             what = re.sub(r"^(the )?<?subject \d+>?( is|:)? ", "", what, flags=re.I)
+            keep = re.sub(r",? *(all )?\b(must|should|to)? *(stay|remain|stays|remains|be kept|are kept|kept)\b.*$", "", keep, flags=re.I).strip(" .,")
             if len(what.split()) < 3:
                 raise ValueError(f"picture {i} is not described")
             subjects.append((re.sub(r"^(The|A|An|a|an) ", "the ", what), keep or "color, shape, material and details"))
@@ -272,7 +275,7 @@ def expand(kind, request, images=(), seconds=5.0, aspect=None, mode="auto"):
                         break  # nothing is listening
             release()
             if done["by"] == "template":
-                print("[prompt] 没有可用的语言模型，改用内置模板，效果会差一些。推荐：ollama pull qwen3-vl:8b-instruct", flush=True)
+                print("[prompt] 没有可用的语言模型，改用内置模板，效果会差一些。推荐：ollama pull ornith-1.5:9b", flush=True)
     if kind == "i2v" and not re.match(r"(For the target video|How the reference pictures)", done["prompt"]):
         done["prompt"] = frame_line(seconds, len(images) > 1) + done["prompt"]
     return done
