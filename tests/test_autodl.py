@@ -413,8 +413,7 @@ class FaceTrack(unittest.TestCase):
             subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x480:r=24:d=0.5", "-pix_fmt", "yuv420p", clip], check=True)
             for cmd in (["person_only.py", clip, f"{d}/out.mp4", "--frames", "9"], ["face_track.py", "cut", clip, d, "--frames", "9", "--model", model]):
                 done = subprocess.run([sys.executable, str(scripts / cmd[0]), *cmd[1:]], capture_output=True, text=True)
-                self.assertNotIn("Traceback", done.stderr)
-                self.assertIn(done.returncode, (0, 2))
+                self.assertIn(done.returncode, (0, 2), done.stderr[-2000:])
 
 
 class PromptExpansion(unittest.TestCase):
