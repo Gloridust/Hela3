@@ -25,15 +25,19 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import hw_profile
-import tela_engines
+import hw_profile  # noqa: E402
+import prompt_expand  # noqa: E402
+import tela_engines  # noqa: E402
+import tela_image  # noqa: E402
 import tela_modules  # noqa: E402
+import tela_video  # noqa: E402
 
 HOST = os.environ.get("TELA_WEBUI_HOST", "127.0.0.1")
 PORT = int(os.environ.get("TELA_WEBUI_PORT", "8771"))
 SERVE_URL = os.environ.get("TELA_SERVE_URL", "http://127.0.0.1:8770")
 TELA_MOTION = os.environ.get("TELA_MOTION", os.path.expanduser("~/.local/bin/tela-motion"))
 TELA_IMAGE = os.environ.get("TELA_IMAGE", os.path.expanduser("~/.local/bin/tela-image"))
+TELA_VIDEO = os.environ.get("TELA_VIDEO", os.path.expanduser("~/.local/bin/tela-video"))
 COMFYUI_URL = os.environ.get("COMFYUI_URL", "http://127.0.0.1:8188")
 COMFYUI_CTL = os.environ.get("COMFYUI_CTL", os.path.expanduser("~/bin/comfyui-h3.sh"))
 POSE_SCRIPT = Path(__file__).with_name("extract_pose.py")
@@ -467,15 +471,30 @@ def build_motion_cmd(job, out_path, pose_video=None):
     return cmd
 
 
+CREATE_MODES = {"t2v": (0, 0), "i2v": (1, 2), "r2v": (1, tela_video.MAX_IMAGES["r2v"])}  # number of pictures
+
+
+def build_create_cmd(job, out_path):
+    """Text, first frame or reference pictures to video (tela_video.py)."""
+    p = job["params"]
+    cmd = [TELA_VIDEO, "--mode", p["mode"], "--prompt", p["prompt"], "--seconds", f"{p['seconds']:g}", "--aspect", p["aspect"],
+           "--look", p["look"], "--expand", "auto" if p["expand"] else "off", "--upscale", p.get("upscale") or "none", "--seed", str(p["seed"])]
+    for ph in p["photos"]:
+        cmd += ["--image", ph["path"]]
+    if p.get("size"):
+        cmd += ["--size", p["size"]]
+    cmd += ["--silent"] if p.get("silent") else []
+    cmd += ["--phone"] if p.get("phone") else []
+    return cmd + ["--vram-budget", VRAM_BUDGET, "--out", str(out_path)]
+
+
 def build_image_cmd(job, out_path):
     p = job["params"]
-    cmd = [TELA_IMAGE, "--recipe", p.get("preset") or "free",
-           "--size", p.get("size") or "1024x1024",
-           "--seed", str(int(p.get("seed", 1489))),
-           "--vram-budget", VRAM_BUDGET, "--out", str(out_path)]
-    look = p.get("look") or ("real" if p.get("realism") else "natural")
-    if look != "natural":
-        cmd += ["--look", look]
+    cmd = [TELA_IMAGE, "--recipe", p.get("preset") or "auto", "--look", p.get("look") or "auto", "--aspect", p.get("aspect") or "auto",
+           "--quality", p.get("quality") or "hd", "--expand", "auto" if p.get("expand", True) else "off",
+           "--seed", str(int(p.get("seed", 1489))), "--vram-budget", VRAM_BUDGET, "--out", str(out_path)]
+    if p.get("size"):
+        cmd += ["--size", p["size"]]
     if p.get("prompt"):
         cmd += ["--prompt", p["prompt"]]
     for ref in p.get("refs") or []:
@@ -580,7 +599,7 @@ def run_job(job_id):
     if kind == "image":
         out_path = out_dir / f"image-{p.get('preset') or 'free'}-{int(p.get('seed', 1489))}.png"
     else:
-        video_stem = safe_name(Path(p["video"]["name"]).stem, "video") if p.get("video") else "photo"
+        video_stem = safe_name(Path(p["video"]["name"]).stem, "video") if p.get("video") else safe_name(Path(p["photos"][0]["name"]).stem, "photo") if p.get("photos") else "text"
         mode_tag = {"swap": "swap", "motion": "motion", "two-pass": "2pass",
                     "outfit": "outfit", "background": "background", "face": "face", "upscale": "2x"}.get(p["mode"], p["mode"])
         out_path = out_dir / f"{video_stem}-{mode_tag}.mp4"
@@ -603,7 +622,7 @@ def run_job(job_id):
         if kind == "image":
             update_job(job_id, save=True, stage="生图中")
             cmd = build_image_cmd(job, out_path)
-            stage_map = {"[image]": "生图中"}
+            stage_map = {"[prompt]": "撰写提示词中", "[image]": "生图中"}
             rc = stream_process(job_id, cmd, env, stage_map)
             if rc == 130:
                 update_job(job_id, save=True, status="cancelled", stage="已取消", finished_at=now_iso())
@@ -613,6 +632,10 @@ def run_job(job_id):
             if not out_path.exists():
                 raise RuntimeError("任务结束但没有找到输出图片")
             outputs = [{"name": out_path.name, "label": "图片", "size": out_path.stat().st_size}]
+            small = out_path.with_name(out_path.stem + "-view.jpg")  # the original is 20 MB and more, too slow to show over a tunnel
+            if subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(out_path), "-vf", "scale='min(1600,iw)':'min(1600,ih)':"
+                               "force_original_aspect_ratio=decrease:flags=lanczos", "-q:v", "2", str(small)]).returncode == 0:
+                outputs[0]["view"] = small.name
             update_job(job_id, save=True, status="done", stage="完成", finished_at=now_iso(), outputs=outputs,
                        progress=100, progress_text="")
             return
@@ -655,8 +678,9 @@ def run_job(job_id):
         else:
             update_job(job_id, save=True, stage="推理中")
 
-        cmd = build_motion_cmd(job, out_path, pose_video=pose_video)
+        cmd = build_create_cmd(job, out_path) if p["mode"] in CREATE_MODES else build_motion_cmd(job, out_path, pose_video=pose_video)
         stage_map = {
+            "[prompt]": "撰写提示词中", "[create]": "生成视频中",
             "[pass1]": "一采换人中", "[pass2]": "二采精修中",
             "[motion]": "动作迁移推理中", "[motion-pose]": "提取动作骨架中",
             "[motion-split]": "动作迁移推理中", "[motion-stitch]": "动作迁移推理中",
@@ -891,7 +915,7 @@ class Handler(BaseHTTPRequestHandler):
             if m:
                 j = find_job(m.group(1))
                 name = urllib.parse.unquote(m.group(2))
-                if not j or name not in {o["name"] for o in j.get("outputs", [])}:
+                if not j or name not in {o.get(k) for o in j.get("outputs", []) for k in ("name", "view")}:
                     self.send_error_json(404, "成片不存在")
                     return
                 p = OUT_ROOT / j["id"] / safe_name(name)
@@ -1073,8 +1097,11 @@ class Handler(BaseHTTPRequestHandler):
             self.handle_create_image_job(body)
             return
         mode = body.get("mode", "swap")
+        if mode in CREATE_MODES:
+            self.handle_create_video_job(body, mode)
+            return
         if mode not in ("swap", "motion", "face", "upscale", "two-pass", "outfit", "background"):
-            self.send_error_json(400, "mode 必须是 swap / motion / face / upscale")
+            self.send_error_json(400, "mode 必须是 t2v / i2v / r2v / motion / swap / face / upscale")
             return
         raw_photos = body.get("photos") or []
         if not isinstance(raw_photos, list):
@@ -1242,90 +1269,118 @@ class Handler(BaseHTTPRequestHandler):
         }
         self.send_json(enqueue_job(p))
 
-    def handle_create_image_job(self, body):
-        mode = body.get("mode") or "t2i"
-        if mode not in ("t2i", "ref"):
-            self.send_error_json(400, "图片 mode 必须是 t2i 或 ref")
-            return
-        preset = body.get("preset") or ("t2i" if mode == "t2i" else "free")
-        if mode == "t2i":
-            preset = "t2i"
-        elif preset not in ("portrait", "outfit", "background", "free"):
-            self.send_error_json(400, "图片 preset 无效")
-            return
-        raw_refs = body.get("refs") or []
-        if not isinstance(raw_refs, list):
-            self.send_error_json(400, "refs 必须是数组")
-            return
-        refs = []
-        for rid in raw_refs:
-            meta = upload_meta(rid)
+    def pictures(self, items):
+        """Uploads named by a list of ids or {"upload_id": id}; None (and an error reply) when one is not usable."""
+        found = []
+        for item in items if isinstance(items, list) else [None]:
+            meta = upload_meta(item.get("upload_id") if isinstance(item, dict) else item)
             if not meta or meta.get("kind") != "photo":
-                self.send_error_json(400, "参考图上传无效")
-                return
-            refs.append({"upload_id": meta["id"], "name": meta["name"], "path": meta["path"]})
-        if mode == "t2i":
-            if refs:
-                self.send_error_json(400, "文生图不需要参考图")
-                return
-        else:
-            need = {"portrait": (1, 1), "outfit": (2, 2), "background": (2, 2), "free": (1, 4)}[preset]
-            if not (need[0] <= len(refs) <= need[1]):
-                msg = {"portrait": "角色写真/迁移需要 1 张人物照",
-                       "outfit": "人物换装需要 2 张参考图：人物照 + 服装参考",
-                       "background": "背景替换需要 2 张参考图：主体/人物照 + 背景参考",
-                       "free": "自由多图需要 1–4 张参考图"}[preset]
-                self.send_error_json(400, msg)
-                return
-        prompt = str(body.get("prompt") or "").strip()[:8000]
-        if not prompt:
-            self.send_error_json(400, "请填写提示词")
-            return
-        size = str(body.get("size") or "1024x1024").strip().lower()
-        m = re.fullmatch(r"(\d{3,4})x(\d{3,4})", size)
-        if not m:
-            self.send_error_json(400, "size 格式应为 WxH，例如 1024x1536")
-            return
-        w, h = int(m.group(1)), int(m.group(2))
-        if w % 32 or h % 32 or not (256 <= w <= 4736 and 256 <= h <= 4736) or w * h > 17_000_000:
-            self.send_error_json(400, "尺寸需为 32 的倍数，256–4736 且不超过约 16MP")
-            return
+                self.send_error_json(400, "图片上传无效")
+                return None
+            found.append({"upload_id": meta["id"], "name": meta["name"], "path": meta["path"], "hint": ""})
+        return found
+
+    def common_create_fields(self, body, looks):
+        """prompt, aspect, look, seed and expand, shared by picture and video creation; None after an error reply."""
         try:
             seed = int(body.get("seed", 1489))
-        except Exception:
+        except (TypeError, ValueError):
             self.send_error_json(400, "seed 必须是整数")
+            return None
+        aspect, look = str(body.get("aspect") or "auto"), str(body.get("look") or "auto")
+        if aspect not in ("auto", *prompt_expand.RATIOS):
+            self.send_error_json(400, "aspect 必须是 auto 或 " + " / ".join(prompt_expand.RATIOS))
+            return None
+        if look not in looks:
+            self.send_error_json(400, "look 必须是 " + " / ".join(looks))
+            return None
+        return {"prompt": str(body.get("prompt") or "").strip()[:8000], "aspect": aspect, "look": look, "seed": seed,
+                "expand": bool(body.get("expand", True))}
+
+    def handle_create_video_job(self, body, mode):
+        p = self.common_create_fields(body, ("auto", "real", "natural"))
+        photos = self.pictures(body.get("photos") or []) if p else None
+        if photos is None:
             return
-        look = str(body.get("look") or "").strip()
-        if not look:
-            look = "real" if body.get("realism", False) else "natural"
-        if look not in ("natural", "real", "tiktok"):
-            self.send_error_json(400, "图片质感 look 必须是 natural / real / tiktok")
+        low, high = CREATE_MODES[mode]
+        if not low <= len(photos) <= high:
+            self.send_error_json(400, {"t2v": "文字生成视频不需要图片", "i2v": "图片生成视频需要 1 张首帧图（可再加 1 张尾帧图）",
+                                       "r2v": f"参考生成视频需要 1–{high} 张参考图"}[mode])
             return
-        p = {
-            "kind": "image", "mode": mode, "preset": preset, "refs": refs,
-            "prompt": prompt, "size": f"{w}x{h}", "seed": seed,
-            "look": look, "realism": look != "natural",
-        }
-        self.send_json(enqueue_job(p))
+        if not p["prompt"]:
+            self.send_error_json(400, "请用一句话说明视频里发生什么")
+            return
+        try:
+            seconds = float(body.get("seconds", 5))
+        except (TypeError, ValueError):
+            seconds = 0
+        if not 2 <= seconds <= tela_video.MAX_SECONDS:
+            self.send_error_json(400, f"seconds 需在 2–{tela_video.MAX_SECONDS} 之间")
+            return
+        size = str(body.get("size") or "").strip().lower()
+        if size and not re.fullmatch(r"(0\.\d+|1(\.\d+)?)mp|\d{3,4}x\d{3,4}", size):
+            self.send_error_json(400, "size 格式应为 0.90mp 或 1280x736")
+            return
+        upscale = str(body.get("upscale", "relayvsr" if "relayvsr" in ready_upscalers() else "none")) or "none"
+        if upscale != "none" and upscale not in ready_upscalers():
+            self.send_error_json(400, "超分模型还没下载：python3 download_models.py upscale --yes")
+            return
+        if not tela_video.ready():
+            self.send_error_json(400, "视频模型还没下载：python3 download_models.py best --yes")
+            return
+        self.send_json(enqueue_job({**p, "kind": "video", "mode": mode, "photos": photos, "video": None, "seconds": seconds, "size": size,
+                                    "upscale": "" if upscale == "none" else upscale, "phone": bool(body.get("phone", False)),
+                                    "silent": bool(body.get("silent", False))}))
+
+    def handle_create_image_job(self, body):
+        p = self.common_create_fields(body, ("auto", "real", "natural", "tiktok"))
+        refs = self.pictures(body.get("refs") or []) if p else None
+        if refs is None:
+            return
+        preset = body.get("preset") or ("free" if refs else "t2i")
+        limits = {"t2i": (0, 0), "free": (1, tela_image.MAX_REFS), **{k: v[0] for k, v in tela_image.RECIPES.items()}}
+        if preset not in limits:
+            self.send_error_json(400, "图片 preset 必须是 " + " / ".join(limits))
+            return
+        low, high = limits[preset]
+        if not low <= len(refs) <= high:
+            self.send_error_json(400, {"t2i": "文生图不需要参考图", "portrait": "写真需要 1 张人物照", "outfit": "换装需要 2 张图：人物照 + 服装图",
+                                       "background": "换背景需要 2 张图：主体照片 + 背景图", "free": f"需要 1–{high} 张参考图"}[preset])
+            return
+        if not p["prompt"] and preset in ("t2i", "free"):
+            self.send_error_json(400, "请用一句话描述想要的画面")
+            return
+        quality = body.get("quality") or "hd"
+        if quality not in tela_image.QUALITY:
+            self.send_error_json(400, "quality 必须是 hd 或 fast")
+            return
+        size = str(body.get("size") or "").strip().lower()
+        if size:
+            m = re.fullmatch(r"(\d{3,4})x(\d{3,4})", size)
+            w, h = (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+            if not m or w % 32 or h % 32 or min(w, h) < 256 or max(w, h) > tela_image.MAX_SIDE or w * h > 17_000_000:
+                self.send_error_json(400, f"size 格式为 WxH：32 的倍数，每边 256–{tela_image.MAX_SIDE}，总共不超过约 1700 万像素")
+                return
+        self.send_json(enqueue_job({**p, "kind": "image", "mode": "ref" if refs else "t2i", "preset": preset, "refs": refs,
+                                    "quality": quality, "size": size}))
 
 
 def job_summary(job):
     p = job.get("params") or {}
+    looks = {"real": "真人实拍", "tiktok": "手机随手拍", "natural": "自然"}
+    said = (p.get("prompt") or "").replace("\n", " ")
+    said = said[:60] + ("…" if len(said) > 60 else "")
+    shape = p.get("size") or ("" if p.get("aspect", "auto") == "auto" else p["aspect"])
     if (p.get("kind") or "video") == "image":
-        mode_txt = "文生图" if p.get("mode") == "t2i" else "参考图"
-        preset_txt = {"t2i": "T2I", "portrait": "角色写真/迁移", "outfit": "人物换装",
-                      "background": "背景替换", "free": "自由多图"}.get(p.get("preset"), p.get("preset") or "")
-        bits = [f"图片 · {preset_txt or mode_txt}"]
-        if p.get("refs"):
-            bits.append("参考图: " + " + ".join(r.get("name", "?") for r in p["refs"]))
-        if p.get("size"):
-            bits.append(f"尺寸: {p['size']}")
-        if p.get("seed") is not None:
-            bits.append(f"种子: {p['seed']}")
-        look = p.get("look") or ("real" if p.get("realism") else "natural")
-        if look != "natural":
-            bits.append({"real": "质感: 真人实拍", "tiktok": "质感: 手机随手拍"}.get(look, f"质感: {look}"))
-        return " · ".join(bits)
+        name = {"t2i": "文生图", "portrait": "写真", "outfit": "换装", "background": "换背景"}.get(p.get("preset"), "参考图生图")
+        bits = [f"图片 · {name}", said, " + ".join(r.get("name", "?") for r in p.get("refs") or []), shape,
+                "快速" if p.get("quality") == "fast" else "", looks.get(p.get("look"), "")]
+        return " · ".join(b for b in bits if b)
+    if p.get("mode") in CREATE_MODES:
+        name = {"t2v": "文字生成视频", "i2v": "图片生成视频", "r2v": "参考生成视频"}[p["mode"]]
+        bits = [name, said, " + ".join(ph.get("name", "?") for ph in p.get("photos") or []), f"{p.get('seconds', 5):g} 秒", shape,
+                "2 倍超分" if p.get("upscale") else "", "手机质感 1080p" if p.get("phone") else "", looks.get(p.get("look"), "")]
+        return " · ".join(b for b in bits if b)
     photo_names = [ph.get("name", "?") for ph in p.get("photos", [])]
     photos_txt = " + ".join(photo_names) if len(photo_names) <= 2 else f"{len(photo_names)} 张人物照"
     mode_txt = {"swap": "角色替换", "motion": "动作迁移", "face": "换脸", "upscale": "视频超分", "two-pass": "两阶段锁脸",

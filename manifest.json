@@ -190,6 +190,24 @@
       "modelscope": true
     },
     {
+      "id": "image-fidelity-lora",
+      "title": "H3-Image Reference Fidelity LoRA",
+      "groups": [
+        "best",
+        "core",
+        "image"
+      ],
+      "root": "tela",
+      "dest": "loras/H3_Image_Fidelity_E10.safetensors",
+      "repo": "banyenbkk/H3_Image_Reference_Fidelity",
+      "rev": "7672768a1e39058e2c93c28322a8f651ac321200",
+      "path": "H3_Image_Fidelity_E10.safetensors",
+      "size": 149192784,
+      "sha256": "4d4487dddc3b61f11765e963b6b24afafa8820a7de72bb08c2bcf7cea4ec3844",
+      "license": "See upstream repo",
+      "note": "used whenever tela-image gets reference pictures"
+    },
+    {
       "id": "realism-people-lora",
       "title": "MiniMax-H3 Realism People LoRA",
       "groups": [
