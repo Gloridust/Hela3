@@ -133,6 +133,7 @@ curl http://127.0.0.1:8771/v1/videos -F model=hela3-swap -F prompt= -F seconds=5
 
 - 默认只监听本机，不需要 key，`api_key` 随便填。
 - 设了 `HELA3_API_KEY` 之后，两套接口都要带 `Authorization: Bearer <key>`；返回的下载链接自带签名，不用再带 key。
+- 设置方法：`systemctl --user edit tela-webui`，写两行 `[Service]` 和 `Environment=HELA3_API_KEY=你的key`，再 `systemctl --user restart tela-webui`（先确认没有任务在跑）。
 - 没设 key 时，来自其他网页的调用和通过域名的访问会被拒绝。
 - key **只保护这两套接口**，不保护网页和 `/api/*`。要给别的机器用，请用反向代理只转发 `/v1/` 和 `/api/v3/`，并把对外地址写进 `HELA3_PUBLIC_URL`，下载链接才会正确。
 
