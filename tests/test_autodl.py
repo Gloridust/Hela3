@@ -422,6 +422,16 @@ class PromptExpansion(unittest.TestCase):
             self.assertEqual(pe.expand("r2v", text, ["x.png"]), {"prompt": text, "aspect_ratio": None, "by": "user"})
             self.assertEqual(pe.expand("t2i", "一只猫", mode="off")["prompt"], "一只猫")
 
+    def test_spoken_words_always_survive(self):
+        pe = load("prompt_expand")
+        line = "<d>[Chinese] 今天天气真好。</d>"
+        request = "她对着镜头说：“今天天气真好。”"
+        for shot in ("word " * 40, "word " * 40 + "she says 今天天气真好。", "word " * 40 + line):
+            prompt, _ = pe.parse("t2v", self.lines({"SHOT": shot}), 0, request)
+            self.assertEqual((prompt.count(line), prompt.count("今天天气真好")), (1, 1))
+        self.assertIn(line, pe.template("t2v", request, 0))
+        self.assertEqual(pe.spoken("招牌上写着“慢半拍”"), [])
+
     def test_drawn_styles_skip_the_photo_lora(self):
         pe = load("prompt_expand")
         self.assertFalse(pe.wants_photo_look("水彩插画风格的猫"))

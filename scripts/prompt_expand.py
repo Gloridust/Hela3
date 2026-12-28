@@ -40,6 +40,21 @@ COMMON = f"""Rules for every answer:
 SUBJECTS = "%PICTURES%"  # filled in with one PICTURE and one KEEP line per attached picture
 
 
+def spoken(request):
+    """Lines of dialogue in the request, in the form the model expects: 她说：“你好” -> <d>[Chinese] 你好</d>"""
+    said = re.findall(r"(?:[说喊问讲唱道]|台词|\b(?:says?|said|asks?|shouts?|sings?))\s*[:：,，]?\s*[\"“「『](.+?)[\"”」』]", request, re.I)
+    return [f"<d>[{'Japanese' if re.search('[ぁ-ヿ]', t) else 'Chinese' if re.search('[一-鿿]', t) else 'English'}] {t}</d>" for t in said]
+
+
+def with_speech(shot, request):
+    """Small models drop or translate the lines; whatever is missing is added at the end."""
+    for line in spoken(request):
+        if line not in shot:
+            words = line[line.index("]") + 2:-4]
+            shot = shot.replace(words, line, 1) if words in shot else f"{shot} Looking at the camera, the main person says in a natural, clear voice (S1): {line}"
+    return shot
+
+
 def subject_lines(n):
     return "\n".join(
         f"PICTURE {i}: the ... (12-30 words: 4-7 distinctive visible features of the person, garment, object or place that is taken from "
@@ -118,9 +133,8 @@ def ask(kind, request, images, seconds, aspect, timeout=180):
     note = [f"There are {len(images)} attached pictures: " + ", ".join(f"<Picture {i + 1}>" for i in range(len(images))) + "."] if images else []
     if kind in ("t2v", "i2v", "r2v"):
         note.append(f"Video duration: {seconds:g} seconds.")
-        if re.search(r"[\"“”「」『』]|\bsays?\b|说[:：]", request):
-            note.append('The user gave words to be spoken. In SHOT, write them exactly once, in the original language, in this form: '
-                        'The <who> with a <kind of> voice (S1) says: <d>[Chinese] exact words</d>')
+        for line in spoken(request):
+            note.append(f"In SHOT, at the moment the words are spoken, write exactly this once: The <who> with a <kind of> voice (S1) says: {line}")
     if aspect:
         note.append(f"The user chose the aspect ratio {aspect}; compose for it and return it.")
     user = "\n".join(note + [f"Request: {request}"])
@@ -147,7 +161,7 @@ def ask(kind, request, images, seconds, aspect, timeout=180):
     return r["message"]["content"], model
 
 
-def parse(kind, text, n_images):
+def parse(kind, text, n_images, request=""):
     """The labelled lines assembled into (prompt, ratio); raises ValueError when something the model needs is missing."""
     text = re.sub(r"<think>.*?</think>", "", text, flags=re.S)
     parts = re.split(r"(?m)^[\s*#-]*(PICTURE \d+|KEEP \d+|ASPECT_RATIO|" + "|".join(k.upper() for k in KEYS[kind]) + r")\**\s*:\**", text)
@@ -172,7 +186,7 @@ def parse(kind, text, n_images):
     names = [int(k) for v in f.values() for k in re.findall(r"<(?:Picture|Subject) (\d+)>", v)]
     if any(not 1 <= k <= n_images for k in names):
         raise ValueError("a picture is named that does not exist")
-    shot = "[Shot 1] " + re.sub(r"^\[Shot 1\]\s*", "", f.get("shot", ""))
+    shot = "[Shot 1] " + re.sub(r"^\[Shot 1\]\s*", "", with_speech(f.get("shot", ""), request))
     if kind == "t2i":
         prompt = f["prompt"]
     elif kind == "edit":
@@ -212,6 +226,9 @@ def template(kind, request, n_images):
                 + "Every person keeps exactly the same identity, facial features, hairstyle, glasses and marks, skin tone and body proportions; "
                   "every garment, object and place keeps its color, material, shape and details. Only what the request names changes; everything "
                   f"else stays identical to <Picture 1>. Natural contact and shadows, one light direction, {look}.")
+    if kind in ("t2v", "i2v", "r2v"):
+        for line in spoken(request):
+            request = re.sub("[\"“「『]" + re.escape(line[line.index("]") + 2:-4]) + "[\"”」』]", line, request)
     if kind in ("t2v", "i2v"):
         start = "The scene continues from <Picture 1>, keeping its people, clothing, objects, place and light unchanged. " if kind == "i2v" else ""
         return (f"integrated_multimodal_description: [Shot 1] {start}{request} One continuous shot with smooth, physically believable movement, {look}.\n\n"
@@ -245,7 +262,7 @@ def expand(kind, request, images=(), seconds=5.0, aspect=None, mode="auto"):
                     answer = ask(kind, request, images, seconds, aspect)
                     if answer is None:
                         break
-                    prompt, ratio = parse(kind, answer[0], len(images))
+                    prompt, ratio = parse(kind, answer[0], len(images), request)
                     done = {"prompt": prompt, "aspect_ratio": ratio, "by": answer[1]}
                     print(f"[time] prompt {time.time() - started:.1f}s", flush=True)
                     break
