@@ -231,7 +231,7 @@ class AutoEngine(unittest.TestCase):
 class LongClips(unittest.TestCase):
     def test_one_window_covers_clips_up_to_14_seconds(self):
         engines = load("tela_engines")
-        args = types.SimpleNamespace(spark="on", vram_budget="6gb", preview="off", ram_budget=None, subject_details="",
+        args = types.SimpleNamespace(spark="on", vram_budget="6gb", preview="off", ram_budget=None, subject_details="", scene_details=None,
                                      seed=1, tela_arg=[])
         def build(engine, frames=243):
             return engines.build(engine, args, tela="tela", video="v.mp4", photo="p.png", scene=None, frames=frames,
@@ -421,6 +421,21 @@ class PromptExpansion(unittest.TestCase):
                 if kind in ("edit", "r2v"):
                     self.assertTrue(all(f"<Picture {i + 1}>" in r["prompt"] for i in range(n)))
             self.assertTrue(pe.expand("i2v", "x", ["x.png"])["prompt"].startswith("For the target video"))
+
+    def test_photo_description(self):
+        pe = load("prompt_expand")
+        good = "**PERSON:** A woman with short black hair and thin glasses, wearing a white shirt.\nPLACE: a plain grey wall in soft light."
+        for answer, expected in ((good, True), ("A woman stands there.", False)):
+            with mock.patch.object(pe, "chat", lambda *a: (answer, "m")), mock.patch.object(pe, "picture", lambda p: ""), \
+                    mock.patch.object(pe, "release", lambda: None):
+                got = pe.describe("x.png")
+            self.assertEqual(bool(got), expected)
+        with mock.patch.object(pe, "chat", lambda *a: (good, "m")), mock.patch.object(pe, "picture", lambda p: ""), \
+                mock.patch.object(pe, "release", lambda: None):
+            who, where = pe.describe("x.png")
+        prompt = load("tela_engines").motion_v2_prompt(True, False, who, "", where)
+        self.assertIn("<Subject 1> is the woman with short black hair", prompt)
+        self.assertIn("colors and light: plain grey wall in soft light.", prompt)
 
     def test_recommended_model_goes_first(self):
         pe = load("prompt_expand")

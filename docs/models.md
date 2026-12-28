@@ -13,6 +13,7 @@
 | `scripts/models/selfie_multi.tflite` | 16 MB | [MediaPipe selfie_multiclass](https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite) |
 | `scripts/models/hand_landmarker.task` | 8 MB | [MediaPipe hand_landmarker](https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task) |
 | `scripts/models/selfie_segmenter.tflite` | 250 KB | [MediaPipe selfie_segmenter](https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite) |
+| `scripts/models/pose_landmarker_full.task` | 9 MB | [MediaPipe pose_landmarker_full](https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task) |
 
 ComfyUI 工作流、自写节点、预设、服务模板也都在仓库里，见 [comfyui.md](comfyui.md)。
 

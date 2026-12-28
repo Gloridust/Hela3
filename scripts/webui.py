@@ -789,7 +789,7 @@ def run_job(job_id):
             "[motion-split]": "动作迁移推理中", "[motion-stitch]": "动作迁移推理中",
             "[motion-face]": "人脸精修中",
             "[photo-cutout]": "人物抠图中", "[guide]": "准备参考视频中", "[swap-mt2]": "角色替换中",
-            "[motion-ref": "动作迁移推理中", "[performer]": "分离动作视频的人物中", "[face-photo]": "识别人脸中", "[face-track]": "跟踪视频人脸中", "[face-still]": "准备新脸中",
+            "[motion-ref": "动作迁移推理中", "[performer]": "分离动作视频的人物中", "[framing]": "对齐照片取景中", "[describe]": "描述照片中", "[face-photo]": "识别人脸中", "[face-track]": "跟踪视频人脸中", "[face-still]": "准备新脸中",
             "[face-repaint]": "换脸中", "[face-lora": "换脸中", "[face-head]": "换脸中", "[face-paste]": "贴回原视频中",
             "[upscale]": "2 倍超分中",
             "[swap]": "推理中", "[phone]": "手机质感后处理中",

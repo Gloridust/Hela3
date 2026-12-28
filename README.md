@@ -7,7 +7,7 @@ Hela3 把本机跑 **Tela MiniMax-H3**（`sfumato-ai/tela` v0.5.26）所需的�
 - 图片：文字生图 / 参考图生图 / 换装 / 换背景 / 人物写真，默认约 1600 万像素。做好的图可以直接拿去「图片生成」视频或动作迁移。
 - 进阶/旧版：视频两段锁脸、人物换装、背景替换仍保留在 `tela-motion` CLI 里；WebUI 展示从零生成、三条主线路和视频超分。WebUI 不展示 Sentinel7/h3 扩展包列表，只在高级设置里提供一个「成人向模块（一键启用）」开关。
 - 目标机器：Linux x86_64 + NVIDIA GPU，按显卡自动选参数（见 5.1），同一时间只跑一个 GPU 任务。
-- **大模型不进 git**：仓库只带小脚本与 ~24 MB 的 MediaPipe 遮罩模型；视频/图片大模型通过 `download_models.py` 一键下载，支持断点续传、SHA-256 校验、`HF_ENDPOINT` 镜像、分组下载。
+- **大模型不进 git**：仓库只带小脚本与 ~34 MB 的 MediaPipe 小模型；视频/图片大模型通过 `download_models.py` 一键下载，支持断点续传、SHA-256 校验、`HF_ENDPOINT` 镜像、分组下载。
 - 本仓库是后续维护的唯一源头（旧 `~/tools/tela` 仅作为历史备份，install.sh 之后命令行与 WebUI 都使用本仓库代码）。
 
 > 详细的旧版使用笔记在 [`docs/tela-reference.md`](docs/tela-reference.md)。本 README 是整合包入口；冲突时以本 README 和脚本 `--help` 为准。
@@ -94,7 +94,7 @@ python3 download_models.py --dest-tela /data/tela-models core --yes
 
 **手动下载**：每个大文件的直链、大小、存放位置和许可证都在 [`docs/models.md`](docs/models.md)（由 `manifest.json` 生成，改清单后运行 `python3 download_models.py --markdown > docs/models.md`）。
 
-**什么在仓库里**：脚本、网页、预设、ComfyUI 工作流和自写节点、三个 MediaPipe 小模型、服务模板。**什么不在**：模型权重、Tela 引擎、扩写提示词的语言模型、ComfyUI 本体，都有下载链接或安装命令。
+**什么在仓库里**：脚本、网页、预设、ComfyUI 工作流和自写节点、四个 MediaPipe 小模型、服务模板。**什么不在**：模型权重、Tela 引擎、扩写提示词的语言模型、ComfyUI 本体，都有下载链接或安装命令。
 
 ---
 
@@ -256,6 +256,7 @@ curl -s "$B/api/jobs" -d "{\"kind\":\"image\",\"preset\":\"outfit\",\"refs\":[\"
 
 已知局限：
 
+- **动作迁移的三步准备**（自动，不用设置）：先把照片裁成和动作视频一样的景别（`--no-match-framing` 关闭）；再让语言模型描述照片里的人和场景，写进提示词；没有语言模型时改为抹掉动作视频的背景。少了这几步，换个随机种子就可能用上动作视频的背景、发型，或者开头先出现照片里的站姿。照片只有半身、动作视频是全身时，看不到的部分由模型补画。
 - **动作迁移超过约 6 秒**（141 帧）时，动作视频的房间会压过照片的房间，所以长片自动先把动作视频的背景抹灰（`--plain-motion`）。这样能保住照片那种房间，片子里前后一致，但家具和照片会有出入；要求和照片的场景严格一致时，每条控制在 5 秒左右。
 - **换脸**：照片里有刘海或鬓发时，会带一点到脸侧；脸被手挡住、转到侧后方时，那几帧可能不自然。选发际线清楚的正脸照最好。视频里有多张脸时用 `--face-pick left|right|center`。
 - **多人替换**要写清楚每张照片换谁：`--photo a.png --hint "the cat on the left" --photo b.png --hint "the cat on the right"`。
@@ -311,6 +312,7 @@ Hela3/
 │   ├── tela_engines.py      # 各引擎的命令与提示词（Motion Transfer / 换脸 / BFS / Viggle），由 tela_motion.py 调用
 │   ├── face_track.py        # 换脸：跟踪人脸裁特写、生成遮罩、校色贴回
 │   ├── person_cutout.py     # 把照片里的人物抠到灰底 / 裁出头像
+│   ├── match_framing.py    # 动作迁移：按动作视频的景别裁照片
 │   ├── person_only.py       # 长动作视频：只留人物，背景抹灰
 │   ├── grey_figure.py       # figure 引擎：把人物变成灰色人偶并生成重绘遮罩
 │   ├── ab_compare.py        # 同一素材跑多个方案，出对比视频和耗时/显存表
@@ -327,7 +329,7 @@ Hela3/
 │   ├── bg_mask.py           # 背景替换逐帧人物遮罩
 │   ├── tela_modules.py / extended_modules.json / sync_modules.py
 │   ├── open_webui.sh / install_tela.sh
-│   └── models/              # 随仓库携带的小模型：selfie_multi.tflite、hand_landmarker.task、selfie_segmenter.tflite（~24 MB）
+│   └── models/              # 随仓库携带的小模型：selfie_multi.tflite、hand_landmarker.task、selfie_segmenter.tflite、pose_landmarker_full.task（~34 MB）
 ├── comfyui/                 # 14 个界面工作流（workflows/）、接口版工作流和生成脚本（user_h3/）、自写节点（h3_tools/）
 ├── presets/                 # Tela recipes.json 与示例预设（install.sh 复制到 ~/.local/presets）
 ├── systemd/                 # tela-serve.service.in / tela-webui.service.in

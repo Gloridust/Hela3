@@ -98,18 +98,20 @@ non_diegetic_music:
 N/A"""
 
 
-def motion_v2_prompt(has_audio, keep_scene, details=None, hint=""):
+def motion_v2_prompt(has_audio, keep_scene, details=None, hint="", place_details=None):
     """Motion Transfer v2.0 format (docs/motion-transfer-v2.md of the LoRA). keep_scene: True = swap the person in
     the clip, False = the photo supplies the scene as well."""
     who = _details(details, "person")
     target = (hint or "").strip() or "the performer"
     if keep_scene:
-        scene, edit = "", (f"Replace {target} in <Video 1> with <Subject 1>. The location, background, props, lighting, camera "
+        scene, opening, edit = "", "", (f"Replace {target} in <Video 1> with <Subject 1>. The location, background, props, lighting, camera "
                            "and every other person of <Video 1> stay the same.")
         keep = "<Video 1>: partially_preserved - background, lighting, camera and timing stay, the performer is replaced"
         place = "In the location of <Video 1>"
     else:
-        scene = "\n<Subject 2> is the location behind the person in <Picture 1>, with its background, objects, colors and light."
+        scene = "\n<Subject 2> is the location behind the person in <Picture 1>, with its background, objects, colors and light"
+        scene += f": {place_details.strip().rstrip('.')}." if place_details else "."
+        opening = " The very first frame already shows the first pose, distance and framing of <Video 1>, not the pose of <Picture 1>."
         edit = (f"Replace {target} in <Video 1> with <Subject 1> and the location of <Video 1> with <Subject 2>. "
                 "Only the motion, timing and framing of <Video 1> stay.")
         keep = "<Subject 2>: fully_preserved\n<Video 1>: attribute_transfer - body motion, gestures, expression and timing only"
@@ -127,7 +129,7 @@ retention_analysis:
 {keep}
 
 detailed_description:
-[Shot 1] {place}, <Subject 1> performs the poses, steps, arm and hand gestures, head turns, gaze and facial expressions of {target}, in the same order and at the same moments, from the first frame to the last. Face, hair, body build and clothing are those of <Picture 1> in every frame; nothing of the original performer's look remains.
+[Shot 1] {place}, <Subject 1> performs the poses, steps, arm and hand gestures, head turns, gaze and facial expressions of {target}, in the same order and at the same moments, from the first frame to the last.{opening} Face, hair, body build and clothing are those of <Picture 1> in every frame; nothing of the original performer's look remains.
 
 overall_soundscape:
 {"The original soundtrack of <Video 1> plays unchanged." if has_audio else "N/A"}
@@ -345,7 +347,7 @@ def build(engine, args, *, tela, video, photo, scene, frames, size, guide, has_a
                 refs += ["--ref", f"{p}:0.92mp"]
             refs += ["--ref", str(video)]
             prompt = (group_swap_prompt(has_audio, hint) if more_photos
-                      else motion_v2_prompt(has_audio, engine == "mt2", details, hint))
+                      else motion_v2_prompt(has_audio, engine == "mt2", details, hint, args.scene_details))
         elif engine == "ref":
             if args.character_swap:
                 loras.append(f"{char_swap_lora}:{args.character_swap}:branch")

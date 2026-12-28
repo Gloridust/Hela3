@@ -161,26 +161,61 @@ def ask(kind, request, images, seconds, aspect, timeout=180):
         note.append(f"The user chose the aspect ratio {aspect}; compose for it and return it.")
     user = "\n".join(note + [f"Request: {request}"])
     pics = [picture(p) for p in images]
+    return chat(system, user, pics, timeout, 1400, 0.5)
+
+
+def chat(system, user, pics, timeout, limit, temperature):
+    """(answer, model name) from the configured service or local Ollama; None when there is no usable model."""
     url = os.environ.get("HELA3_LLM_URL")
     if url:
         key = os.environ.get("HELA3_LLM_KEY")
         content = [{"type": "text", "text": user}] + [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + p}} for p in pics]
         model = os.environ.get("HELA3_LLM_MODEL") or "default"
         r = _post(url.rstrip("/") + "/chat/completions",
-                  {"model": model, "temperature": 0.5, "max_tokens": 2500,
+                  {"model": model, "temperature": temperature, "max_tokens": 2500,
                    "messages": [{"role": "system", "content": system}, {"role": "user", "content": content if pics else user}]},
                   timeout, {"Authorization": "Bearer " + key} if key else None)
         return r["choices"][0]["message"]["content"], model
-    model = ollama_model(bool(images))
+    model = ollama_model(bool(pics))
     if not model:
         return None
     LOADED["name"] = model
     r = _post(OLLAMA + "/api/chat",
               {"model": model, "stream": False, "think": False, "keep_alive": 60,
-               "options": {"num_ctx": 8192, "temperature": 0.5, "num_predict": 1400},
+               "options": {"num_ctx": 8192, "temperature": temperature, "num_predict": limit},
                "messages": [{"role": "system", "content": system},
                             {"role": "user", "content": user, **({"images": pics} if pics else {})}]}, timeout)
     return r["message"]["content"], model
+
+
+DESCRIBE = ("You describe one photo so that a video model can redraw the person and the place. Answer in English with exactly two lines, facts "
+            "only, nothing about pose, expression, gaze, camera, mood or quality, no guesses about parts outside the picture:\n"
+            "PERSON: one noun phrase of 25 to 45 words: apparent age group, gender presentation, hair colour, length and style, glasses, "
+            "jewellery or marks if present, then every visible garment with colour, cut and print\n"
+            "PLACE: one noun phrase of 12 to 30 words: the kind of place behind the person, wall, floor, furniture and objects with "
+            "their colours, and the light")
+
+
+def describe(photo, timeout=60):
+    """(person, place) as two noun phrases, or None without a language model. Keeps looks and place stable in motion transfer."""
+    if (os.environ.get("HELA3_LLM") or "").lower() == "off":
+        return None
+    try:
+        for _ in range(2):
+            answer = chat(DESCRIBE, "Describe the attached photo.", [picture(photo)], timeout, 300, 0.2)
+            if answer is None:
+                return None
+            text = re.sub(r"<think>.*?</think>", "", answer[0], flags=re.S)
+            found = [re.search(rf"(?im)^[\s*#-]*{k}\**\s*:\**\s*(.+)$", text) for k in ("PERSON", "PLACE")]
+            if all(found):
+                person, place = (re.sub(r"^(a|an|the) ", "", m[1].strip(" *.<>"), flags=re.I) for m in found)
+                if 8 <= len(person.split()) <= 80 and 4 <= len(place.split()) <= 60:
+                    return person, place
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as e:
+        print(f"[prompt] 没能描述照片：{e}", flush=True)
+    finally:
+        release()
+    return None
 
 
 def parse(kind, text, n_images, request=""):

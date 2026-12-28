@@ -30,6 +30,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import tela_modules  # noqa: E402  optional Sentinel7/h3 LoRA catalog
 import hw_profile
+import prompt_expand
 import tela_engines
 
 TELA = os.environ.get("TELA_BIN") or shutil.which("tela") or str(Path.home() / ".local/bin/tela")
@@ -431,7 +432,7 @@ def main():
                          "auto = ref-v2 on INT8 machines, pose elsewhere")
     ap.add_argument("--plain-motion", action=argparse.BooleanOptionalAction, default=None,
                     help="motion (ref engines): grey out the background of --video so that it cannot replace the photo's scene "
-                         "(default: on for clips longer than 141 frames)")
+                         "(default: on for clips longer than 141 frames, and when the photo could not be described)")
     ap.add_argument("--swap-engine", choices=["auto", "ref2va", "viggle", "bfs", "mt2", "figure"], default="auto",
                     help="swap: ref2va = the clip as reference video; viggle = Viggle Remake Swap checkpoint; "
                          "bfs = BFS Character Swap v1.1 LoRA with guide latents; mt2 = Motion Transfer v2.0 LoRA; "
@@ -450,6 +451,10 @@ def main():
                          "e.g. Minimax-h3_Singularity_ref2va_v3_pruned_int8.safetensors")
     ap.add_argument("--scene-photo", default=None,
                     help="motion ref/lora engines: separate scene picture (default: the scene of --photo)")
+    ap.add_argument("--match-framing", action=argparse.BooleanOptionalAction, default=True,
+                    help="motion ref-v2: crop --photo to the distance of --video, otherwise the clip opens on the photo's own pose")
+    ap.add_argument("--scene-details", default=None,
+                    help="motion ref-v2: short description of the place in --photo (default: written by the language model, like --subject-details)")
     ap.add_argument("--subject-details", default=None,
                     help="short head-to-toe description of the person in --photo, e.g. "
                          "'young woman, slim build, long black hair, white tank top, blue jeans' "
@@ -924,7 +929,8 @@ def main():
         else:
             W, H = (int(x) for x in size_arg.lower().split("x"))
         base = turbo_args() if engine != "viggle" else []
-        if args.plain_motion is None:
+        auto_plain = args.plain_motion is None
+        if auto_plain:
             args.plain_motion = frames > 141
         work = Path(tempfile.mkdtemp(prefix=".engine-", dir=str(out.parent)))
         try:
@@ -940,6 +946,22 @@ def main():
                     sys.exit("could not cut out the person (this engine needs one clearly visible person)")
             source = video
             group = engine == "mt2" and n_photos > 1  # all pictures in one render
+            if engine == "ref-v2":
+                if args.match_framing:
+                    mask_py, near = os.environ.get("TELA_MASK_PYTHON") or default_mask_python(), work / "photo.png"
+                    rc = run([mask_py, str(Path(__file__).resolve().parent / "match_framing.py"), str(photos[0]), str(video), str(near),
+                              "--frames", str(frames)], stage="framing")
+                    if rc not in (0, 2):
+                        sys.exit("could not compare the photo with the clip")
+                    photos = photos if rc == 2 else [near]
+                if not (args.prompt or args.prompt_file or args.subject_details or args.dry_run):
+                    print("[describe] looking at the photo", flush=True)
+                    args.subject_details, args.scene_details = prompt_expand.describe(photos[0]) or (None, None)
+                    if scene_photo:
+                        args.scene_details = None
+                    print(f"[describe] {args.subject_details or '没有可用的语言模型，改用内置模板，效果会差一些。装上推荐的模型：hela3 llm'} | {args.scene_details or '-'}", flush=True)
+                    if auto_plain and not args.scene_details:
+                        args.plain_motion = True  # nothing but the photo names the place: keep the clip's own out of sight
             if engine in ("ref", "ref-v2") and args.plain_motion:
                 mask_py = os.environ.get("TELA_MASK_PYTHON") or default_mask_python()
                 rc = run([mask_py, str(Path(__file__).resolve().parent / "person_only.py"), str(video), str(work / "performer.mp4"),
