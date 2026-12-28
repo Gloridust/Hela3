@@ -242,7 +242,7 @@ class LongClips(unittest.TestCase):
             self.assertEqual(cmd[cmd.index("--window-frames") + 1], "243")
             self.assertNotIn("--window-blend", cmd)
             cmd = build(engine, 481)
-            self.assertEqual(cmd[cmd.index("--window-frames"):][:4], ["--window-frames", "345", "--window-blend", "pin:22"])
+            self.assertEqual(cmd[cmd.index("--window-frames"):][:4], ["--window-frames", str(load("tela_engines").SINGLE_PASS_FRAMES), "--window-blend", "pin:22"])
         args.tela_arg = ["--window-frames", "141"]
         self.assertNotIn("--window-frames", build("ref-v2"))
 

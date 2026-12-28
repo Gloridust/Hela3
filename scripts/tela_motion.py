@@ -411,7 +411,7 @@ def write_white_png(path):
 
 
 def main():
-    global CKPT_VIDEO, CKPT_INT8  # --base-model
+    global CKPT_VIDEO, CKPT_INT8, QUANT_VIDEO  # --base-model
     ap = argparse.ArgumentParser(description="Tela MiniMax-H3 video (motion transfer / character replacement)")
     ap.add_argument("--photo", "-p", action="append", default=[],
                     help="person reference photo (repeat for multi-person: becomes <Picture 1>, <Picture 2>, ...). "
@@ -448,7 +448,7 @@ def main():
     ap.add_argument("--face-size", type=int, default=640, help="face mode: side of the square close-up (multiple of 32)")
     ap.add_argument("--face-denoise", type=float, default=None, help="face mode: repaint 0.8, lora-mask 1.0 by default")
     ap.add_argument("--base-model", default=None,
-                    help="Ref2VA checkpoint to use instead of the standard one (same precision as HELA3_VIDEO_DIT), "
+                    help="Ref2VA checkpoint to use instead of the standard one (BF16 and NVFP4 are read from the file name, otherwise the same precision as HELA3_VIDEO_DIT), "
                          "e.g. Minimax-h3_Singularity_ref2va_v3_pruned_int8.safetensors")
     ap.add_argument("--scene-photo", default=None,
                     help="motion ref/lora engines: separate scene picture (default: the scene of --photo)")
@@ -614,6 +614,8 @@ def main():
         if args.swap_engine == "viggle":
             sys.exit("--base-model does not apply to --swap-engine viggle, which has its own model")
         CKPT_VIDEO = args.base_model
+        kind = next((k for k in ("nvfp4", "bf16") if k in Path(args.base_model).name.lower()), None)
+        QUANT_VIDEO = f"dit={kind}" if kind else QUANT_VIDEO
         if args.mode == "motion" and VIDEO_DIT == "int8":
             CKPT_INT8 = args.base_model
     stage1_given = None

@@ -241,7 +241,7 @@ def resolve_auto(mode, motion_engine, swap_engine, *, models, int8, plain=True):
     return motion_engine, swap_engine
 
 
-SINGLE_PASS_FRAMES = 345  # 14.4 s; tested 243, 345, 481 and 651
+SINGLE_PASS_FRAMES = 362  # 15.1 s; tested 243, 345, 362, 481 and 651
 LORA_REALISM = "h3-realism-people-t2v-i2v-r2v.safetensors"
 UPSCALER_FILES = {
     "relayvsr": ("diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors", "vae/relayvsr_flash_vae_x2_fp32.safetensors"),
@@ -379,7 +379,7 @@ def build(engine, args, *, tela, video, photo, scene, frames, size, guide, has_a
     cmd += refs + ["--size", f"{w}x{h}", "--frames", str(frames), "--seed", str(args.seed)]
     if engine in ("ref-v2", "mt2") and "--window-frames" not in " ".join(getattr(args, "tela_arg", None) or []):
         # On a small VRAM budget Tela splits long clips by itself and the room changes at the seam, so ask for one
-        # pass. Beyond 345 frames a single pass drifts off the driving motion, so longer clips get windows,
+        # pass. Beyond 362 frames a single pass drifts off the driving motion, so longer clips get windows,
         # each continuing from the last 22 frames of the one before.
         cmd += ["--window-frames", str(min(frames, SINGLE_PASS_FRAMES))]
         if frames > SINGLE_PASS_FRAMES:
