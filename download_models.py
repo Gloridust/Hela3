@@ -275,8 +275,8 @@ def select_entries(manifest, args, groups):
         selected_groups = set(groups)
         if "all" in selected_groups:
             selected_groups |= {"core", "image", "styles", "optional", "video", "motion"}
-        valid_models = {"best", "core", "image", "styles", "optional", "video", "motion", "v2", "upscale", "lab", "all"}
-        unknown = [g for g in selected_groups if g not in valid_models and g != "engine"]
+        valid = {"all", "engine"} | {g for e in entries for g in e["groups"]}
+        unknown = [g for g in selected_groups if g not in valid]
         if unknown:
             sys.exit(f"unknown group(s): {', '.join(unknown)}\nuse --list to see groups")
         m_groups = selected_groups - {"engine", "all"}
@@ -291,7 +291,7 @@ def print_list(manifest, roots, selected_groups, args):
     for g, desc in manifest.get("groups", {}).items():
         print(f"  {g:8s} {desc}")
     print("\nModels:")
-    print(f"  {'id':22s} {'size':>10s} {'group':22s} destination")
+    print(f"  {'id':22s} {'size':>10s} {'group':22s} destination   (direct links: docs/models.md)")
     for e in manifest["models"]:
         dest = entry_dest(e, roots)
         st, _, _ = status_of(e, dest) if args.check else ("", 0, "")
@@ -303,6 +303,44 @@ def print_list(manifest, roots, selected_groups, args):
     for b in manifest.get("bundled", []):
         p = HERE / b["path"]
         print(f"  {'✓ ' if p.exists() and p.stat().st_size == b['size'] else '! '}{b['id']:18s} {human(b['size']):>10s} {p.name}")
+
+
+def markdown(manifest):
+    """docs/models.md: every large file with its direct link, for people who download by hand."""
+    def gb(n):  # decimal, as Hugging Face shows it
+        return f"{n / 1e9:.1f} GB" if n >= 1e9 else f"{n / 1e6:.0f} MB" if n >= 1e6 else f"{n / 1e3:.0f} KB"
+
+    links = {e["id"]: resolve_url(e, "https://huggingface.co") for e in manifest["models"]}
+    engine = manifest["tela"]
+    out = ["# 模型和组件下载链接", "",
+           "由 `python3 download_models.py --markdown > docs/models.md` 从 `manifest.json` 生成，请不要手改。", "",
+           "一般不用手动下载：`python3 download_models.py <组名> --yes` 会断点续传、核对校验值，并放到正确的目录。",
+           "手动下载时，把文件放到「存放位置」，文件名要和表里一致。`TELA` 指 `~/.tela/models`，`COMFYUI` 指 ComfyUI 的 `models/`。",
+           "国内可以把链接里的 `huggingface.co` 换成 `hf-mirror.com`；标 ✓ 的在 ModelScope 也有同一份文件。", "",
+           "## 随仓库附带，不用下载", "", "| 文件 | 大小 | 来源 |", "|---|---:|---|"]
+    out += [f"| `{b['path']}` | {gb(b['size'])} | [{b['source']}]({b['url']}) |" for b in manifest["bundled"]]
+    out += ["", "ComfyUI 工作流、自写节点、预设、服务模板也都在仓库里，见 [comfyui.md](comfyui.md)。", "",
+            "## 程序", "", "| 组件 | 大小 | 链接 |", "|---|---:|---|"]
+    out += [f"| Tela {engine['version']}（{name}） | {gb(a['size'])} | [{a['asset']}]({a['url']}) |" for name, a in engine["linux_x86_64"].items()]
+    llm, comfy = manifest["ollama"], manifest["comfyui"]
+    out += [f"| 扩写提示词的语言模型 `{llm['model']}` | {gb(llm['size'])} | [Ollama]({llm['url']})，`ollama pull {llm['model']}` |",
+            f"| ComfyUI（只有 ComfyUI 工作流需要） | – | [{comfy['commit'][:10]}]({comfy['repo'].removesuffix('.git')}/tree/{comfy['commit']}) |"]
+    out += [f"| ComfyUI 节点 {n['name']} | – | [{n['commit'][:10]}]({n['repo'].removesuffix('.git')}/tree/{n['commit']}) |" for n in comfy["nodes"]]
+    shown = set()
+    for group in ("best", "upscale", "core", "image", "styles", "motion", "v2", "optional", "comfyui", "scail2", "qwen-image", "lab"):
+        members = [e for e in manifest["models"] if group in e["groups"]]
+        fresh = [e for e in members if e["id"] not in shown]
+        out += ["", f"## {group}", "", manifest["groups"][group] + "。" + (f"共 {gb(sum(e['size'] for e in members))}。")]
+        again = [f"`{e['id']}`" for e in members if e["id"] in shown]
+        if again:
+            out += ["", "前面已经列过：" + "、".join(again) + "。"]
+        if fresh:
+            out += ["", "| id | 下载 | 大小 | 存放位置 | ModelScope | 许可 |", "|---|---|---:|---|:-:|---|"]
+            out += [f"| `{e['id']}` | [{Path(e['path']).name}]({links[e['id']]}) | {gb(e['size'])} | `{e['root'].upper()}/{e['dest']}` | "
+                    f"{'[✓](' + resolve_url(e, 'modelscope') + ')' if e.get('modelscope') else ''} | {e['license']} |" for e in fresh]
+        shown |= {e["id"] for e in members}
+    out += ["", "## 可选模块（Sentinel7/h3）", "", "第三方 LoRA，用 `tela-module list` 查看、`tela-module download <id>` 下载；其中多数是成人向，默认拒绝。清单在 `scripts/extended_modules.json`。"]
+    return "\n".join(out) + "\n"
 
 
 def maybe_confirm(missing_bytes, missing_count, yes):
@@ -323,22 +361,26 @@ def main():
         description="Hela3 one-click model downloader (Hugging Face / mirror).",
         epilog="Model weights are NOT in git. Use --list to see groups and destinations.",
     )
-    ap.add_argument("groups", nargs="*", help="groups: best core image styles motion v2 upscale optional lab all engine (default: best)")
+    ap.add_argument("groups", nargs="*", help="see --list (default: best)")
     ap.add_argument("--group", action="append", default=[], help="same as positional group (repeatable; comma allowed)")
     ap.add_argument("--id", action="append", default=[], help="download only specific model id(s) (repeatable; comma allowed)")
     ap.add_argument("--list", action="store_true", help="list groups / models / destinations and exit")
+    ap.add_argument("--markdown", action="store_true", help="print docs/models.md (direct links to every file) and exit")
     ap.add_argument("--check", action="store_true", help="check what is present (with --verify: full sha256) and exit")
     ap.add_argument("--verify", action="store_true", help="verify SHA-256 of existing files too")
     ap.add_argument("--dry-run", action="store_true", help="show plan without downloading")
     ap.add_argument("--yes", "-y", action="store_true", help="do not prompt for confirmation")
     ap.add_argument("--dest-tela", default=None, help="Tela models dir (default: $TELA_MODELS or ~/.tela/models)")
-    ap.add_argument("--dest-comfyui", default=None, help="ComfyUI models dir for motion pose models (default: $COMFYUI_MODELS or ~/Documents/Github/ComfyUI/models)")
+    ap.add_argument("--dest-comfyui", default=None, help="ComfyUI models dir (default: $COMFYUI_MODELS or ~/Documents/Github/ComfyUI/models)")
     ap.add_argument("--hf-endpoint", default=None, help="Hugging Face endpoint, or 'modelscope' for entries marked modelscope in manifest.json (default: $HF_ENDPOINT or https://huggingface.co)")
     ap.add_argument("--token", default=None, help="Hugging Face token (default: $HF_TOKEN; needed for gated repos)")
     ap.add_argument("--no-engine", action="store_true", help="do not install the Tela engine even if 'engine'/'all' selected")
     args = ap.parse_args()
 
     manifest = load_manifest()
+    if args.markdown:
+        print(markdown(manifest), end="")
+        return 0
     roots = resolve_roots(args)
     endpoint = args.hf_endpoint or os.environ.get("HF_ENDPOINT") or "https://huggingface.co"
     token = args.token or os.environ.get("HF_TOKEN") or os.environ.get("HUGGING_FACE_HUB_TOKEN")

@@ -1,0 +1,3520 @@
+{
+ "id": "b85237d8-6f1b-4a74-80c0-e3c08e0f76f9",
+ "revision": 0,
+ "last_node_id": 45,
+ "last_link_id": 82,
+ "nodes": [
+  {
+   "id": 2,
+   "type": "LoadImage",
+   "pos": [
+    40,
+    1419
+   ],
+   "size": [
+    320,
+    460
+   ],
+   "flags": {},
+   "order": 0,
+   "mode": 0,
+   "inputs": [
+    {
+     "localized_name": "image",
+     "name": "image",
+     "type": "COMBO",
+     "widget": {
+      "name": "image"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "choose file to upload",
+     "name": "upload",
+     "type": "IMAGEUPLOAD",
+     "widget": {
+      "name": "upload"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "IMAGE",
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      68,
+      76
+     ]
+    },
+    {
+     "localized_name": "MASK",
+     "name": "MASK",
+     "type": "MASK",
+     "links": null
+    }
+   ],
+   "title": "① 换原视频里从左数第 1 个人（不换就 Ctrl+B 关掉）",
+   "properties": {
+    "Node name for S&R": "LoadImage"
+   },
+   "widgets_values": [
+    "example_man_in_street.png",
+    "image"
+   ],
+   "widgets_values_named": {
+    "image": "example_redhair_girl_portrait.png",
+    "upload": "image"
+   }
+  },
+  {
+   "id": 3,
+   "type": "ImageScale",
+   "pos": [
+    420,
+    300
+   ],
+   "size": [
+    277.8989624023437,
+    130
+   ],
+   "flags": {},
+   "order": 15,
+   "mode": 0,
+   "inputs": [
+    {
+     "localized_name": "image",
+     "name": "image",
+     "type": "IMAGE",
+     "link": 40
+    },
+    {
+     "localized_name": "upscale_method",
+     "name": "upscale_method",
+     "type": "COMBO",
+     "widget": {
+      "name": "upscale_method"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "width",
+     "name": "width",
+     "type": "INT",
+     "widget": {
+      "name": "width"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "height",
+     "name": "height",
+     "type": "INT",
+     "widget": {
+      "name": "height"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "crop",
+     "name": "crop",
+     "type": "COMBO",
+     "widget": {
+      "name": "crop"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "IMAGE",
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      4,
+      19,
+      64,
+      79
+     ]
+    }
+   ],
+   "title": "驱动视频缩放到输出尺寸（居中裁剪）",
+   "properties": {
+    "Node name for S&R": "ImageScale"
+   },
+   "widgets_values": [
+    "lanczos",
+    480,
+    832,
+    "center"
+   ],
+   "widgets_values_named": {
+    "upscale_method": "lanczos",
+    "width": 480,
+    "height": 832,
+    "crop": "center"
+   }
+  },
+  {
+   "id": 4,
+   "type": "CheckpointLoaderSimple",
+   "pos": [
+    420,
+    560
+   ],
+   "size": [
+    270,
+    98
+   ],
+   "flags": {},
+   "order": 1,
+   "mode": 0,
+   "inputs": [
+    {
+     "localized_name": "ckpt_name",
+     "name": "ckpt_name",
+     "type": "COMBO",
+     "widget": {
+      "name": "ckpt_name"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "MODEL",
+     "name": "MODEL",
+     "type": "MODEL",
+     "links": [
+      5
+     ]
+    },
+    {
+     "localized_name": "CLIP",
+     "name": "CLIP",
+     "type": "CLIP",
+     "links": [
+      2
+     ]
+    },
+    {
+     "localized_name": "VAE",
+     "name": "VAE",
+     "type": "VAE",
+     "links": null
+    }
+   ],
+   "title": "SAM3.1",
+   "properties": {
+    "Node name for S&R": "CheckpointLoaderSimple"
+   },
+   "widgets_values": [
+    "sam3.1_multiplex_fp16.safetensors"
+   ],
+   "widgets_values_named": {
+    "ckpt_name": "sam3.1_multiplex_fp16.safetensors"
+   }
+  },
+  {
+   "id": 5,
+   "type": "CLIPTextEncode",
+   "pos": [
+    760,
+    520
+   ],
+   "size": [
+    400,
+    200
+   ],
+   "flags": {},
+   "order": 10,
+   "mode": 0,
+   "inputs": [
+    {
+     "localized_name": "clip",
+     "name": "clip",
+     "type": "CLIP",
+     "link": 2
+    },
+    {
+     "localized_name": "text",
+     "name": "text",
+     "type": "STRING",
+     "widget": {
+      "name": "text"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "CONDITIONING",
+     "name": "CONDITIONING",
+     "type": "CONDITIONING",
+     "links": [
+      6
+     ]
+    }
+   ],
+   "title": "SAM3 目标（驱动视频）",
+   "properties": {
+    "Node name for S&R": "CLIPTextEncode"
+   },
+   "widgets_values": [
+    "person"
+   ],
+   "widgets_values_named": {
+    "text": "person"
+   }
+  },
+  {
+   "id": 7,
+   "type": "SAM3_VideoTrack",
+   "pos": [
+    1080,
+    480
+   ],
+   "size": [
+    275.80859375,
+    166
+   ],
+   "flags": {},
+   "order": 19,
+   "mode": 0,
+   "inputs": [
+    {
+     "localized_name": "images",
+     "name": "images",
+     "type": "IMAGE",
+     "link": 4
+    },
+    {
+     "localized_name": "model",
+     "name": "model",
+     "type": "MODEL",
+     "link": 5
+    },
+    {
+     "localized_name": "initial_mask",
+     "name": "initial_mask",
+     "shape": 7,
+     "type": "MASK",
+     "link": null
+    },
+    {
+     "localized_name": "conditioning",
+     "name": "conditioning",
+     "shape": 7,
+     "type": "CONDITIONING",
+     "link": 6
+    },
+    {
+     "localized_name": "detection_threshold",
+     "name": "detection_threshold",
+     "type": "FLOAT",
+     "widget": {
+      "name": "detection_threshold"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "max_objects",
+     "name": "max_objects",
+     "type": "INT",
+     "widget": {
+      "name": "max_objects"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "detect_interval",
+     "name": "detect_interval",
+     "type": "INT",
+     "widget": {
+      "name": "detect_interval"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "track_data",
+     "name": "track_data",
+     "type": "SAM3_TRACK_DATA",
+     "links": [
+      10,
+      61
+     ]
+    }
+   ],
+   "title": "跟踪驱动视频里的人",
+   "properties": {
+    "Node name for S&R": "SAM3_VideoTrack"
+   },
+   "widgets_values": [
+    0.5,
+    4,
+    1
+   ],
+   "widgets_values_named": {
+    "detection_threshold": 0.5,
+    "max_objects": 4,
+    "detect_interval": 1
+   }
+  },
+  {
+   "id": 9,
+   "type": "SCAIL2ColoredMask",
+   "pos": [
+    1400,
+    560
+   ],
+   "size": [
+    339.45703125,
+    126
+   ],
+   "flags": {},
+   "order": 23,
+   "mode": 0,
+   "inputs": [
+    {
+     "localized_name": "driving_track_data",
+     "name": "driving_track_data",
+     "type": "SAM3_TRACK_DATA",
+     "link": 10
+    },
+    {
+     "localized_name": "reference_masks",
+     "name": "ref_track_data",
+     "shape": 7,
+     "type": "SAM3_TRACK_DATA,MASK",
+     "link": null
+    },
+    {
+     "localized_name": "object_indices",
+     "name": "object_indices",
+     "type": "STRING",
+     "widget": {
+      "name": "object_indices"
+     },
+     "link": 74
+    },
+    {
+     "localized_name": "sort_by",
+     "name": "sort_by",
+     "type": "COMBO",
+     "widget": {
+      "name": "sort_by"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "replacement_mode",
+     "name": "replacement_mode",
+     "type": "BOOLEAN",
+     "widget": {
+      "name": "replacement_mode"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "pose_video_mask",
+     "name": "pose_video_mask",
+     "type": "IMAGE",
+     "links": [
+      20
+     ]
+    },
+    {
+     "localized_name": "reference_image_mask",
+     "name": "reference_image_mask",
+     "type": "IMAGE",
+     "links": []
+    }
+   ],
+   "title": "彩色身份遮罩（原视频里的人，从左到右）",
+   "properties": {
+    "Node name for S&R": "SCAIL2ColoredMask"
+   },
+   "widgets_values": [
+    "",
+    "left_to_right",
+    true
+   ],
+   "widgets_values_named": {
+    "object_indices": "",
+    "sort_by": "left_to_right",
+    "replacement_mode": true
+   }
+  },
+  {
+   "id": 10,
+   "type": "CLIPLoader",
+   "pos": [
+    420,
+    980
+   ],
+   "size": [
+    270,
+    106
+   ],
+   "flags": {},
+   "order": 2,
+   "mode": 0,
+   "inputs": [
+    {
+     "localized_name": "clip_name",
+     "name": "clip_name",
+     "type": "COMBO",
+     "widget": {
+      "name": "clip_name"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "type",
+     "name": "type",
+     "type": "COMBO",
+     "widget": {
+      "name": "type"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "device",
+     "name": "device",
+     "shape": 7,
+     "type": "COMBO",
+     "widget": {
+      "name": "device"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "CLIP",
+     "name": "CLIP",
+     "type": "CLIP",
+     "links": [
+      12,
+      13
+     ]
+    }
+   ],
+   "title": "umt5 文本编码器",
+   "properties": {
+    "Node name for S&R": "CLIPLoader"
+   },
+   "widgets_values": [
+    "umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+    "wan",
+    "default"
+   ],
+   "widgets_values_named": {
+    "clip_name": "umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+    "type": "wan",
+    "device": "default"
+   }
+  },
+  {
+   "id": 11,
+   "type": "CLIPTextEncode",
+   "pos": [
+    760,
+    900
+   ],
+   "size": [
+    400,
+    200
+   ],
+   "flags": {},
+   "order": 11,
+   "mode": 0,
+   "inputs": [
+    {
+     "localized_name": "clip",
+     "name": "clip",
+     "type": "CLIP",
+     "link": 12
+    },
+    {
+     "localized_name": "text",
+     "name": "text",
+     "type": "STRING",
+     "widget": {
+      "name": "text"
+     },
+     "link": 81
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "CONDITIONING",
+     "name": "CONDITIONING",
+     "type": "CONDITIONING",
+     "links": [
+      16
+     ]
+    }
+   ],
+   "title": "提示词（由上面的节点自动写；想手写就断开连线后在这里改）",
+   "properties": {
+    "Node name for S&R": "CLIPTextEncode"
+   },
+   "widgets_values": [
+    "Three people dance side by side in a bright living room with a grey sofa and a white wall, natural indoor light. On the left, a young man with short dark hair and a light stubble in a casual street outfit. In the middle, a young woman with curly red-brown hair and freckles. On the right, a young woman with long hair in a light blue denim shirt. Realistic smartphone video, natural skin texture."
+   ],
+   "widgets_values_named": {
+    "text": "A young woman with wavy auburn hair, red lipstick, yellow eyeliner and hoop earrings, wearing a pink ribbed tank top with a green plaid shirt draped over her arms and a yellow patterned skirt, dances with expressive hand gestures indoors in front of a dark glass door set in a warm beige wall, lit by warm indoor light. Realistic smartphone video, natural skin texture."
+   }
+  },
+  {
+   "id": 12,
+   "type": "CLIPTextEncode",
+   "pos": [
+    760,
+    1180
+   ],
+   "size": [
+    400,
+    200
+   ],
+   "flags": {},
+   "order": 12,
+   "mode": 0,
+   "inputs": [
+    {
+     "localized_name": "clip",
+     "name": "clip",
+     "type": "CLIP",
+     "link": 13
+    },
+    {
+     "localized_name": "text",
+     "name": "text",
+     "type": "STRING",
+     "widget": {
+      "name": "text"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "CONDITIONING",
+     "name": "CONDITIONING",
+     "type": "CONDITIONING",
+     "links": [
+      17
+     ]
+    }
+   ],
+   "title": "负面提示词",
+   "properties": {
+    "Node name for S&R": "CLIPTextEncode"
+   },
+   "widgets_values": [
+    ""
+   ],
+   "widgets_values_named": {
+    "text": ""
+   }
+  },
+  {
+   "id": 13,
+   "type": "CLIPVisionLoader",
+   "pos": [
+    420,
+    1180
+   ],
+   "size": [
+    270,
+    58
+   ],
+   "flags": {},
+   "order": 3,
+   "mode": 0,
+   "inputs": [
+    {
+     "localized_name": "clip_name",
+     "name": "clip_name",
+     "type": "COMBO",
+     "widget": {
+      "name": "clip_name"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "CLIP_VISION",
+     "name": "CLIP_VISION",
+     "type": "CLIP_VISION",
+     "links": [
+      14
+     ]
+    }
+   ],
+   "title": "clip_vision_h",
+   "properties": {
+    "Node name for S&R": "CLIPVisionLoader"
+   },
+   "widgets_values": [
+    "clip_vision_h.safetensors"
+   ],
+   "widgets_values_named": {
+    "clip_name": "clip_vision_h.safetensors"
+   }
+  },
+  {
+   "id": 14,
+   "type": "CLIPVisionEncode",
+   "pos": [
+    760,
+    1320
+   ],
+   "size": [
+    289.505859375,
+    78
+   ],
+   "flags": {},
+   "order": 13,
+   "mode": 0,
+   "inputs": [
+    {
+     "localized_name": "clip_vision",
+     "name": "clip_vision",
+     "type": "CLIP_VISION",
+     "link": 14
+    },
+    {
+     "localized_name": "image",
+     "name": "image",
+     "type": "IMAGE",
+     "link": 71
+    },
+    {
+     "localized_name": "crop",
+     "name": "crop",
+     "type": "COMBO",
+     "widget": {
+      "name": "crop"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "CLIP_VISION_OUTPUT",
+     "name": "CLIP_VISION_OUTPUT",
+     "type": "CLIP_VISION_OUTPUT",
+     "links": [
+      23
+     ]
+    }
+   ],
+   "title": "参考图视觉特征",
+   "properties": {
+    "Node name for S&R": "CLIPVisionEncode"
+   },
+   "widgets_values": [
+    "none"
+   ],
+   "widgets_values_named": {
+    "crop": "none"
+   }
+  },
+  {
+   "id": 15,
+   "type": "VAELoader",
+   "pos": [
+    420,
+    1320
+   ],
+   "size": [
+    270,
+    58
+   ],
+   "flags": {},
+   "order": 4,
+   "mode": 0,
+   "inputs": [
+    {
+     "localized_name": "vae_name",
+     "name": "vae_name",
+     "type": "COMBO",
+     "widget": {
+      "name": "vae_name"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "VAE",
+     "name": "VAE",
+     "type": "VAE",
+     "links": [
+      18,
+      37
+     ]
+    }
+   ],
+   "title": "Wan VAE",
+   "properties": {
+    "Node name for S&R": "VAELoader"
+   },
+   "widgets_values": [
+    "Wan2_1_VAE_bf16.safetensors"
+   ],
+   "widgets_values_named": {
+    "vae_name": "Wan2_1_VAE_bf16.safetensors"
+   }
+  },
+  {
+   "id": 16,
+   "type": "WanSCAILToVideo",
+   "pos": [
+    1400,
+    900
+   ],
+   "size": [
+    344.02734375,
+    434
+   ],
+   "flags": {},
+   "order": 25,
+   "mode": 0,
+   "inputs": [
+    {
+     "localized_name": "positive",
+     "name": "positive",
+     "type": "CONDITIONING",
+     "link": 16
+    },
+    {
+     "localized_name": "negative",
+     "name": "negative",
+     "type": "CONDITIONING",
+     "link": 17
+    },
+    {
+     "localized_name": "vae",
+     "name": "vae",
+     "type": "VAE",
+     "link": 18
+    },
+    {
+     "localized_name": "pose_video",
+     "name": "pose_video",
+     "shape": 7,
+     "type": "IMAGE",
+     "link": 19
+    },
+    {
+     "localized_name": "pose_video_mask",
+     "name": "pose_video_mask",
+     "shape": 7,
+     "type": "IMAGE",
+     "link": 20
+    },
+    {
+     "localized_name": "reference_image",
+     "name": "reference_image",
+     "shape": 7,
+     "type": "IMAGE",
+     "link": 72
+    },
+    {
+     "localized_name": "reference_image_mask",
+     "name": "reference_image_mask",
+     "shape": 7,
+     "type": "IMAGE",
+     "link": 73
+    },
+    {
+     "localized_name": "clip_vision_output",
+     "name": "clip_vision_output",
+     "shape": 7,
+     "type": "CLIP_VISION_OUTPUT",
+     "link": 23
+    },
+    {
+     "localized_name": "previous_frames",
+     "name": "previous_frames",
+     "shape": 7,
+     "type": "IMAGE",
+     "link": 42
+    },
+    {
+     "localized_name": "width",
+     "name": "width",
+     "type": "INT",
+     "widget": {
+      "name": "width"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "height",
+     "name": "height",
+     "type": "INT",
+     "widget": {
+      "name": "height"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "length",
+     "name": "length",
+     "type": "INT",
+     "widget": {
+      "name": "length"
+     },
+     "link": 41
+    },
+    {
+     "localized_name": "batch_size",
+     "name": "batch_size",
+     "type": "INT",
+     "widget": {
+      "name": "batch_size"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "pose_strength",
+     "name": "pose_strength",
+     "type": "FLOAT",
+     "widget": {
+      "name": "pose_strength"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "pose_start",
+     "name": "pose_start",
+     "type": "FLOAT",
+     "widget": {
+      "name": "pose_start"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "pose_end",
+     "name": "pose_end",
+     "type": "FLOAT",
+     "widget": {
+      "name": "pose_end"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "video_frame_offset",
+     "name": "video_frame_offset",
+     "type": "INT",
+     "widget": {
+      "name": "video_frame_offset"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "previous_frame_count",
+     "name": "previous_frame_count",
+     "type": "INT",
+     "widget": {
+      "name": "previous_frame_count"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "replacement_mode",
+     "name": "replacement_mode",
+     "shape": 7,
+     "type": "BOOLEAN",
+     "widget": {
+      "name": "replacement_mode"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "positive",
+     "name": "positive",
+     "type": "CONDITIONING",
+     "links": [
+      28
+     ]
+    },
+    {
+     "localized_name": "negative",
+     "name": "negative",
+     "type": "CONDITIONING",
+     "links": [
+      32
+     ]
+    },
+    {
+     "localized_name": "latent",
+     "name": "latent",
+     "type": "LATENT",
+     "links": [
+      35
+     ]
+    },
+    {
+     "localized_name": "video_frame_offset",
+     "name": "video_frame_offset",
+     "type": "INT",
+     "links": null
+    }
+   ],
+   "title": "SCAIL-2 条件（动画模式）",
+   "properties": {
+    "Node name for S&R": "WanSCAILToVideo"
+   },
+   "widgets_values": [
+    480,
+    832,
+    81,
+    1,
+    1,
+    0,
+    1,
+    0,
+    5,
+    true
+   ],
+   "widgets_values_named": {
+    "width": 480,
+    "height": 832,
+    "length": 81,
+    "batch_size": 1,
+    "pose_strength": 1,
+    "pose_start": 0,
+    "pose_end": 1,
+    "video_frame_offset": 0,
+    "previous_frame_count": 5,
+    "replacement_mode": true
+   }
+  },
+  {
+   "id": 17,
+   "type": "UnetLoaderGGUF",
+   "pos": [
+    1080,
+    1200
+   ],
+   "size": [
+    328.0220703125,
+    58
+   ],
+   "flags": {},
+   "order": 5,
+   "mode": 0,
+   "inputs": [
+    {
+     "localized_name": "unet_name",
+     "name": "unet_name",
+     "type": "COMBO",
+     "widget": {
+      "name": "unet_name"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "MODEL",
+     "name": "MODEL",
+     "type": "MODEL",
+     "links": [
+      24
+     ]
+    }
+   ],
+   "title": "SCAIL-2 Q3_K_M",
+   "properties": {
+    "Node name for S&R": "UnetLoaderGGUF"
+   },
+   "widgets_values": [
+    "wan2.1_14B_SCAIL_2-Q3_K_M.gguf"
+   ],
+   "widgets_values_named": {
+    "unet_name": "wan2.1_14B_SCAIL_2-Q3_K_M.gguf"
+   }
+  },
+  {
+   "id": 18,
+   "type": "LoraLoaderModelOnly",
+   "pos": [
+    1080,
+    1330
+   ],
+   "size": [
+    270,
+    82
+   ],
+   "flags": {},
+   "order": 14,
+   "mode": 0,
+   "inputs": [
+    {
+     "localized_name": "model",
+     "name": "model",
+     "type": "MODEL",
+     "link": 24
+    },
+    {
+     "localized_name": "lora_name",
+     "name": "lora_name",
+     "type": "COMBO",
+     "widget": {
+      "name": "lora_name"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "strength_model",
+     "name": "strength_model",
+     "type": "FLOAT",
+     "widget": {
+      "name": "strength_model"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "MODEL",
+     "name": "MODEL",
+     "type": "MODEL",
+     "links": [
+      25
+     ]
+    }
+   ],
+   "title": "SCAIL-2 DPO（画质）",
+   "properties": {
+    "Node name for S&R": "LoraLoaderModelOnly"
+   },
+   "widgets_values": [
+    "wan2.1_SCAIL_2_DPO_lora_bf16.safetensors",
+    1
+   ],
+   "widgets_values_named": {
+    "lora_name": "wan2.1_SCAIL_2_DPO_lora_bf16.safetensors",
+    "strength_model": 1
+   }
+  },
+  {
+   "id": 19,
+   "type": "LoraLoaderModelOnly",
+   "pos": [
+    1080,
+    1460
+   ],
+   "size": [
+    270,
+    82
+   ],
+   "flags": {},
+   "order": 18,
+   "mode": 0,
+   "inputs": [
+    {
+     "localized_name": "model",
+     "name": "model",
+     "type": "MODEL",
+     "link": 25
+    },
+    {
+     "localized_name": "lora_name",
+     "name": "lora_name",
+     "type": "COMBO",
+     "widget": {
+      "name": "lora_name"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "strength_model",
+     "name": "strength_model",
+     "type": "FLOAT",
+     "widget": {
+      "name": "strength_model"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "MODEL",
+     "name": "MODEL",
+     "type": "MODEL",
+     "links": [
+      26
+     ]
+    }
+   ],
+   "title": "lightx2v 加速（6 步）",
+   "properties": {
+    "Node name for S&R": "LoraLoaderModelOnly"
+   },
+   "widgets_values": [
+    "lightx2v_I2V_14B_480p_cfg_step_distill_rank64_bf16.safetensors",
+    0.8
+   ],
+   "widgets_values_named": {
+    "lora_name": "lightx2v_I2V_14B_480p_cfg_step_distill_rank64_bf16.safetensors",
+    "strength_model": 0.8
+   }
+  },
+  {
+   "id": 20,
+   "type": "ModelSamplingSD3",
+   "pos": [
+    1400,
+    1330
+   ],
+   "size": [
+    270,
+    58
+   ],
+   "flags": {},
+   "order": 21,
+   "mode": 0,
+   "inputs": [
+    {
+     "localized_name": "model",
+     "name": "model",
+     "type": "MODEL",
+     "link": 26
+    },
+    {
+     "localized_name": "shift",
+     "name": "shift",
+     "type": "FLOAT",
+     "widget": {
+      "name": "shift"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "MODEL",
+     "name": "MODEL",
+     "type": "MODEL",
+     "links": [
+      27
+     ]
+    }
+   ],
+   "title": "shift 5",
+   "properties": {
+    "Node name for S&R": "ModelSamplingSD3"
+   },
+   "widgets_values": [
+    5
+   ],
+   "widgets_values_named": {
+    "shift": 5
+   }
+  },
+  {
+   "id": 21,
+   "type": "H3FreeMemory",
+   "pos": [
+    1700,
+    1100
+   ],
+   "size": [
+    263.749609375,
+    46
+   ],
+   "flags": {},
+   "order": 26,
+   "mode": 0,
+   "inputs": [
+    {
+     "localized_name": "model",
+     "name": "model",
+     "type": "MODEL",
+     "link": 27
+    },
+    {
+     "localized_name": "positive",
+     "name": "positive",
+     "type": "CONDITIONING",
+     "link": 28
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "model",
+     "name": "model",
+     "type": "MODEL",
+     "links": [
+      29,
+      30
+     ]
+    },
+    {
+     "localized_name": "positive",
+     "name": "positive",
+     "type": "CONDITIONING",
+     "links": [
+      31
+     ]
+    }
+   ],
+   "title": "采样前释放内存",
+   "properties": {
+    "Node name for S&R": "H3FreeMemory"
+   }
+  },
+  {
+   "id": 22,
+   "type": "KSamplerSelect",
+   "pos": [
+    1700,
+    1240
+   ],
+   "size": [
+    270,
+    58
+   ],
+   "flags": {},
+   "order": 6,
+   "mode": 0,
+   "inputs": [
+    {
+     "localized_name": "sampler_name",
+     "name": "sampler_name",
+     "type": "COMBO",
+     "widget": {
+      "name": "sampler_name"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "SAMPLER",
+     "name": "SAMPLER",
+     "type": "SAMPLER",
+     "links": [
+      33
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "KSamplerSelect"
+   },
+   "widgets_values": [
+    "euler"
+   ],
+   "widgets_values_named": {
+    "sampler_name": "euler"
+   }
+  },
+  {
+   "id": 23,
+   "type": "BasicScheduler",
+   "pos": [
+    1700,
+    1340
+   ],
+   "size": [
+    270,
+    106
+   ],
+   "flags": {},
+   "order": 27,
+   "mode": 0,
+   "inputs": [
+    {
+     "localized_name": "model",
+     "name": "model",
+     "type": "MODEL",
+     "link": 29
+    },
+    {
+     "localized_name": "scheduler",
+     "name": "scheduler",
+     "type": "COMBO",
+     "widget": {
+      "name": "scheduler"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "steps",
+     "name": "steps",
+     "type": "INT",
+     "widget": {
+      "name": "steps"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "denoise",
+     "name": "denoise",
+     "type": "FLOAT",
+     "widget": {
+      "name": "denoise"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "SIGMAS",
+     "name": "SIGMAS",
+     "type": "SIGMAS",
+     "links": [
+      34
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "BasicScheduler"
+   },
+   "widgets_values": [
+    "simple",
+    6,
+    1
+   ],
+   "widgets_values_named": {
+    "scheduler": "simple",
+    "steps": 6,
+    "denoise": 1
+   }
+  },
+  {
+   "id": 24,
+   "type": "SamplerCustom",
+   "pos": [
+    2000,
+    1000
+   ],
+   "size": [
+    271.125,
+    230
+   ],
+   "flags": {},
+   "order": 28,
+   "mode": 0,
+   "inputs": [
+    {
+     "localized_name": "model",
+     "name": "model",
+     "type": "MODEL",
+     "link": 30
+    },
+    {
+     "localized_name": "positive",
+     "name": "positive",
+     "type": "CONDITIONING",
+     "link": 31
+    },
+    {
+     "localized_name": "negative",
+     "name": "negative",
+     "type": "CONDITIONING",
+     "link": 32
+    },
+    {
+     "localized_name": "sampler",
+     "name": "sampler",
+     "type": "SAMPLER",
+     "link": 33
+    },
+    {
+     "localized_name": "sigmas",
+     "name": "sigmas",
+     "type": "SIGMAS",
+     "link": 34
+    },
+    {
+     "localized_name": "latent_image",
+     "name": "latent_image",
+     "type": "LATENT",
+     "link": 35
+    },
+    {
+     "localized_name": "add_noise",
+     "name": "add_noise",
+     "type": "BOOLEAN",
+     "widget": {
+      "name": "add_noise"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "noise_seed",
+     "name": "noise_seed",
+     "type": "INT",
+     "widget": {
+      "name": "noise_seed"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "cfg",
+     "name": "cfg",
+     "type": "FLOAT",
+     "widget": {
+      "name": "cfg"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "output",
+     "name": "output",
+     "type": "LATENT",
+     "links": null
+    },
+    {
+     "localized_name": "denoised_output",
+     "name": "denoised_output",
+     "type": "LATENT",
+     "links": [
+      36
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "SamplerCustom"
+   },
+   "widgets_values": [
+    true,
+    42,
+    "randomize",
+    1
+   ],
+   "widgets_values_named": {
+    "add_noise": true,
+    "noise_seed": 42,
+    "control_after_generate": "randomize",
+    "cfg": 1
+   }
+  },
+  {
+   "id": 25,
+   "type": "VAEDecode",
+   "pos": [
+    2300,
+    1000
+   ],
+   "size": [
+    140,
+    46
+   ],
+   "flags": {},
+   "order": 29,
+   "mode": 0,
+   "inputs": [
+    {
+     "localized_name": "samples",
+     "name": "samples",
+     "type": "LATENT",
+     "link": 36
+    },
+    {
+     "localized_name": "vae",
+     "name": "vae",
+     "type": "VAE",
+     "link": 37
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "IMAGE",
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      63
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "VAEDecode"
+   }
+  },
+  {
+   "id": 26,
+   "type": "VHS_VideoCombine",
+   "pos": [
+    2550,
+    900
+   ],
+   "size": [
+    328.5283203125,
+    310
+   ],
+   "flags": {},
+   "order": 34,
+   "mode": 0,
+   "inputs": [
+    {
+     "localized_name": "images",
+     "name": "images",
+     "type": "IMAGE",
+     "link": 54
+    },
+    {
+     "localized_name": "audio",
+     "name": "audio",
+     "shape": 7,
+     "type": "AUDIO",
+     "link": 55
+    },
+    {
+     "localized_name": "meta_batch",
+     "name": "meta_batch",
+     "shape": 7,
+     "type": "VHS_BatchManager",
+     "link": null
+    },
+    {
+     "localized_name": "vae",
+     "name": "vae",
+     "shape": 7,
+     "type": "VAE",
+     "link": null
+    },
+    {
+     "localized_name": "frame_rate",
+     "name": "frame_rate",
+     "type": "FLOAT",
+     "widget": {
+      "name": "frame_rate"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "loop_count",
+     "name": "loop_count",
+     "type": "INT",
+     "widget": {
+      "name": "loop_count"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "filename_prefix",
+     "name": "filename_prefix",
+     "type": "STRING",
+     "widget": {
+      "name": "filename_prefix"
+     },
+     "link": 56
+    },
+    {
+     "localized_name": "format",
+     "name": "format",
+     "type": "COMBO",
+     "widget": {
+      "name": "format"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "pingpong",
+     "name": "pingpong",
+     "type": "BOOLEAN",
+     "widget": {
+      "name": "pingpong"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "save_output",
+     "name": "save_output",
+     "type": "BOOLEAN",
+     "widget": {
+      "name": "save_output"
+     },
+     "link": null
+    },
+    {
+     "name": "crf",
+     "type": "INT",
+     "widget": {
+      "name": "crf"
+     },
+     "link": null
+    },
+    {
+     "name": "save_metadata",
+     "type": "BOOLEAN",
+     "widget": {
+      "name": "save_metadata"
+     },
+     "link": null
+    },
+    {
+     "name": "trim_to_audio",
+     "type": "BOOLEAN",
+     "widget": {
+      "name": "trim_to_audio"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "Filenames",
+     "name": "Filenames",
+     "type": "VHS_FILENAMES",
+     "links": null
+    }
+   ],
+   "title": "完整视频（到目前为止，1080p 手机画质）",
+   "properties": {
+    "Node name for S&R": "VHS_VideoCombine"
+   },
+   "widgets_values": {
+    "frame_rate": 24,
+    "loop_count": 0,
+    "filename_prefix": "video/scail2_motion",
+    "format": "video/h3-phone-1080p.json",
+    "crf": 17,
+    "save_metadata": true,
+    "trim_to_audio": false,
+    "pingpong": false,
+    "save_output": true,
+    "videopreview": {
+     "hidden": false,
+     "paused": false,
+     "params": {}
+    }
+   },
+   "widgets_values_named": {
+    "frame_rate": 24,
+    "loop_count": 0,
+    "filename_prefix": "video/scail2_motion",
+    "format": "video/h3-phone-1080p.json",
+    "crf": 17,
+    "save_metadata": true,
+    "trim_to_audio": false,
+    "pingpong": false,
+    "save_output": true,
+    "videopreview": {
+     "hidden": false,
+     "paused": false,
+     "params": {}
+    }
+   }
+  },
+  {
+   "id": 27,
+   "type": "Note",
+   "pos": [
+    -860,
+    300
+   ],
+   "size": [
+    520,
+    900
+   ],
+   "flags": {},
+   "order": 7,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [],
+   "title": "使用说明（先读这里）",
+   "properties": {},
+   "widgets_values": [
+    "【⑧b SCAIL-2 多人换人】原视频里有 2–3 个人时，一次把他们换成不同的新角色。动作、手势、镜头和背景按原视频。\n按画面从左到右对应：① 号图换从左数第 1 个人，② 号换第 2 个，③ 号换第 3 个。\n\n【要改的】\n1. 原视频：24fps，居中裁成 480×832。所有要换的人都要在裁剪框里；按第一次出现的先后、同时出现的按从左到右编号。\n2. ①②③ 人物图：一张图一个人，衣服完整可见，背景会自动抠掉。\n   某个人不换：选中那张图按 Ctrl+B 关掉，那个人保持原样（编号不会错位：关掉 ② 后 ③ 仍对应第 3 个人）。\n3. 提示词：「自动写英文提示词」节点（本地 Qwen3-VL-8B）看三张人物图和原视频关键帧，按从左到右写出每个人的长相和每件衣服，再写原视频的场景。结果在「自动写的提示词（预览）」里，首次约 1 分钟，按内容缓存。想手写：断开它到提示词节点的连线，在提示词节点里写英文。\n   实测提示词决定换得彻不彻底：写得笼统时衣服版型会保留原视频的样子，所以每件衣服都要写清。\n4. 横屏：缩放节点、SCAIL-2 条件、多人参考图节点里的宽高都改成 832×480。\n5. 「参考拼图预览」：运行后看一眼，人物从左到右的顺序就是对应关系。\n\n【原理】SAM3 跟踪原视频里的每个人，按从左到右涂上 SCAIL-2 训练用的颜色（蓝、红、绿）；参考图逐张抠图后拼成一张，同样按顺序涂色，模型按颜色把参考人物和原视频里的人一一配对。另外每个人再单独给一张大图（extra_views），长相更准。最后用人物以外的区域把色调对齐原视频。\n\n【和 ⑤b 怎么选】一般先用 ⑤b，效果更好。⑧b 适合背景必须按原视频、或 ⑤b 认错人的时候。\n2026-11-25 实测（三人并排跳舞，一个种子）：\n· 左中右配对正确，没有串人；三个人的衣服都换成了参考图的款式；用时 12 分 30 秒/段（含写提示词约 1 分钟）。\n· 脸和发型只换了一部分（右边的人仍偏像原来的人）。\n· 衣服轮廓差别大时会残留：原来穿长裙、换成牛仔裤，裤子下面还露出原来裙子的下摆。原视频和新衣服的版型越接近越好。\n· 提示词起决定作用：提示词写成原来人的样子时，即使接了参考图也完全换不上；只关掉某张图时，那个人保持原样（已验证）。\n\n【怎么出长视频】一次运行 = 一段 81 帧（约 3.4 秒），再点一次运行接着做下一段。换图或提示词重做：改原视频节点的 task。片段在 output/segments/<视频名>_<task>_seg_*（续接要用，别删）。\n\n【限制】只用于你本人、你有授权的人或虚构角色；发布时标注 AI 生成。"
+   ],
+   "widgets_values_named": {
+    "text": "【⑧ SCAIL-2 换人（Wan，保留原视频背景）】把原视频里的人换成参考图的人，动作、手势、镜头和背景按原视频。\n\n【要改的】\n1. 原视频：要换人的视频（24fps，居中裁成 480×832；画面里最好只有一个人）。\n2. 新角色参考图：单人、衣服完整可见。背景会被自动抠掉。\n3. 提示词（英文）：写新人物外貌和衣服 + 原视频的场景和光线。场景要照原视频写，别写参考图的背景。\n4. 横屏：把缩放节点和 SCAIL-2 条件里的宽高都改成 832×480。\n\n【怎么出长视频】一次运行 = 一段 81 帧（约 3.4 秒），再点一次运行就接着做下一段，每次输出到目前为止的完整视频。换参考图或提示词重做：改原视频节点里的 task。片段在 output/segments/<视频名>_<task>_seg_*（续接要用，别删）。\n\n【和 ⑤ 怎么选】⑧ 手势和镜头跟得更准、开头不会照搬参考图姿势；⑤ 一次出 5 秒、更快。只在一段素材上对比过。\n\n【原理】SAM3 跟踪原视频里的人；参考图用 BiRefNet 抠图（SAM3 会漏掉外搭衣服，漏掉的部分会变黑）；SCAIL-2 换人模式重画整个画面，最后用人物以外的区域把色调对齐原视频。背景是重画的，不是原像素，细节会有出入。\n\n【限制】生成 480×832，输出放大到 1080p。只用于你本人、你有授权的人或虚构角色。"
+   },
+   "color": "#432",
+   "bgcolor": "#653"
+  },
+  {
+   "id": 28,
+   "type": "H3SCAILSegment",
+   "pos": [
+    40,
+    300
+   ],
+   "size": [
+    472.1783203125,
+    290
+   ],
+   "flags": {},
+   "order": 8,
+   "mode": 0,
+   "inputs": [
+    {
+     "localized_name": "video",
+     "name": "video",
+     "type": "COMBO",
+     "widget": {
+      "name": "video"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "task",
+     "name": "task",
+     "type": "STRING",
+     "widget": {
+      "name": "task"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "max_chunks",
+     "name": "max_chunks",
+     "type": "INT",
+     "widget": {
+      "name": "max_chunks"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "upload",
+     "name": "upload",
+     "type": "IMAGEUPLOAD",
+     "widget": {
+      "name": "upload"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "images",
+     "name": "images",
+     "type": "IMAGE",
+     "links": [
+      40
+     ]
+    },
+    {
+     "localized_name": "audio",
+     "name": "audio",
+     "type": "AUDIO",
+     "links": [
+      45
+     ]
+    },
+    {
+     "localized_name": "length",
+     "name": "length",
+     "type": "INT",
+     "links": [
+      41,
+      80
+     ]
+    },
+    {
+     "localized_name": "previous_tail",
+     "name": "previous_tail",
+     "type": "IMAGE",
+     "links": [
+      42,
+      44
+     ]
+    },
+    {
+     "localized_name": "overlap_seconds",
+     "name": "overlap_seconds",
+     "type": "FLOAT",
+     "links": [
+      46
+     ]
+    },
+    {
+     "localized_name": "segments_before",
+     "name": "segments_before",
+     "type": "INT",
+     "links": [
+      53
+     ]
+    },
+    {
+     "localized_name": "job",
+     "name": "job",
+     "type": "STRING",
+     "links": [
+      50
+     ]
+    },
+    {
+     "localized_name": "segment_prefix",
+     "name": "segment_prefix",
+     "type": "STRING",
+     "links": [
+      49
+     ]
+    },
+    {
+     "localized_name": "video_prefix",
+     "name": "video_prefix",
+     "type": "STRING",
+     "links": [
+      56
+     ]
+    }
+   ],
+   "title": "原视频（每运行一次续接下一段 3.4 秒）",
+   "properties": {
+    "Node name for S&R": "H3SCAILSegment"
+   },
+   "widgets_values": [
+    "three_dance.mp4",
+    "scx3",
+    0,
+    "image"
+   ],
+   "widgets_values_named": {
+    "video": "test_gesture.mp4",
+    "task": "scailchar",
+    "max_chunks": 0,
+    "upload": "image"
+   }
+  },
+  {
+   "id": 29,
+   "type": "H3MatchOverlap",
+   "pos": [
+    2300,
+    1150
+   ],
+   "size": [
+    308.6900390625,
+    78
+   ],
+   "flags": {},
+   "order": 31,
+   "mode": 0,
+   "inputs": [
+    {
+     "localized_name": "images",
+     "name": "images",
+     "type": "IMAGE",
+     "link": 66
+    },
+    {
+     "localized_name": "guide",
+     "name": "guide",
+     "type": "IMAGE",
+     "link": 44
+    },
+    {
+     "localized_name": "strength",
+     "name": "strength",
+     "type": "FLOAT",
+     "widget": {
+      "name": "strength"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "IMAGE",
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      47,
+      51
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "H3MatchOverlap"
+   },
+   "widgets_values": [
+    1
+   ],
+   "widgets_values_named": {
+    "strength": 1
+   }
+  },
+  {
+   "id": 30,
+   "type": "TrimAudioDuration",
+   "pos": [
+    2300,
+    1350
+   ],
+   "size": [
+    270,
+    82
+   ],
+   "flags": {},
+   "order": 16,
+   "mode": 0,
+   "inputs": [
+    {
+     "localized_name": "audio",
+     "name": "audio",
+     "type": "AUDIO",
+     "link": 45
+    },
+    {
+     "localized_name": "start_index",
+     "name": "start_index",
+     "type": "FLOAT",
+     "widget": {
+      "name": "start_index"
+     },
+     "link": 46
+    },
+    {
+     "localized_name": "duration",
+     "name": "duration",
+     "type": "FLOAT",
+     "widget": {
+      "name": "duration"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "AUDIO",
+     "name": "AUDIO",
+     "type": "AUDIO",
+     "links": [
+      48,
+      52
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "TrimAudioDuration"
+   },
+   "widgets_values": [
+    0,
+    60
+   ],
+   "widgets_values_named": {
+    "start_index": 0,
+    "duration": 60
+   }
+  },
+  {
+   "id": 31,
+   "type": "VHS_VideoCombine",
+   "pos": [
+    2550,
+    1250
+   ],
+   "size": [
+    227.999267578125,
+    334
+   ],
+   "flags": {},
+   "order": 32,
+   "mode": 0,
+   "inputs": [
+    {
+     "localized_name": "images",
+     "name": "images",
+     "type": "IMAGE",
+     "link": 47
+    },
+    {
+     "localized_name": "audio",
+     "name": "audio",
+     "shape": 7,
+     "type": "AUDIO",
+     "link": 48
+    },
+    {
+     "localized_name": "meta_batch",
+     "name": "meta_batch",
+     "shape": 7,
+     "type": "VHS_BatchManager",
+     "link": null
+    },
+    {
+     "localized_name": "vae",
+     "name": "vae",
+     "shape": 7,
+     "type": "VAE",
+     "link": null
+    },
+    {
+     "localized_name": "frame_rate",
+     "name": "frame_rate",
+     "type": "FLOAT",
+     "widget": {
+      "name": "frame_rate"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "loop_count",
+     "name": "loop_count",
+     "type": "INT",
+     "widget": {
+      "name": "loop_count"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "filename_prefix",
+     "name": "filename_prefix",
+     "type": "STRING",
+     "widget": {
+      "name": "filename_prefix"
+     },
+     "link": 49
+    },
+    {
+     "localized_name": "format",
+     "name": "format",
+     "type": "COMBO",
+     "widget": {
+      "name": "format"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "pingpong",
+     "name": "pingpong",
+     "type": "BOOLEAN",
+     "widget": {
+      "name": "pingpong"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "save_output",
+     "name": "save_output",
+     "type": "BOOLEAN",
+     "widget": {
+      "name": "save_output"
+     },
+     "link": null
+    },
+    {
+     "name": "pix_fmt",
+     "type": [
+      "yuv420p",
+      "yuv420p10le"
+     ],
+     "widget": {
+      "name": "pix_fmt"
+     },
+     "link": null
+    },
+    {
+     "name": "crf",
+     "type": "INT",
+     "widget": {
+      "name": "crf"
+     },
+     "link": null
+    },
+    {
+     "name": "save_metadata",
+     "type": "BOOLEAN",
+     "widget": {
+      "name": "save_metadata"
+     },
+     "link": null
+    },
+    {
+     "name": "trim_to_audio",
+     "type": "BOOLEAN",
+     "widget": {
+      "name": "trim_to_audio"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "Filenames",
+     "name": "Filenames",
+     "type": "VHS_FILENAMES",
+     "links": null
+    }
+   ],
+   "title": "本段片段（续接用，勿删）",
+   "properties": {
+    "Node name for S&R": "VHS_VideoCombine"
+   },
+   "widgets_values": {
+    "frame_rate": 24,
+    "loop_count": 0,
+    "filename_prefix": "AnimateDiff",
+    "format": "video/h264-mp4",
+    "pix_fmt": "yuv420p",
+    "crf": 17,
+    "save_metadata": true,
+    "trim_to_audio": false,
+    "pingpong": false,
+    "save_output": true,
+    "videopreview": {
+     "hidden": false,
+     "paused": false,
+     "params": {}
+    }
+   },
+   "widgets_values_named": {
+    "frame_rate": 24,
+    "loop_count": 0,
+    "filename_prefix": "AnimateDiff",
+    "format": "video/h264-mp4",
+    "pix_fmt": "yuv420p",
+    "crf": 17,
+    "save_metadata": true,
+    "trim_to_audio": false,
+    "pingpong": false,
+    "save_output": true,
+    "videopreview": {
+     "hidden": false,
+     "paused": false,
+     "params": {}
+    }
+   }
+  },
+  {
+   "id": 32,
+   "type": "H3ConcatClips",
+   "pos": [
+    2550,
+    700
+   ],
+   "size": [
+    270,
+    146
+   ],
+   "flags": {},
+   "order": 33,
+   "mode": 0,
+   "inputs": [
+    {
+     "localized_name": "images",
+     "name": "images",
+     "shape": 7,
+     "type": "IMAGE",
+     "link": 51
+    },
+    {
+     "localized_name": "audio",
+     "name": "audio",
+     "shape": 7,
+     "type": "AUDIO",
+     "link": 52
+    },
+    {
+     "localized_name": "episode",
+     "name": "episode",
+     "type": "STRING",
+     "widget": {
+      "name": "episode"
+     },
+     "link": 50
+    },
+    {
+     "localized_name": "folder",
+     "name": "folder",
+     "shape": 7,
+     "type": "COMBO",
+     "widget": {
+      "name": "folder"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "take",
+     "name": "take",
+     "shape": 7,
+     "type": "INT",
+     "widget": {
+      "name": "take"
+     },
+     "link": 53
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "images",
+     "name": "images",
+     "type": "IMAGE",
+     "links": [
+      54
+     ]
+    },
+    {
+     "localized_name": "audio",
+     "name": "audio",
+     "type": "AUDIO",
+     "links": [
+      55
+     ]
+    },
+    {
+     "localized_name": "shot_count",
+     "name": "shot_count",
+     "type": "INT",
+     "links": null
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "H3ConcatClips"
+   },
+   "widgets_values": [
+    "ep01",
+    "segments",
+    -1
+   ],
+   "widgets_values_named": {
+    "episode": "ep01",
+    "folder": "segments",
+    "take": -1
+   }
+  },
+  {
+   "id": 33,
+   "type": "LoadBackgroundRemovalModel",
+   "pos": [
+    760,
+    680
+   ],
+   "size": [
+    321.6919921875,
+    58
+   ],
+   "flags": {},
+   "order": 9,
+   "mode": 0,
+   "inputs": [
+    {
+     "localized_name": "bg_removal_name",
+     "name": "bg_removal_name",
+     "type": "COMBO",
+     "widget": {
+      "name": "bg_removal_name"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "bg_model",
+     "name": "bg_model",
+     "type": "BACKGROUND_REMOVAL",
+     "links": [
+      67
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "LoadBackgroundRemovalModel"
+   },
+   "widgets_values": [
+    "birefnet.safetensors"
+   ],
+   "widgets_values_named": {
+    "bg_removal_name": "birefnet.safetensors"
+   }
+  },
+  {
+   "id": 36,
+   "type": "SAM3_TrackToMask",
+   "pos": [
+    2300,
+    1500
+   ],
+   "size": [
+    270,
+    58
+   ],
+   "flags": {},
+   "order": 22,
+   "mode": 0,
+   "inputs": [
+    {
+     "localized_name": "track_data",
+     "name": "track_data",
+     "type": "SAM3_TRACK_DATA",
+     "link": 61
+    },
+    {
+     "localized_name": "object_indices",
+     "name": "object_indices",
+     "type": "STRING",
+     "widget": {
+      "name": "object_indices"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "masks",
+     "name": "masks",
+     "type": "MASK",
+     "links": [
+      62
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "SAM3_TrackToMask"
+   },
+   "widgets_values": [
+    ""
+   ],
+   "widgets_values_named": {
+    "object_indices": ""
+   }
+  },
+  {
+   "id": 37,
+   "type": "GrowMask",
+   "pos": [
+    2300,
+    1620
+   ],
+   "size": [
+    270,
+    82
+   ],
+   "flags": {},
+   "order": 24,
+   "mode": 0,
+   "inputs": [
+    {
+     "localized_name": "mask",
+     "name": "mask",
+     "type": "MASK",
+     "link": 62
+    },
+    {
+     "localized_name": "expand",
+     "name": "expand",
+     "type": "INT",
+     "widget": {
+      "name": "expand"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "tapered_corners",
+     "name": "tapered_corners",
+     "type": "BOOLEAN",
+     "widget": {
+      "name": "tapered_corners"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "MASK",
+     "name": "MASK",
+     "type": "MASK",
+     "links": [
+      65
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "GrowMask"
+   },
+   "widgets_values": [
+    32,
+    true
+   ],
+   "widgets_values_named": {
+    "expand": 32,
+    "tapered_corners": true
+   }
+  },
+  {
+   "id": 38,
+   "type": "H3HarmonizeToSource",
+   "pos": [
+    2300,
+    1750
+   ],
+   "size": [
+    359.6587890625,
+    170
+   ],
+   "flags": {},
+   "order": 30,
+   "mode": 0,
+   "inputs": [
+    {
+     "localized_name": "generated",
+     "name": "generated",
+     "type": "IMAGE",
+     "link": 63
+    },
+    {
+     "localized_name": "source",
+     "name": "source",
+     "type": "IMAGE",
+     "link": 64
+    },
+    {
+     "localized_name": "mask",
+     "name": "mask",
+     "type": "MASK",
+     "link": 65
+    },
+    {
+     "localized_name": "band",
+     "name": "band",
+     "type": "INT",
+     "widget": {
+      "name": "band"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "tone",
+     "name": "tone",
+     "type": "FLOAT",
+     "widget": {
+      "name": "tone"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "grain",
+     "name": "grain",
+     "type": "FLOAT",
+     "widget": {
+      "name": "grain"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "smooth",
+     "name": "smooth",
+     "type": "FLOAT",
+     "widget": {
+      "name": "smooth"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "IMAGE",
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      66
+     ]
+    }
+   ],
+   "title": "色调对齐原视频背景",
+   "properties": {
+    "Node name for S&R": "H3HarmonizeToSource"
+   },
+   "widgets_values": [
+    128,
+    1,
+    0,
+    0.85
+   ],
+   "widgets_values_named": {
+    "band": 128,
+    "tone": 1,
+    "grain": 0,
+    "smooth": 0.85
+   }
+  },
+  {
+   "id": 40,
+   "type": "LoadImage",
+   "pos": [
+    40,
+    1929
+   ],
+   "size": [
+    320,
+    460
+   ],
+   "flags": {},
+   "order": 0,
+   "mode": 0,
+   "inputs": [
+    {
+     "localized_name": "image",
+     "name": "image",
+     "type": "COMBO",
+     "widget": {
+      "name": "image"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "choose file to upload",
+     "name": "upload",
+     "type": "IMAGEUPLOAD",
+     "widget": {
+      "name": "upload"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "IMAGE",
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      69,
+      77
+     ]
+    },
+    {
+     "localized_name": "MASK",
+     "name": "MASK",
+     "type": "MASK",
+     "links": null
+    }
+   ],
+   "title": "② 换从左数第 2 个人（不换就 Ctrl+B 关掉）",
+   "properties": {
+    "Node name for S&R": "LoadImage"
+   },
+   "widgets_values": [
+    "example_freckled_curly_girl.png",
+    "image"
+   ],
+   "widgets_values_named": {
+    "image": "example_redhair_girl_portrait.png",
+    "upload": "image"
+   }
+  },
+  {
+   "id": 41,
+   "type": "LoadImage",
+   "pos": [
+    40,
+    2439
+   ],
+   "size": [
+    320,
+    460
+   ],
+   "flags": {},
+   "order": 0,
+   "mode": 0,
+   "inputs": [
+    {
+     "localized_name": "image",
+     "name": "image",
+     "type": "COMBO",
+     "widget": {
+      "name": "image"
+     },
+     "link": null
+    },
+    {
+     "localized_name": "choose file to upload",
+     "name": "upload",
+     "type": "IMAGEUPLOAD",
+     "widget": {
+      "name": "upload"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "localized_name": "IMAGE",
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      70,
+      78
+     ]
+    },
+    {
+     "localized_name": "MASK",
+     "name": "MASK",
+     "type": "MASK",
+     "links": null
+    }
+   ],
+   "title": "③ 换从左数第 3 个人（不换就 Ctrl+B 关掉）",
+   "properties": {
+    "Node name for S&R": "LoadImage"
+   },
+   "widgets_values": [
+    "example_denim_girl.png",
+    "image"
+   ],
+   "widgets_values_named": {
+    "image": "example_redhair_girl_portrait.png",
+    "upload": "image"
+   }
+  },
+  {
+   "id": 42,
+   "type": "H3SCAILMultiRef",
+   "pos": [
+    1080,
+    700
+   ],
+   "size": [
+    330,
+    230
+   ],
+   "flags": {},
+   "order": 0,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "bg_removal_model",
+     "type": "BACKGROUND_REMOVAL",
+     "link": 67
+    },
+    {
+     "name": "image_1",
+     "type": "IMAGE",
+     "shape": 7,
+     "link": 68
+    },
+    {
+     "name": "image_2",
+     "type": "IMAGE",
+     "shape": 7,
+     "link": 69
+    },
+    {
+     "name": "image_3",
+     "type": "IMAGE",
+     "shape": 7,
+     "link": 70
+    },
+    {
+     "name": "width",
+     "type": "INT",
+     "widget": {
+      "name": "width"
+     },
+     "link": null
+    },
+    {
+     "name": "height",
+     "type": "INT",
+     "widget": {
+      "name": "height"
+     },
+     "link": null
+    },
+    {
+     "name": "extra_views",
+     "type": "BOOLEAN",
+     "widget": {
+      "name": "extra_views"
+     },
+     "link": null
+    },
+    {
+     "name": "threshold",
+     "type": "FLOAT",
+     "widget": {
+      "name": "threshold"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "name": "reference_images",
+     "type": "IMAGE",
+     "links": [
+      72,
+      75
+     ]
+    },
+    {
+     "name": "reference_masks",
+     "type": "IMAGE",
+     "links": [
+      73
+     ]
+    },
+    {
+     "name": "composite",
+     "type": "IMAGE",
+     "links": [
+      71
+     ]
+    },
+    {
+     "name": "object_indices",
+     "type": "STRING",
+     "links": [
+      74
+     ]
+    },
+    {
+     "name": "count",
+     "type": "INT",
+     "links": []
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "H3SCAILMultiRef"
+   },
+   "widgets_values": [
+    480,
+    832,
+    true,
+    0.5
+   ],
+   "title": "多人参考图：抠图 + 从左到右拼图 + 身份遮罩"
+  },
+  {
+   "id": 43,
+   "type": "PreviewImage",
+   "pos": [
+    1440,
+    1500
+   ],
+   "size": [
+    300,
+    320
+   ],
+   "flags": {},
+   "order": 0,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "link": 75
+    }
+   ],
+   "outputs": [],
+   "properties": {
+    "Node name for S&R": "PreviewImage"
+   },
+   "widgets_values": [],
+   "title": "参考拼图预览（看左右顺序对不对）"
+  },
+  {
+   "id": 44,
+   "type": "H3ContextIRLocal",
+   "title": "自动写英文提示词（本地 VLM 看三张图 + 原视频）",
+   "pos": [
+    380,
+    640
+   ],
+   "size": [
+    360,
+    300
+   ],
+   "flags": {},
+   "order": 0,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "ref_image_1",
+     "type": "IMAGE",
+     "shape": 7,
+     "link": 76
+    },
+    {
+     "name": "ref_image_2",
+     "type": "IMAGE",
+     "shape": 7,
+     "link": 77
+    },
+    {
+     "name": "ref_image_3",
+     "type": "IMAGE",
+     "shape": 7,
+     "link": 78
+    },
+    {
+     "name": "source_video",
+     "type": "IMAGE",
+     "shape": 7,
+     "link": 79
+    },
+    {
+     "name": "length",
+     "type": "INT",
+     "shape": 7,
+     "link": 80
+    },
+    {
+     "name": "task",
+     "type": "COMBO",
+     "widget": {
+      "name": "task"
+     },
+     "link": null
+    },
+    {
+     "name": "instruction",
+     "type": "STRING",
+     "widget": {
+      "name": "instruction"
+     },
+     "link": null
+    },
+    {
+     "name": "vlm_name",
+     "type": "COMBO",
+     "widget": {
+      "name": "vlm_name"
+     },
+     "link": null
+    },
+    {
+     "name": "realism",
+     "type": "BOOLEAN",
+     "widget": {
+      "name": "realism"
+     },
+     "link": null
+    },
+    {
+     "name": "max_tokens",
+     "type": "INT",
+     "widget": {
+      "name": "max_tokens"
+     },
+     "link": null
+    },
+    {
+     "name": "keyframes",
+     "type": "INT",
+     "widget": {
+      "name": "keyframes"
+     },
+     "link": null
+    },
+    {
+     "name": "override_prompt",
+     "type": "STRING",
+     "shape": 7,
+     "widget": {
+      "name": "override_prompt"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "name": "prompt",
+     "type": "STRING",
+     "links": [
+      81,
+      82
+     ]
+    },
+    {
+     "name": "swap_lora_strength",
+     "type": "FLOAT",
+     "links": []
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "H3ContextIRLocal"
+   },
+   "widgets_values": [
+    "scail_people",
+    "按从左到右，逐个写清每个新人物的长相、发型和每件衣服；场景照原视频写。",
+    "qwen3vl_8b_w4a8.safetensors",
+    true,
+    1400,
+    6,
+    ""
+   ]
+  },
+  {
+   "id": 45,
+   "type": "PreviewAny",
+   "title": "自动写的提示词（预览）",
+   "pos": [
+    380,
+    1000
+   ],
+   "size": [
+    300,
+    140
+   ],
+   "flags": {},
+   "order": 0,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "source",
+     "type": "*",
+     "link": 82
+    }
+   ],
+   "outputs": [],
+   "properties": {
+    "Node name for S&R": "PreviewAny"
+   },
+   "widgets_values": []
+  }
+ ],
+ "links": [
+  [
+   2,
+   4,
+   1,
+   5,
+   0,
+   "CLIP"
+  ],
+  [
+   4,
+   3,
+   0,
+   7,
+   0,
+   "IMAGE"
+  ],
+  [
+   5,
+   4,
+   0,
+   7,
+   1,
+   "MODEL"
+  ],
+  [
+   6,
+   5,
+   0,
+   7,
+   3,
+   "CONDITIONING"
+  ],
+  [
+   10,
+   7,
+   0,
+   9,
+   0,
+   "SAM3_TRACK_DATA"
+  ],
+  [
+   12,
+   10,
+   0,
+   11,
+   0,
+   "CLIP"
+  ],
+  [
+   13,
+   10,
+   0,
+   12,
+   0,
+   "CLIP"
+  ],
+  [
+   14,
+   13,
+   0,
+   14,
+   0,
+   "CLIP_VISION"
+  ],
+  [
+   16,
+   11,
+   0,
+   16,
+   0,
+   "CONDITIONING"
+  ],
+  [
+   17,
+   12,
+   0,
+   16,
+   1,
+   "CONDITIONING"
+  ],
+  [
+   18,
+   15,
+   0,
+   16,
+   2,
+   "VAE"
+  ],
+  [
+   19,
+   3,
+   0,
+   16,
+   3,
+   "IMAGE"
+  ],
+  [
+   20,
+   9,
+   0,
+   16,
+   4,
+   "IMAGE"
+  ],
+  [
+   23,
+   14,
+   0,
+   16,
+   7,
+   "CLIP_VISION_OUTPUT"
+  ],
+  [
+   24,
+   17,
+   0,
+   18,
+   0,
+   "MODEL"
+  ],
+  [
+   25,
+   18,
+   0,
+   19,
+   0,
+   "MODEL"
+  ],
+  [
+   26,
+   19,
+   0,
+   20,
+   0,
+   "MODEL"
+  ],
+  [
+   27,
+   20,
+   0,
+   21,
+   0,
+   "MODEL"
+  ],
+  [
+   28,
+   16,
+   0,
+   21,
+   1,
+   "CONDITIONING"
+  ],
+  [
+   29,
+   21,
+   0,
+   23,
+   0,
+   "MODEL"
+  ],
+  [
+   30,
+   21,
+   0,
+   24,
+   0,
+   "MODEL"
+  ],
+  [
+   31,
+   21,
+   1,
+   24,
+   1,
+   "CONDITIONING"
+  ],
+  [
+   32,
+   16,
+   1,
+   24,
+   2,
+   "CONDITIONING"
+  ],
+  [
+   33,
+   22,
+   0,
+   24,
+   3,
+   "SAMPLER"
+  ],
+  [
+   34,
+   23,
+   0,
+   24,
+   4,
+   "SIGMAS"
+  ],
+  [
+   35,
+   16,
+   2,
+   24,
+   5,
+   "LATENT"
+  ],
+  [
+   36,
+   24,
+   1,
+   25,
+   0,
+   "LATENT"
+  ],
+  [
+   37,
+   15,
+   0,
+   25,
+   1,
+   "VAE"
+  ],
+  [
+   40,
+   28,
+   0,
+   3,
+   0,
+   "IMAGE"
+  ],
+  [
+   41,
+   28,
+   2,
+   16,
+   11,
+   "INT"
+  ],
+  [
+   42,
+   28,
+   3,
+   16,
+   8,
+   "IMAGE"
+  ],
+  [
+   44,
+   28,
+   3,
+   29,
+   1,
+   "IMAGE"
+  ],
+  [
+   45,
+   28,
+   1,
+   30,
+   0,
+   "AUDIO"
+  ],
+  [
+   46,
+   28,
+   4,
+   30,
+   1,
+   "FLOAT"
+  ],
+  [
+   47,
+   29,
+   0,
+   31,
+   0,
+   "IMAGE"
+  ],
+  [
+   48,
+   30,
+   0,
+   31,
+   1,
+   "AUDIO"
+  ],
+  [
+   49,
+   28,
+   7,
+   31,
+   6,
+   "STRING"
+  ],
+  [
+   50,
+   28,
+   6,
+   32,
+   2,
+   "STRING"
+  ],
+  [
+   51,
+   29,
+   0,
+   32,
+   0,
+   "IMAGE"
+  ],
+  [
+   52,
+   30,
+   0,
+   32,
+   1,
+   "AUDIO"
+  ],
+  [
+   53,
+   28,
+   5,
+   32,
+   4,
+   "INT"
+  ],
+  [
+   54,
+   32,
+   0,
+   26,
+   0,
+   "IMAGE"
+  ],
+  [
+   55,
+   32,
+   1,
+   26,
+   1,
+   "AUDIO"
+  ],
+  [
+   56,
+   28,
+   8,
+   26,
+   6,
+   "STRING"
+  ],
+  [
+   61,
+   7,
+   0,
+   36,
+   0,
+   "SAM3_TRACK_DATA"
+  ],
+  [
+   62,
+   36,
+   0,
+   37,
+   0,
+   "MASK"
+  ],
+  [
+   63,
+   25,
+   0,
+   38,
+   0,
+   "IMAGE"
+  ],
+  [
+   64,
+   3,
+   0,
+   38,
+   1,
+   "IMAGE"
+  ],
+  [
+   65,
+   37,
+   0,
+   38,
+   2,
+   "MASK"
+  ],
+  [
+   66,
+   38,
+   0,
+   29,
+   0,
+   "IMAGE"
+  ],
+  [
+   67,
+   33,
+   0,
+   42,
+   0,
+   "BACKGROUND_REMOVAL"
+  ],
+  [
+   68,
+   2,
+   0,
+   42,
+   1,
+   "IMAGE"
+  ],
+  [
+   69,
+   40,
+   0,
+   42,
+   2,
+   "IMAGE"
+  ],
+  [
+   70,
+   41,
+   0,
+   42,
+   3,
+   "IMAGE"
+  ],
+  [
+   71,
+   42,
+   2,
+   14,
+   1,
+   "IMAGE"
+  ],
+  [
+   72,
+   42,
+   0,
+   16,
+   5,
+   "IMAGE"
+  ],
+  [
+   73,
+   42,
+   1,
+   16,
+   6,
+   "IMAGE"
+  ],
+  [
+   74,
+   42,
+   3,
+   9,
+   2,
+   "STRING"
+  ],
+  [
+   75,
+   42,
+   0,
+   43,
+   0,
+   "IMAGE"
+  ],
+  [
+   76,
+   2,
+   0,
+   44,
+   0,
+   "IMAGE"
+  ],
+  [
+   77,
+   40,
+   0,
+   44,
+   1,
+   "IMAGE"
+  ],
+  [
+   78,
+   41,
+   0,
+   44,
+   2,
+   "IMAGE"
+  ],
+  [
+   79,
+   3,
+   0,
+   44,
+   3,
+   "IMAGE"
+  ],
+  [
+   80,
+   28,
+   2,
+   44,
+   4,
+   "INT"
+  ],
+  [
+   81,
+   44,
+   0,
+   11,
+   1,
+   "STRING"
+  ],
+  [
+   82,
+   44,
+   0,
+   45,
+   0,
+   "STRING"
+  ]
+ ],
+ "groups": [],
+ "config": {},
+ "extra": {
+  "ds": {
+   "scale": 1,
+   "offset": [
+    0,
+    0
+   ]
+  }
+ },
+ "version": 0.4
+}
