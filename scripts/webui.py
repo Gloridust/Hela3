@@ -67,6 +67,7 @@ MODULE_DL_LOCK = threading.Lock()
 ACTIVE_LOCK = threading.Lock()
 ACTIVE_REQUESTS = 0
 LAST_ACTIVITY = time.time()
+WEBP_WRITER = None  # found on first use
 
 
 class Draining(Exception):
@@ -623,6 +624,20 @@ def stream_process(job_id, cmd, env, stage_map=None):
     return rc
 
 
+def webp_writer():
+    """Command that turns a PNG (first argument) into a WebP (second), or None. Many ffmpeg builds cannot write WebP."""
+    global WEBP_WRITER
+    if WEBP_WRITER is None:
+        WEBP_WRITER = []
+        code = "import sys; from PIL import Image; Image.open(sys.argv[1]).convert('RGB').save(sys.argv[2], 'WEBP', quality=95)"
+        for python in (os.environ.get("TELA_MASK_PYTHON"), os.path.expanduser("~/.local/share/hela3/venv/bin/python"), sys.executable):
+            if python and os.path.exists(python) and subprocess.run([python, "-c", "from PIL import features; assert features.check('webp')"],
+                                                                    capture_output=True).returncode == 0:
+                WEBP_WRITER = [python, "-c", code]
+                break
+    return WEBP_WRITER or None
+
+
 def finish_output(path, want):
     """Bring a finished picture or video to what an API client asked for; returns the path and a last-frame picture or None.
 
@@ -644,13 +659,17 @@ def finish_output(path, want):
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(path), "-c", "copy", "-an", str(made)], check=True)
         os.replace(made, path)
     if scale or suffix != path.suffix:
-        made = path.with_name("." + path.stem + ".fit" + suffix)
+        made = path.with_name("." + path.stem + ".fit" + (".png" if suffix == ".webp" else suffix))
         quality = (["-c:v", "libx264", "-crf", "16", "-preset", "medium", "-pix_fmt", "yuv420p", *(["-an"] if mute else ["-c:a", "copy"]), "-movflags", "+faststart"]
-                   if video else {".jpg": ["-q:v", "2"], ".webp": ["-quality", "95"]}.get(suffix, []))
+                   if video else {".jpg": ["-q:v", "2"]}.get(suffix, []))
         run = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(path), *(["-vf", scale] if scale else []), *quality, str(made)],
                              capture_output=True, text=True)
         if run.returncode:
             raise RuntimeError("按请求的尺寸输出时出错：" + run.stderr[-300:])
+        if suffix == ".webp":
+            png, made = made, made.with_suffix(".webp")
+            subprocess.run([*webp_writer(), str(png), str(made)], check=True)
+            png.unlink()
         path.unlink()
         path = path.with_suffix(suffix)
         os.replace(made, path)

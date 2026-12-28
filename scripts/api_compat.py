@@ -512,6 +512,8 @@ class Api:
         fmt = {"png": "png", "jpeg": "jpg", "jpg": "jpg", "webp": "webp"}.get(f.get("output_format") or "png")
         if not fmt:
             raise bad("output_format 只支持 png、jpeg、webp", "output_format")
+        if fmt == "webp" and not self.web.webp_writer():
+            raise bad("这台机器不能写 WebP（需要 Pillow，运行 install.sh 会装）；请用 png 或 jpeg", "output_format")
         pictures = [self.material(v, "photo", "image") for v in listed(f.get("image")) + listed(f.get("images"))]
         if edit and not pictures:
             raise bad("缺少 image", "image")
@@ -537,7 +539,7 @@ class Api:
             return h.send_file(path, path.name)
         if variant not in ("thumbnail", "spritesheet"):
             raise bad("variant 必须是 video、thumbnail 或 spritesheet", "variant")
-        out = path.with_name(path.stem + ("-thumb.webp" if variant == "thumbnail" else "-sheet.jpg"))
+        out = path.with_name(path.stem + ("-thumb.jpg" if variant == "thumbnail" else "-sheet.jpg"))
         if not out.exists():
             length = self.shape(job).get("duration") or 1
             how = "scale=-2:640" if variant == "thumbnail" else f"fps={15 / length:.4f},scale=-2:320,tile=5x3"

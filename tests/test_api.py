@@ -193,6 +193,11 @@ class OpenAI(Server):
         r = self.call("/v1/images/generations", {"model": "gpt-image-2.6-flare", "prompt": "猫", "size": "1024x1536", "n": 2, "output_format": "jpeg"})[1]
         self.assertEqual(len(r["data"]), 2)
         self.assertTrue(base64.b64decode(r["data"][0]["b64_json"]).startswith(b"\xff\xd8"))
+        r = self.call("/v1/images/generations", {"prompt": "猫", "output_format": "webp", "response_format": "url"})
+        if self.web.webp_writer():
+            self.assertTrue(self.call(r[1]["data"][0]["url"], raw=True)[1].startswith(b"RIFF"))
+        else:  # refused before anything is rendered
+            self.assertEqual(r[0], 400)
         r = self.form("/v1/images/edits", [("model", "hela3-image-outfit"), ("prompt", ""), ("response_format", "url"), ("image[]", self.photo), ("image[]", self.photo)])[1]
         self.assertEqual(self.shape(r["data"][0]["url"]), ["video,1536,2048"])
         job = self.web.JOBS[0]["params"]
