@@ -255,7 +255,7 @@
       </div>
       <div class="muted mode-desc" id="modeDesc"></div>
 
-      <div class="step" style="margin-top:16px"><span class="num">2</span> <span id="photoStepTitle">上传参考图片</span></div>
+      <div class="step" style="margin-top:16px"><span class="num" id="photoNum">2</span> <span id="photoStepTitle">上传参考图片</span></div>
       <div class="muted" id="photoHelp">上传想让画面动起来的图片；原图的场景、人物、服装、光线都会保留，只借用视频里的动作。</div>
       <div class="photos" id="photoList"></div>
       <div class="add-row">
@@ -288,7 +288,7 @@
       </div>
 
       <div id="createBox" style="display:none">
-        <div class="step" style="margin-top:16px"><span class="num" id="createNum">3</span> 画面里发生什么</div>
+        <div class="step" style="margin-top:16px"><span class="num" id="createNum">3</span> <span id="createTitle">画面里发生什么</span></div>
         <div class="field">
           <textarea id="createPrompt"></textarea>
         </div>
@@ -297,6 +297,7 @@
           <div class="field">
             <label for="createSeconds">时长</label>
             <select id="createSeconds">
+              <option value="" id="secondsLikeVideo" hidden>跟视频一样长（最多 15 秒）</option>
               <option value="3">3 秒</option><option value="5" selected>5 秒</option><option value="8">8 秒</option>
               <option value="10">10 秒</option><option value="15">15 秒</option>
             </select>
@@ -321,14 +322,31 @@
             <label for="createSeed">随机种子（留空每次不同）</label>
             <input id="createSeed" type="number" placeholder="随机">
           </div>
-          <div class="field"><label>声音</label>
+          <div class="field" id="videoUseField" style="display:none">
+            <label for="videoUse">这段视频怎么用</label>
+            <select id="videoUse">
+              <option value="auto">自动（按提示词判断）</option>
+              <option value="edit">改这段视频，没提到的都不变</option>
+              <option value="new">只作参考，拍一段新的</option>
+            </select>
+          </div>
+          <div class="field" id="soundModeField" style="display:none">
+            <label for="soundMode">声音</label>
+            <select id="soundMode">
+              <option value="auto">自动（改视频时保留原声）</option>
+              <option value="original">保留原声</option>
+              <option value="generate">重新生成</option>
+              <option value="none">不要声音</option>
+            </select>
+          </div>
+          <div class="field" id="createSoundField"><label>声音</label>
             <label class="check"><input id="createSound" type="checkbox" checked> 生成配套的环境声和音乐</label>
           </div>
         </div>
       </div>
 
       <div id="videoStep">
-      <div class="step" style="margin-top:16px"><span class="num">3</span> <span id="videoStepTitle">上传动作视频</span></div>
+      <div class="step" style="margin-top:16px"><span class="num" id="videoNum">3</span> <span id="videoStepTitle">上传动作视频</span></div>
       <div class="muted" id="videoHelp">视频只提供动作和节奏（有原声会自动保留到成片）；视频里的场景、人物和服装不会进入成片。参考图尽量与动作视频景别接近。</div>
       <div class="dropzone" id="videoZone" style="margin-top:8px">
         <div>
@@ -591,12 +609,18 @@ MODE_DESC.face = '换脸：上传 1 张清晰的人脸照片 + 1 段视频。只
 MODE_DESC.upscale = '视频超分：上传 1 段视频，把宽高各放大到 2 倍，不改变内容。';
 MODE_DESC.t2v = '文字生成：写一句话，生成带声音的视频。';
 MODE_DESC.i2v = '图片生成：以你上传的图片作为第一帧，让画面按你说的动起来。';
-MODE_DESC.r2v = '参考生成：上传人物、服装、物品、场景的照片，组合成一段新视频，人和东西的样子保持不变。';
+MODE_DESC.r2v = '参考生成：用图片、视频或两样一起做参考，按提示词生成视频。只有图片时，组合成一段新视频；加了视频时，可以改这段视频，也可以参考它拍新的。';
 const CREATE = {
   t2v: { photos: 0, need: 0, placeholder: '例如：清晨的海边，一只柯基追着浪花跑，跑到镜头前抖了抖身上的水', help: '一句中文就行，会自动扩写。5 秒适合一到三个连续动作；要人物说话，请把台词写在引号里。' },
   i2v: { photos: 2, need: 1, placeholder: '例如：她把书翻开看了几页，然后抬头对着镜头笑', help: '只写接下来发生的动作，人物和场景以图片为准。' },
-  r2v: { photos: 6, need: 1, placeholder: '例如：她穿着图2的外套，背着图3的包，走进图4的书店，拿起一本书对镜头笑', help: '用「图1」「图2」说明每张图用来做什么。' },
+  r2v: { photos: 6, need: 1, video: true, placeholder: '例如：她穿着图2的外套，背着图3的包，走进图4的书店，拿起一本书对镜头笑', help: '用「图1」「图2」说明每张图用来做什么。' },
 };
+// The same mode with a reference video uploaded.
+const WITH_VIDEO = { title: '想怎么改这段视频，或参考它拍什么', placeholder: '例如：背景换成下雪的夜晚街道，其他不变\n例如：让她穿上图1的外套\n例如：参考这段视频的动作和镜头，拍一只穿西装的柴犬在厨房里跳舞',
+  help: '改视频时只写要改的地方；拍新的时写清楚从视频里借什么（动作、镜头、节奏或氛围）。整个人换成照片里的人，用「角色替换」更稳。' };
+const MAX_PHOTOS_WITH_VIDEO = 4;
+const usesVideo = () => state.mode === 'r2v' && !!state.video;
+let defaultSeconds = '5';
 const isCreate = () => !!CREATE[state.mode];
 const seedOr = (id) => $(id).value.trim() ? Number($(id).value) : Math.floor(Math.random() * 2147483647);
 const QUALITY_PRESETS = {
@@ -695,7 +719,7 @@ function renderPhotos() {
     if (state.mode === 'i2v') {
       title.textContent = '上传第一帧图片（可再加一张最后一帧）';
     } else if (state.mode === 'r2v') {
-      title.textContent = '上传参考图（人物、服装、物品、场景，最多 6 张）';
+      title.textContent = usesVideo() ? '参考图（可不加，最多 4 张）' : '上传参考图（人物、服装、物品、场景，最多 6 张）';
     } else if (state.mode === 'face') {
       title.textContent = '上传人脸照片（1 张）';
     } else if (state.mode === 'motion') {
@@ -769,6 +793,7 @@ async function setVideoFile(file) {
 
 function renderVideo() {
   const v = state.video;
+  if (state.mode === 'r2v') { updateReferenceVideo(); renderPhotos(); }
   if (!v) {
     $('videoPreview').classList.remove('show');
     $('videoEl').removeAttribute('src');
@@ -815,24 +840,26 @@ function setMode(mode) {
   const up = $('upscale');
   up.options[0].disabled = mode === 'upscale';
   if (mode === 'upscale' && !up.value) up.value = Array.from(up.options).find(o => o.value && !o.disabled)?.value || '';
-  $('videoStepTitle').textContent = mode === 'upscale' ? '上传要放大的视频' : mode === 'motion' ? '上传动作视频（只借用动作）' : '上传参考视频（保留场景、构图和动作）';
+  $('videoStepTitle').textContent = mode === 'r2v' ? '参考视频（可不加）' : mode === 'upscale' ? '上传要放大的视频' : mode === 'motion' ? '上传动作视频（只借用动作）' : '上传参考视频（保留场景、构图和动作）';
   $('videoHelp').textContent = mode === 'motion'
     ? '视频只提供动作和节奏（有原声会自动保留到成片）；视频里的场景、人物和服装不会进入成片。参考图尽量与动作视频景别接近；长动作会自动分段并拼接，最多约 27 秒（651 帧）。'
     : mode === 'face' ? '人脸要全程能看清；脸在画面里太小、转到背面或被挡住时，那几帧可能不自然。'
     : mode === 'upscale' ? '整段视频都会放大，时长选项不起作用。'
+    : mode === 'r2v' ? '从头开始用，最多 15 秒；更长的视频请先剪好要用的那一段。'
     : '成片沿用视频的场景、构图、镜头、动作和原声，只把人物换成上面的参考图人物。';
   $('videoZone').querySelector('.big').textContent = videoDropLabel(!!state.video);
   const create = CREATE[mode];
   $('createBox').style.display = create ? '' : 'none';
-  $('videoStep').style.display = create ? 'none' : '';
+  $('videoStep').style.display = create && !create.video ? 'none' : '';
+  $('createBox').parentElement.insertBefore($('videoStep'), create ? $('createBox') : $('createBox').nextSibling);  // material first, then the text
+  $('videoNum').textContent = '3';
   $('advBox').style.display = create ? 'none' : '';
   $('durationPreset').parentElement.style.display = create ? 'none' : '';
-  $('optNum').textContent = mode === 't2v' ? '3' : '4';
+  $('optNum').textContent = mode === 't2v' ? '3' : mode === 'r2v' ? '5' : '4';
   if (create) {
-    $('createNum').textContent = create.need ? '3' : '2';
-    $('createPrompt').placeholder = create.placeholder;
-    $('createHelp').textContent = create.help;
+    $('createNum').textContent = create.video ? '4' : create.need ? '3' : '2';
   }
+  updateReferenceVideo();
   const hidePhotos = mode === 't2v' || mode === 'background' || mode === 'outfit' || mode === 'upscale';
   $('photoStepTitle').parentElement.style.display = hidePhotos ? 'none' : '';
   $('photoHelp').style.display = hidePhotos ? 'none' : '';
@@ -849,6 +876,22 @@ function setMode(mode) {
   renderPhotos();
   renderModeRef();
   updateSubmitHint();
+}
+
+// The text and options of the create modes, which change once a reference video is there.
+function updateReferenceVideo() {
+  const create = CREATE[state.mode];
+  if (!create) return;
+  const on = usesVideo(), text = on ? WITH_VIDEO : create;
+  $('createTitle').textContent = text.title || '画面里发生什么';
+  $('createPrompt').placeholder = text.placeholder;
+  $('createHelp').textContent = text.help;
+  for (const id of ['videoUseField', 'soundModeField']) $(id).style.display = on ? '' : 'none';
+  $('createSoundField').style.display = on ? 'none' : '';
+  if ($('secondsLikeVideo').hidden === on) {  // just added or removed
+    $('secondsLikeVideo').hidden = !on;
+    $('createSeconds').value = on ? '' : defaultSeconds;
+  }
 }
 
 function renderModeRef() {
@@ -890,8 +933,9 @@ async function setModeRefFile(file) {
 function updateSubmitHint() {
   const blockers = [];
   if (isCreate()) {
-    if (state.photos.length < CREATE[state.mode].need) blockers.push('还需上传图片');
-    if (!$('createPrompt').value.trim()) blockers.push('还没写画面里发生什么');
+    if (state.photos.length < CREATE[state.mode].need && !usesVideo()) blockers.push(CREATE[state.mode].video ? '还需上传图片或视频' : '还需上传图片');
+    if (usesVideo() && state.photos.length > MAX_PHOTOS_WITH_VIDEO) blockers.push(`有参考视频时最多 ${MAX_PHOTOS_WITH_VIDEO} 张图片`);
+    if (!$('createPrompt').value.trim()) blockers.push(usesVideo() ? '还没写要怎么改或拍什么' : '还没写画面里发生什么');
   } else if (!state.video) blockers.push('还需上传视频');
   const needsPhoto = ['swap', 'motion', 'face', 'two-pass'].includes(state.mode);
   if (needsPhoto && !state.photos.length) blockers.push(state.mode === 'motion' ? '还需上传参考图片' : '还需上传人物照片');
@@ -913,11 +957,12 @@ function updateSubmitHint() {
 function createPayload() {
   const quality = currentQuality();
   return {
-    kind: 'video', mode: state.mode, prompt: $('createPrompt').value.trim(),
+    kind: 'video', mode: usesVideo() ? 'v2v' : state.mode, prompt: $('createPrompt').value.trim(),
     photos: state.photos.map(p => ({ upload_id: p.id })),
-    seconds: Number($('createSeconds').value), aspect: $('createAspect').value, seed: seedOr('createSeed'),
-    look: quality.look === 'natural' ? 'natural' : 'auto', phone: quality.phone, silent: !$('createSound').checked,
+    seconds: Number($('createSeconds').value) || null, aspect: $('createAspect').value, seed: seedOr('createSeed'),
+    look: quality.look === 'natural' ? 'natural' : 'auto', phone: quality.phone, silent: !usesVideo() && !$('createSound').checked,
     upscale: $('upscale').value || 'none',
+    ...(usesVideo() ? { video_upload_id: state.video.id, video_use: $('videoUse').value, sound: $('soundMode').value } : {}),
   };
 }
 
@@ -1365,7 +1410,7 @@ async function refreshJobs() {
   }
   if ('__HELA3_WHOLE_CLIPS__' === 'yes') {  // fast enough for full-length clips
     $('durationPreset').value = $('frames').value = '';
-    $('createSeconds').value = '10';
+    $('createSeconds').value = defaultSeconds = '10';
   }
   const def = '__HELA3_DEFAULT_SIZE__';
   if ([...$('size').options].some(o => o.value === def)) $('size').value = def;

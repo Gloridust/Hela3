@@ -35,7 +35,7 @@ MAX_JSON = 256 * 1024 * 1024  # pictures may be inside as base64
 
 # id: (what it does, takes a video, pictures allowed, job fields)
 MODELS = {
-    "hela3-video": ("文字、首帧/尾帧图或参考图生成视频，2–15 秒，带声音", False, (0, 6), {}),
+    "hela3-video": ("文字、首帧/尾帧图、参考图或参考视频生成视频，2–15 秒，带声音", False, (0, 6), {}),
     "hela3-motion": ("动作迁移：图片里的人做视频里的动作，保留图片的场景", True, (1, 1), {"mode": "motion"}),
     "hela3-swap": ("角色替换：把视频里的人换成图片里的人，保留视频的背景和动作", True, (1, 4), {"mode": "swap"}),
     "hela3-face": ("换脸：只换视频里的脸", True, (1, 1), {"mode": "face"}),
@@ -48,7 +48,7 @@ MODELS = {
 # Names existing clients have built in.
 ALIASES = ((re.compile(r"sora|(doubao-|dreamina-)?seedance"), "hela3-video"), (re.compile(r"gpt-image|dall-e|chatgpt-image|(doubao-|dreamina-)?seedream"), "hela3-image"))
 # What the "hela3" object of a request may set, by kind of job.
-EXTRAS = {"video": {"mode", "look", "expand", "upscale", "phone_finish"}, "edit": {"look", "upscale", "face_pick", "hints", "prompt"},
+EXTRAS = {"video": {"mode", "look", "expand", "upscale", "phone_finish", "video_use", "sound"}, "edit": {"look", "upscale", "face_pick", "hints", "prompt"},
           "image": {"look", "expand", "quality"}}
 OPENAI_STATUS = {"queued": "queued", "starting": "queued", "running": "in_progress", "done": "completed"}
 ARK_STATUS = {"queued": "queued", "starting": "queued", "running": "running", "done": "succeeded", "cancelled": "cancelled"}
@@ -313,8 +313,10 @@ class Api:
                 self.sharper(body, notes)
         else:
             if video:
-                raise bad("hela3-video 不接受参考视频；动作迁移用 hela3-motion，换人用 hela3-swap，换脸用 hela3-face，超分用 hela3-upscale", "model")
-            body["mode"] = extra.pop("mode", None) or ("r2v" if refs else "i2v" if first else "t2v")
+                if extra.get("mode") not in (None, "v2v"):
+                    raise bad("带参考视频时 mode 只能是 v2v", "hela3")
+                body["video_upload_id"] = video["id"]
+            body["mode"] = extra.pop("mode", None) or "v2v" if video else extra.pop("mode", None) or ("r2v" if refs else "i2v" if first else "t2v")
             body.update(photos=[{"upload_id": p["id"]} for p in pictures], prompt=prompt, aspect=aspect, silent=silent)
             if seconds:
                 body["seconds"] = seconds
@@ -513,7 +515,8 @@ class Api:
         if not str(f.get("prompt") or "").strip():
             raise bad("缺少 prompt", "prompt")
         body = {**{k: p[k] for k in ("mode", "aspect", "look", "seed", "expand", "seconds", "size", "phone", "silent")}, "upscale": p["upscale"] or "none",
-                "prompt": f["prompt"], "photos": [{"upload_id": x["upload_id"]} for x in p["photos"]]}
+                "prompt": f["prompt"], "photos": [{"upload_id": x["upload_id"]} for x in p["photos"]],
+                **({"video_upload_id": p["video"]["upload_id"], "video_use": p.get("video_use"), "sound": p.get("sound")} if p.get("video") else {})}
         api = {**(p.get("api") or {}), "protocol": "openai", "remix": "video_" + job["id"], "notes": [], "at": int(time.time())}
         api.pop("made", None)
         return self.web.create_job(body, {"api": api, "want": p.get("want") or {}})

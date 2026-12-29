@@ -516,14 +516,18 @@ def build_motion_cmd(job, out_path, pose_video=None):
     return cmd
 
 
-CREATE_MODES = {"t2v": (0, 0), "i2v": (1, 2), "r2v": (1, tela_video.MAX_IMAGES["r2v"])}  # number of pictures
+CREATE_MODES = {"t2v": (0, 0), "i2v": (1, 2), "r2v": (1, tela_video.MAX_IMAGES["r2v"]), "v2v": (0, tela_video.MAX_IMAGES["v2v"])}  # number of pictures
 
 
 def build_create_cmd(job, out_path):
-    """Text, first frame or reference pictures to video (tela_video.py)."""
+    """Text, first frame, reference pictures or a reference video to video (tela_video.py)."""
     p = job["params"]
-    cmd = [TELA_VIDEO, "--mode", p["mode"], "--prompt", p["prompt"], "--seconds", f"{p['seconds']:g}", "--aspect", p["aspect"],
+    cmd = [TELA_VIDEO, "--mode", p["mode"], "--prompt", p["prompt"], "--aspect", p["aspect"],
            "--look", p["look"], "--expand", "auto" if p["expand"] else "off", "--upscale", p.get("upscale") or "none", "--seed", str(p["seed"])]
+    if p.get("seconds"):  # a reference video sets the length when this is missing
+        cmd += ["--seconds", f"{p['seconds']:g}"]
+    if p["mode"] == "v2v":
+        cmd += ["--video", p["video"]["path"], "--video-use", p.get("video_use") or "auto", "--sound", p.get("sound") or "auto"]
     for ph in p["photos"]:
         cmd += ["--image", ph["path"]]
     if p.get("size"):
@@ -1225,7 +1229,7 @@ def create_job(body, extra=None):
     if mode in CREATE_MODES:
         return create_video_job(body, mode, extra)
     if mode not in ("swap", "motion", "face", "upscale", "two-pass", "outfit", "background"):
-        raise BadRequest("mode 必须是 t2v / i2v / r2v / motion / swap / face / upscale")
+        raise BadRequest("mode 必须是 t2v / i2v / r2v / v2v / motion / swap / face / upscale")
     raw_photos = body.get("photos") or []
     if not isinstance(raw_photos, list):
         raise BadRequest("photos 必须是数组")
@@ -1394,14 +1398,29 @@ def create_video_job(body, mode, extra=None):
     low, high = CREATE_MODES[mode]
     if not low <= len(photos) <= high:
         raise BadRequest({"t2v": "文字生成视频不需要图片", "i2v": "图片生成视频需要 1 张首帧图（可再加 1 张尾帧图）",
-                          "r2v": f"参考生成视频需要 1–{high} 张参考图"}[mode])
+                          "r2v": f"参考生成视频需要 1–{high} 张参考图", "v2v": f"参考视频最多再加 {high} 张图片"}[mode])
+    video, use, sound = None, str(body.get("video_use") or "auto"), str(body.get("sound") or "auto")
+    if mode == "v2v":
+        meta = upload_meta(body.get("video_upload_id"))
+        if not meta or meta.get("kind") != "video":
+            raise BadRequest("请上传参考视频")
+        if use not in ("auto", "edit", "new"):
+            raise BadRequest("video_use 必须是 auto / edit / new")
+        if sound not in ("auto", "original", "generate", "none"):
+            raise BadRequest("sound 必须是 auto / original / generate / none")
+        info = meta.get("video") or {}
+        if info.get("duration") and info["duration"] < 1:
+            raise BadRequest("参考视频至少要 1 秒")
+        if sound == "original" and info and not info.get("has_audio"):
+            raise BadRequest("这段视频没有声音，不能保留原声")
+        video = {"upload_id": meta["id"], "name": meta["name"], "path": meta["path"]}
     if not p["prompt"]:
-        raise BadRequest("请用一句话说明视频里发生什么")
+        raise BadRequest("请写明要怎么改这段视频，或参考它拍什么" if video else "请用一句话说明视频里发生什么")
     try:
-        seconds = float(body.get("seconds", 5))
+        seconds = None if video and not body.get("seconds") else float(body.get("seconds", 5))
     except (TypeError, ValueError):
         seconds = 0
-    if not 2 <= seconds <= tela_video.MAX_SECONDS:
+    if seconds is not None and not 2 <= seconds <= tela_video.MAX_SECONDS:
         raise BadRequest(f"seconds 需在 2–{tela_video.MAX_SECONDS} 之间")
     size = str(body.get("size") or "").strip().lower()
     if size and not re.fullmatch(r"(0\.\d+|1(\.\d+)?)mp|\d{3,4}x\d{3,4}", size):
@@ -1411,9 +1430,9 @@ def create_video_job(body, mode, extra=None):
         raise BadRequest("超分模型还没下载：python3 download_models.py upscale --yes")
     if not tela_video.ready():
         raise BadRequest("视频模型还没下载：python3 download_models.py best --yes")
-    return enqueue_job({**p, "kind": "video", "mode": mode, "photos": photos, "video": None, "seconds": seconds, "size": size,
+    return enqueue_job({**p, "kind": "video", "mode": mode, "photos": photos, "video": video, "seconds": seconds, "size": size,
                         "upscale": "" if upscale == "none" else upscale, "phone": bool(body.get("phone", False)),
-                        "silent": bool(body.get("silent", False)), **(extra or {})})
+                        "silent": bool(body.get("silent", False)), **({"video_use": use, "sound": sound} if video else {}), **(extra or {})})
 
 
 def create_image_job(body, extra=None):
@@ -1454,8 +1473,10 @@ def job_summary(job):
                 "快速" if p.get("quality") == "fast" else "", looks.get(p.get("look"), "")]
         return " · ".join(b for b in bits if b)
     if p.get("mode") in CREATE_MODES:
-        name = {"t2v": "文字生成视频", "i2v": "图片生成视频", "r2v": "参考生成视频"}[p["mode"]]
-        bits = [name, said, " + ".join(ph.get("name", "?") for ph in p.get("photos") or []), f"{p.get('seconds', 5):g} 秒", shape,
+        name = {"t2v": "文字生成视频", "i2v": "图片生成视频", "r2v": "参考生成视频",
+                "v2v": {"edit": "改视频", "new": "参考视频拍新片"}.get(p.get("video_use"), "参考视频")}[p["mode"]]
+        bits = [name, said, " + ".join(x.get("name", "?") for x in ([p["video"]] if p.get("video") else []) + (p.get("photos") or [])),
+                f"{p['seconds']:g} 秒" if p.get("seconds") else "跟视频一样长", shape,
                 "2 倍超分" if p.get("upscale") else "", "手机质感 1080p" if p.get("phone") else "", looks.get(p.get("look"), "")]
         return " · ".join(b for b in bits if b)
     photo_names = [ph.get("name", "?") for ph in p.get("photos", [])]

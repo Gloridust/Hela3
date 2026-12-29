@@ -229,7 +229,7 @@ class OpenAI(Server):
     def test_refusals(self):
         for body, code in (({"model": "gpt-9", "prompt": "x"}, 404), ({"model": "hela3-image", "prompt": "x"}, 404), ({"prompt": ""}, 400), ({"prompt": "x", "size": "big"}, 400),
                            ({"prompt": "x", "seconds": "60"}, 400), ({"model": "hela3-motion", "prompt": "x"}, 400), ({"prompt": "x", "input_reference": {"image_url": "data:image/png;base64,aGVsbG8gd29ybGQgaGVsbG8="}}, 400),
-                           ({"prompt": "x", "input_reference": {"image_url": "file:///etc/passwd"}}, 400), ({"prompt": "x", "video": {"url": self.data_url(self.clip, "video/mp4")}}, 400),
+                           ({"prompt": "x", "input_reference": {"image_url": "file:///etc/passwd"}}, 400), ({"prompt": "", "video": {"url": self.data_url(self.clip, "video/mp4")}}, 400),
                            ({"prompt": "x", "hela3": {"modules": [1]}}, 400)):
             status, answer = self.call("/v1/videos", body)
             self.assertEqual(status, code, (body, answer))
@@ -280,7 +280,12 @@ class Ark(Server):
             self.assertEqual(status, 200, t)
             p = self.params(t["id"])
             self.assertEqual((p["mode"], len(p["photos"])), (mode, n))
-        for content in ([text, pic, {**pic, "role": "reference_image"}], [text, {**pic, "role": "last_frame"}], [text, clip], [], [text, {"type": "audio_url", "audio_url": {"url": "x"}}]):
+        for content, extra, use in (([text, clip], {}, "auto"), ([text, {**pic, "role": "reference_image"}, clip], {"hela3": {"video_use": "edit", "sound": "none"}}, "edit")):
+            status, t = self.create(content, **extra)
+            self.assertEqual(status, 200, t)
+            p = self.params(t["id"])
+            self.assertEqual((p["mode"], len(p["photos"]), p["video_use"], bool(p["video"]["path"]), p["seconds"]), ("v2v", len(content) - 2, use, True, None))
+        for content in ([text, pic, {**pic, "role": "reference_image"}], [text, {**pic, "role": "last_frame"}], [clip], [], [text, {"type": "audio_url", "audio_url": {"url": "x"}}]):
             status, answer = self.create(content)
             self.assertEqual((status, answer["error"]["code"]), (400, "InvalidParameter"), content)
 
