@@ -1,6 +1,6 @@
 # ComfyUI 工作流
 
-网页、命令行和 API 都不需要 ComfyUI。这一页只给想在 ComfyUI 里自己改流程的人用。
+**这些不是最终的生产流程。** 默认效果来自网页、命令行和 API，它们不需要 ComfyUI；移植到线上请看 [production.md](production.md)。这里的工作流是另外几条较早的路线，参数和默认流程不同，也没有逐个重新出片核对，只给想在 ComfyUI 里自己改流程的人用。
 
 工作流、自写节点和启动脚本都在仓库的 `comfyui/` 和 `scripts/` 里；大模型不在仓库里，下载链接见 [models.md](models.md)。
 

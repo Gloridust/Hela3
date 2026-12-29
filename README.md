@@ -33,10 +33,12 @@ hela3 llm
 # 5) 检查：最后一行必须是 all checks passed，这时默认效果就和我们调好的一样
 hela3 doctor
 
-# 6) 启动并打开 WebUI（http://127.0.0.1:8771/；后端 serve 在 8770）
+# 6) 启动并打开 WebUI（http://127.0.0.1:8771/）
 hela3 webui
-# 或 systemctl --user start tela-serve tela-webui
+# 或 systemctl --user start tela-webui
 ```
+
+**要移植到线上服务**：先看 [`docs/production.md`](docs/production.md)，里面是每个功能的最终流程、参数和上线注意事项。
 
 租用云端 GPU（AutoDL RTX 5090）时不用上面的步骤，见 [`docs/autodl.md`](docs/autodl.md)：一条命令部署和更新、回滚、5090 配置档、计费规则和空闲自动关机。
 
@@ -171,7 +173,7 @@ tela-motion --mode motion --photo image.png --video dance.mp4 --out ~/tela-outpu
 # 旧的骨架方案 + 人脸精修（只对旧方案有用；加了 --face-fix 就会改用旧方案，INT8 机器不要加）
 tela-motion --mode motion --photo image.png --video dance.mp4 --face-fix --out ~/tela-output/motion-facefix.mp4
 
-# 多人替换（--photo 重复，--hint 说明各自替换谁；默认逐个替换，对应关系更准）
+# 多人替换（--photo 重复，--hint 说明各自替换谁；所有人一次生成）
 tela-motion --mode swap --photo man.png --hint "the man on the left in black" \
   --photo woman.png --hint "the woman on the right" --video duo.mp4 --out ~/tela-output/duo-swap.mp4
 # 更快的一次性多人替换（可能只换到一个/混脸，适合人类清晰双人画面）
@@ -194,11 +196,11 @@ tela-motion --mode swap --photo person.png --video dance.mp4 --two-pass --out ~/
 - `--module <id[:权重[:scope]]>`：叠 Sentinel7 模块（见 §7）。
 - 精度说明：普通视频速度优先用 INT4 Ref2VA（w4a8）；`--two-pass --refine-mode latent` 需要 `optional` 里的 3D latent upscaler，默认的 canvas refine 不需要。
 - `--two-pass` 只支持 `swap`；`outfit/background` 不接受 `--photo`。
-- `motion` 上限 651 帧（约 27 秒）：先由内置/本机 ComfyUI 提取 SDPose 骨架视频，再用 INT8 Ref2VA + Fun ControlNet 渲染，图片同时作为 `--ref` 和 `--first-frame` 锁定人物/服装/原场景；Tela 的 ControlNet 不支持上下文窗口，超过 39 帧的动作会自动拆成带 5 帧重叠的 39/22 帧分段分别渲染再无缝拼接（每段最多约 1.6 秒，总时长按目标帧数）。WebUI 默认在成片后再跑一遍 Tela `--facefix`（自动生成脸部遮罩、裁剪高细节重绘，可关闭）：全身画面里脸只有几十像素时能显著改善五官和嘴部；若参考图是特写自拍但成片是全身，建议同时换成同景别的半身/全身参考图。WebUI 会自动启停 `~/bin/comfyui-h3.sh`（已开着则复用并释放模型显存）。
+- `motion` 一次最多 651 帧（约 27 秒），362 帧（15 秒）以内一次做完。以下只对旧的骨架方案（`--motion-engine pose` 或网页勾选「使用旧方案」）有效：由 ComfyUI 提取骨架，再用 ControlNet 渲染；超过 39 帧（大显存 73 帧）会分段拼接；可以加人脸精修。
 - **动作迁移的参考图要选全身/半身、景别与动作视频接近的图**（实测 `colgirl.png` 全身图 + 全身舞：房间/床/窗帘、人物、衣服全程保持不变，动作跟随视频）；如果拿大头自拍特写配全身舞，图片里本来就没有完整身体和场景，模型只能自己补画看不到的部分，无法保证原背景原服装完全不变。
 - 角色替换支持人类、猫/动物、动画/装扮角色：内置提示词不再限定「人」，而是按 `--hint` 找到要替换的角色并完整换成参考图角色；`--hint` 单人也可使用（例如 `the cat on the left wearing a straw hat`），背景保持视频原场景，不会复制参考图的房间。实测 `twocats.mp4` 两只猫可分别换成两个人物。
-- 多人替换默认**逐个替换**（多张照片按顺序一轮替换一张，上一轮结果作为下一轮视频）：每张照片只绑定一个 `--hint` 目标，避免一次多图时只换到一个/身份混合；耗时按人数线性增加。`--single-pass-swap` 可改回一次生成（更快，人类双人画面通常也可用）。未写 `--hint` 时 2 人默认左/右，3 人左/中/右，4 人按 #1–#4。
-- **WebUI 视频页**除了从零生成的三个按钮（文字生成、图片生成、参考生成），还有四个处理视频的按钮：**换脸**（1 张人脸照片 + 1 段视频）、**视频超分**（1 段视频）、**动作迁移**（1 张参考图 + 1 段动作视频）和**角色替换**（1–4 张角色照片 + 1 段参考视频，支持猫等非人角色；单人也可填位置/替换对象，多人默认勾选「多人逐个替换」）；默认「真人实拍 · 手机质感」（`--look real` + `--phone` 1080×1920），输出 `0.70mp`、默认约 3 秒；高级设置里默认勾选「人脸精修」（动作迁移二次重绘脸部），预设、精确帧数、种子、自定义 Prompt 和「成人向模块（一键启用）」也都在高级设置里。
+- 多人替换默认**所有照片一次生成**，用 `--hint` 说明每张照片替换谁；15 秒双人实测 176 秒，两个人都换对。未写 `--hint` 时 2 人默认左/右，3 人左/中/右，4 人按 #1–#4。旧方案才逐个替换（`--sequential-swap`）。
+- **WebUI 视频页**除了从零生成的三个按钮（文字生成、图片生成、参考生成），还有四个处理视频的按钮：**换脸**（1 张人脸照片 + 1 段视频）、**视频超分**（1 段视频）、**动作迁移**（1 张参考图 + 1 段动作视频）和**角色替换**（1–4 张角色照片 + 1 段参考视频，支持猫等非人角色；单人也可填位置/替换对象）；默认「真人实拍 · 手机质感」（`--look real` + `--phone` 1080×1920），输出 `0.70mp`；时长默认值见 3.2 开头；预设、精确帧数、种子、自定义 Prompt 和「成人向模块（一键启用）」也都在高级设置里。
 
 ### 3.2.1 外部接口
 
@@ -289,7 +291,7 @@ python3 scripts/ab_compare.py swap --photo person.png --video dance.mp4 --only s
 
 ### 3.3 常驻服务、WebUI 与输出
 
-- `tela-serve.service`：`http://127.0.0.1:8770`，常驻服务，`--start-free --vram-budget 6gb --idle-unload-seconds 300`；任务前 CLI/WebUI 会请求 `/free` 让出显存。
+- `tela-serve.service`（可选，**旧的 INT4 配方，不是默认效果**；没下 INT4 模型时不会启动）：`http://127.0.0.1:8770`，`--start-free --vram-budget 6gb --idle-unload-seconds 300`；任务前 CLI/WebUI 会请求 `/free` 让出显存。
 - `tela-webui.service`：`http://127.0.0.1:8771/`，队列串行执行 GPU 任务（上传、表单、成人向模块一键启用、下载结果）。
 - `~/tela-output/`：CLI 输出；`~/tela-output/webui/<job-id>/`：WebUI 任务输出；`~/.local/state/tela-webui/`：队列状态与上传文件。
 - `hela3 start|stop|restart [serve|webui|all]`、`hela3 status`、`hela3 logs serve|webui`、`hela3 webui`、`hela3 doctor`。
@@ -332,6 +334,7 @@ Hela3/
 │   └── models/              # 随仓库携带的小模型：selfie_multi.tflite、hand_landmarker.task、selfie_segmenter.tflite、pose_landmarker_full.task（~34 MB）
 ├── comfyui/                 # 14 个界面工作流（workflows/）、接口版工作流和生成脚本（user_h3/）、自写节点（h3_tools/）
 ├── presets/                 # Tela recipes.json 与示例预设（install.sh 复制到 ~/.local/presets）
+├── docs/production.md        # 移植到线上：最终流程和参数
 ├── systemd/                 # tela-serve.service.in / tela-webui.service.in
 ├── desktop/                 # tela-webui.desktop.in
 ├── config/                  # 90-tela.conf.in

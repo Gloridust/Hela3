@@ -54,7 +54,8 @@ MAX_LOG_CHARS = 24000
 MODELS_DIR = Path(os.environ.get("TELA_MODELS") or "~/.tela/models").expanduser()
 VRAM_BUDGET = hw_profile.settings(MODELS_DIR)["vram_budget"]
 DEFAULT_SIZE = hw_profile.settings(MODELS_DIR)["default_size"]
-SERVE_ENABLED = os.environ.get("HELA3_SERVE", "1") != "0"
+SERVE_ENABLED = os.environ.get("HELA3_SERVE", "1") != "0" and (
+    Path(os.environ.get("TELA_MODELS") or "~/.tela/models").expanduser() / "diffusion_models/minimax-h3-ref2va-int4.safetensors").exists()
 # While this file exists new uploads / jobs / module downloads are refused, so a deploy or an
 # automatic shutdown cannot race with a job that is just being submitted.
 DRAIN_FILE = STATE_DIR / "drain"

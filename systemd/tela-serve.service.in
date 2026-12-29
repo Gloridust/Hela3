@@ -1,6 +1,8 @@
 [Unit]
 Description=Tela MiniMax-H3 persistent HTTP server (127.0.0.1:8770)
 After=network.target
+# Older INT4 setup, not the tuned one the web page uses. Skipped when its model is not there.
+ConditionPathExists=@TELA_MODELS@/diffusion_models/minimax-h3-ref2va-int4.safetensors
 
 [Service]
 Type=simple

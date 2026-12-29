@@ -27,6 +27,14 @@ class Package(unittest.TestCase):
                             missing.setdefault(name, set()).add(f.name)
         self.assertEqual(missing, {})
 
+    def test_installing_leaves_the_checkout_clean(self):
+        """install.sh makes these executable; when git disagrees, the next `git pull` refuses to run."""
+        listed = subprocess.run(["git", "ls-files", "-s", "scripts/*.py", "scripts/*.sh", "download_models.py", "hela3.py"],
+                                cwd=REPO, capture_output=True, text=True)
+        if listed.returncode or not listed.stdout:
+            self.skipTest("not a git checkout")
+        self.assertEqual([line for line in listed.stdout.splitlines() if not line.startswith("100755")], [])
+
     def test_entries_are_complete(self):
         ids = [e["id"] for e in MANIFEST["models"]]
         self.assertEqual(len(ids), len(set(ids)))
