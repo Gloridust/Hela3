@@ -1389,19 +1389,21 @@ function updateJobCard(card, j) {
   }
 }
 
+// The server lists the newest job first; the cards keep that order. A card already in place is not moved: that would stop its video.
 function updateJobs(jobs) {
-  const seen = new Set();
+  const seen = new Set(jobs.map(j => j.id));
+  document.querySelectorAll('#jobList .job-card').forEach(c => { if (!seen.has(c.dataset.id)) c.remove(); });
+  let next = document.querySelector('#jobList .job-card');
   for (const j of jobs) {
-    seen.add(j.id);
     let card = document.getElementById('job-' + j.id);
     if (!card) {
       card = jobCard(j);
       card.id = 'job-' + j.id;
-      $('jobList').prepend(card);
     }
+    if (card === next) next = card.nextElementSibling;
+    else $('jobList').insertBefore(card, next);
     updateJobCard(card, j);
   }
-  document.querySelectorAll('#jobList .job-card').forEach(c => { if (!seen.has(c.dataset.id)) c.remove(); });
   $('emptyQueue').style.display = jobs.length ? 'none' : '';
 }
 
