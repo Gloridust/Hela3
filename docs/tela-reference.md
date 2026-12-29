@@ -1,5 +1,7 @@
 # Tela · MiniMax-H3 低显存引擎（RTX 3060 12 GB / 32 GB RAM）
 
+> **这是早期的实验笔记，里面的参数大多不是现在的默认值。** 最终流程和参数看 [production.md](production.md)。
+
 Tela（`sfumato-ai/tela`）v0.5.26，已装到 `~/.local/bin/tela`。它用 W4A8/INT4 权重 + NVMe 流式换页，把 H3 压到 12 GB 显卡上跑。
 
 - **常驻 HTTP 服务**：`tela serve`，`systemd --user` 单元 `tela-serve.service`，监听 `127.0.0.1:8770`（`--start-free`，空闲 300 秒自动卸载显存）。

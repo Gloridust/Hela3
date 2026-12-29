@@ -84,6 +84,25 @@ class Segmenter:
         self.seg.close()
 
 
+class Heading:
+    """Which way a head points: 1 towards the camera, 0 in profile, -1 away. The skin classes cannot tell a neck from a face."""
+
+    def __init__(self, model):
+        import mediapipe as mp
+        self.mp = mp
+        v = mp.tasks.vision
+        self.pose = v.PoseLandmarker.create_from_options(v.PoseLandmarkerOptions(base_options=mp.tasks.BaseOptions(model_asset_path=str(model))))
+
+    def __call__(self, img):
+        rgb = np.ascontiguousarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
+        found = self.pose.detect(self.mp.Image(image_format=self.mp.ImageFormat.SRGB, data=rgb)).pose_landmarks
+        if not found:
+            return None
+        nose, left, right = (found[0][i] for i in (0, 7, 8))
+        ahead, aside = (left.z + right.z) / 2 - nose.z, nose.x - (left.x + right.x) / 2
+        return ahead / (np.hypot(ahead, aside) + 1e-6)
+
+
 def start_worker(model):
     global WORKER
     WORKER = Segmenter(model)
@@ -91,6 +110,18 @@ def start_worker(model):
 
 def run_worker(img):
     return WORKER(img)
+
+
+def start_head_worker(model):
+    global HEADING
+    start_worker(model)
+    pose = Path(__file__).resolve().parent / "models/pose_landmarker_full.task"
+    HEADING = Heading(pose) if pose.is_file() else None
+
+
+def run_head_worker(pair):
+    head, body = pair
+    return WORKER(head), HEADING and HEADING(body)
 
 
 def square(img, cx, cy, side, size):
@@ -111,6 +142,15 @@ def smooth(values, sigma):
     k = np.exp(-0.5 * (np.arange(-r, r + 1) / sigma) ** 2)
     pad = np.pad(np.asarray(values, float), r, mode="edge")
     return np.convolve(pad, k / k.sum(), "valid")
+
+
+def visibility(areas, headings=None):
+    """0-1 per frame: how much of the new face to paste. 0 while the head is turned away, with a short fade."""
+    seen = [a for a in areas if a]
+    usual = np.median(seen) if seen else 1
+    v = np.clip((np.asarray(areas, float) / usual - 0.02) / 0.06, 0, 1)
+    v *= [1 if h is None else np.clip((h + 0.6) / 0.6, 0, 1) for h in headings or [None] * len(v)]
+    return [round(float(x), 3) for x in np.convolve(np.pad(v, 1, mode="edge"), [0.25, 0.5, 0.25], "valid")]
 
 
 def cut(args):
@@ -166,8 +206,10 @@ def cut(args):
     crops = [square(frames[i], cx[i], cy[i] - 0.04 * fh[i], CLOSE_UP * fh[i], size)[0] for i in range(len(frames))]
     small = [cv2.resize(c, (256, 256), interpolation=cv2.INTER_AREA) for c in crops]  # the model's own resolution
     with ProcessPoolExecutor(max(2, min(12, (os.cpu_count() or 4) - 4)), mp_context=multiprocessing.get_context("spawn"),
-                             initializer=start_worker, initargs=(args.model,)) as pool:
-        classes = list(pool.map(run_worker, small, chunksize=4))
+                             initializer=start_head_worker, initargs=(args.model,)) as pool:
+        # Head and torso, five face heights wide: enough for the pose model, and nobody else in the frame gets in.
+        bodies = (square(frames[i], cx[i], cy[i] + 1.2 * fh[i], 5 * fh[i], 384)[0] for i in range(len(frames)))
+        classes, headings = zip(*pool.map(run_head_worker, zip(small, bodies), chunksize=4))
     regions, front = [], []
     for crop, cm in zip(crops, classes):
         crop_out.stdin.write(crop.tobytes())
@@ -203,7 +245,7 @@ def cut(args):
         p.stdin.close()
         if p.wait():
             sys.exit("writing the close-up failed")
-    (work / "track.json").write_text(json.dumps({
+    (work / "track.json").write_text(json.dumps({"visible": visibility([int(r.sum()) for r in regions], headings),
         "start": args.start, "frames": len(frames), "size": size, "best": int(np.argmax(front)),
         "box": [[float(cx[i]), float(cy[i] - 0.04 * fh[i]), float(CLOSE_UP * fh[i])] for i in range(len(frames))]}))
     print(f"face_track: {len(frames)} frames, face seen in {len(seen)} of {looked} checked, face height {fh.min():.0f}-{fh.max():.0f}px of {H}, "
@@ -248,7 +290,7 @@ def paste(args):
             table = np.clip(np.arange(256)[:, None] + args.skin * tone + 0.5, 0, 255).astype(np.uint8)
             new = cv2.cvtColor(cv2.LUT(lab, table[:, None]), cv2.COLOR_LAB2BGR)
         inner = int(0.05 * size / CLOSE_UP)
-        soft = cv2.GaussianBlur(cv2.erode(soft, np.ones((inner, inner), np.uint8)), (0, 0), max(1.0, inner * 0.7))
+        soft = t.get("visible", [1] * n)[i] * cv2.GaussianBlur(cv2.erode(soft, np.ones((inner, inner), np.uint8)), (0, 0), max(1.0, inner * 0.7))
         k = side / size
         # Only the square around the face changes; everything else is copied as it is.
         x0, y0 = max(0, int(x - side / 2) - 2), max(0, int(y - side / 2) - 2)

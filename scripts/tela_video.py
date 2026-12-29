@@ -23,12 +23,12 @@ from tela_image import LORA_REALISM, OUT_ROOT, TELA, TELA_MODELS, dimensions, fr
 PIKA = "pika_h3_flex_ref2va_v1_bf16.safetensors"
 PIKA_KNOTS = "1.0,0.972973,0.923077,0.8,0.571429,0.333333,0.0"
 MAX_IMAGES = {"t2v": 0, "i2v": 2, "r2v": 6}
-MAX_SECONDS = 14
+MAX_SECONDS = 15
 
 
 def frames_for(seconds):
     """The model works on 5 + 17k frames; take the nearest count."""
-    return 5 + 17 * max(1, min(20, round((seconds * 24 - 5) / 17)))
+    return 5 + 17 * max(1, min(21, round((seconds * 24 - 5) / 17)))
 
 
 def ready():
@@ -53,7 +53,8 @@ def main():
     ap.add_argument("--look", choices=["auto", "natural", "real"], default="auto", help="real adds the Realism LoRA; auto skips it for drawn styles")
     ap.add_argument("--expand", choices=["auto", "off"], default="auto", help="off: use the text exactly as written")
     ap.add_argument("--silent", action="store_true", help="no soundtrack")
-    ap.add_argument("--upscale", choices=["auto", "none", "relayvsr", "seedvr2"], default="auto")
+    ap.add_argument("--upscale", choices=["auto", "none", "relayvsr", "seedvr2"], default="none",
+                    help="enlarge the finished clip 2x (default: none); auto = relayvsr when its model is downloaded")
     ap.add_argument("--phone", action="store_true", help="also write a 1080p version with a phone-camera finish")
     ap.add_argument("--seed", type=int, default=1489)
     ap.add_argument("--vram-budget", default=hw_profile.settings(TELA_MODELS)["vram_budget"])

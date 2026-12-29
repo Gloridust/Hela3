@@ -22,14 +22,15 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from concurrent.futures import ThreadPoolExecutor
 import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import tela_modules  # noqa: E402  optional Sentinel7/h3 LoRA catalog
 import hw_profile
+import prompt_expand
 import tela_engines
 
 TELA = os.environ.get("TELA_BIN") or shutil.which("tela") or str(Path.home() / ".local/bin/tela")
@@ -45,6 +46,7 @@ LORA_CHAR_SWAP = "h3_character_swap_v1.5.safetensors"
 LORA_REALISM = tela_engines.LORA_REALISM
 LORA_TIKTOK = "ig_tiktok_aesthetic_h3_lora_v2_500.safetensors"
 LORA_HANDHELD = "handheld_h3_100.safetensors"
+NO_WRITER = "没有可用的语言模型，改用内置模板，效果会差一些，长视频可能换不掉人。装上推荐的模型：hela3 llm"
 LATENT_UPSCALER = "minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors"
 CONTROLNET = "minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors"
 
@@ -409,7 +411,7 @@ def write_white_png(path):
 
 
 def main():
-    global CKPT_VIDEO, CKPT_INT8  # --base-model
+    global CKPT_VIDEO, CKPT_INT8, QUANT_VIDEO  # --base-model
     ap = argparse.ArgumentParser(description="Tela MiniMax-H3 video (motion transfer / character replacement)")
     ap.add_argument("--photo", "-p", action="append", default=[],
                     help="person reference photo (repeat for multi-person: becomes <Picture 1>, <Picture 2>, ...). "
@@ -431,7 +433,7 @@ def main():
                          "auto = ref-v2 on INT8 machines, pose elsewhere")
     ap.add_argument("--plain-motion", action=argparse.BooleanOptionalAction, default=None,
                     help="motion (ref engines): grey out the background of --video so that it cannot replace the photo's scene "
-                         "(default: on for clips longer than 141 frames)")
+                         "(default: on for clips longer than 141 frames, and when the photo could not be described)")
     ap.add_argument("--swap-engine", choices=["auto", "ref2va", "viggle", "bfs", "mt2", "figure"], default="auto",
                     help="swap: ref2va = the clip as reference video; viggle = Viggle Remake Swap checkpoint; "
                          "bfs = BFS Character Swap v1.1 LoRA with guide latents; mt2 = Motion Transfer v2.0 LoRA; "
@@ -446,10 +448,14 @@ def main():
     ap.add_argument("--face-size", type=int, default=640, help="face mode: side of the square close-up (multiple of 32)")
     ap.add_argument("--face-denoise", type=float, default=None, help="face mode: repaint 0.8, lora-mask 1.0 by default")
     ap.add_argument("--base-model", default=None,
-                    help="Ref2VA checkpoint to use instead of the standard one (same precision as HELA3_VIDEO_DIT), "
+                    help="Ref2VA checkpoint to use instead of the standard one (BF16 and NVFP4 are read from the file name, otherwise the same precision as HELA3_VIDEO_DIT), "
                          "e.g. Minimax-h3_Singularity_ref2va_v3_pruned_int8.safetensors")
     ap.add_argument("--scene-photo", default=None,
                     help="motion ref/lora engines: separate scene picture (default: the scene of --photo)")
+    ap.add_argument("--match-framing", action=argparse.BooleanOptionalAction, default=True,
+                    help="motion ref-v2: crop --photo to the distance of --video, otherwise the clip opens on the photo's own pose")
+    ap.add_argument("--scene-details", default=None,
+                    help="motion ref-v2: short description of the place in --photo (default: written by the language model, like --subject-details)")
     ap.add_argument("--subject-details", default=None,
                     help="short head-to-toe description of the person in --photo, e.g. "
                          "'young woman, slim build, long black hair, white tank top, blue jeans' "
@@ -517,8 +523,8 @@ def main():
     ap.add_argument("--ram-budget", default=None)
     ap.add_argument("--ref-cache", choices=["auto", "off", "dna"], default=None)
     ap.add_argument("--preview", default="off", help="Tela --preview (default off for scripts; auto/on for live HUD)")
-    ap.add_argument("--upscale", choices=["auto", "none", "relayvsr", "seedvr2", "refvsr"], default="auto",
-                    help="enlarge the finished clip 2x: auto = relayvsr when its model is downloaded; relayvsr = fastest; seedvr2 = more skin texture; "
+    ap.add_argument("--upscale", choices=["auto", "none", "relayvsr", "seedvr2", "refvsr"], default=None,
+                    help="enlarge the finished clip 2x (default: none, except in --mode upscale): auto = relayvsr when its model is downloaded; relayvsr = fastest; seedvr2 = more skin texture; "
                          "refvsr = redraws detail from --photo (INT8 only)")
     ap.add_argument("--upscale-opts", default="", help="extra upscaler modifiers, e.g. ':detail=0.8'")
     ap.add_argument("--lora-mode", choices=["auto", "branch", "fold"], default="auto",
@@ -600,7 +606,8 @@ def main():
     engine = tela_engines.validate(args, n_photos)
     if args.lora_mode == "auto":
         newer = (engine and engine != "viggle") or args.mode == "face"
-        args.lora_mode = "fold" if newer and VIDEO_DIT == "int8" else "branch"
+        packed = "nvfp4" in (args.base_model or "").lower()  # LoRAs cannot be merged into weights that are already NVFP4
+        args.lora_mode = "fold" if newer and VIDEO_DIT == "int8" and not packed else "branch"
     if args.identity_copies and (not 0 <= args.identity_copies <= 10 or n_photos != 1 or args.two_pass
                                  or args.mode not in ("motion", "swap") or (args.mode == "motion" and not engine)):
         sys.exit("--identity-copies takes 1-10 and works with one --photo, for swap or --motion-engine ref/lora")
@@ -608,6 +615,8 @@ def main():
         if args.swap_engine == "viggle":
             sys.exit("--base-model does not apply to --swap-engine viggle, which has its own model")
         CKPT_VIDEO = args.base_model
+        kind = next((k for k in ("nvfp4", "bf16") if k in Path(args.base_model).name.lower()), None)
+        QUANT_VIDEO = f"dit={kind}" if kind else QUANT_VIDEO
         if args.mode == "motion" and VIDEO_DIT == "int8":
             CKPT_INT8 = args.base_model
     stage1_given = None
@@ -684,6 +693,7 @@ def main():
         out = (OUT_ROOT / stem).with_suffix(".mp4")
     out.parent.mkdir(parents=True, exist_ok=True)
 
+    originals = list(photos)
     if args.photo_cutout:
         if args.mode != "swap":
             sys.exit("--photo-cutout only applies to --mode swap")
@@ -924,7 +934,8 @@ def main():
         else:
             W, H = (int(x) for x in size_arg.lower().split("x"))
         base = turbo_args() if engine != "viggle" else []
-        if args.plain_motion is None:
+        auto_plain = args.plain_motion is None
+        if auto_plain:
             args.plain_motion = frames > 141
         work = Path(tempfile.mkdtemp(prefix=".engine-", dir=str(out.parent)))
         try:
@@ -940,10 +951,36 @@ def main():
                     sys.exit("could not cut out the person (this engine needs one clearly visible person)")
             source = video
             group = engine == "mt2" and n_photos > 1  # all pictures in one render
+            def cut_performer():
+                return run([os.environ.get("TELA_MASK_PYTHON") or default_mask_python(), str(Path(__file__).resolve().parent / "person_only.py"),
+                            str(video), str(work / "performer.mp4"), "--frames", str(frames)], stage="performer")
+
+            helper = ThreadPoolExecutor(1)  # cutting out the performer takes longest: start it before looking at the photo
+            if engine == "mt2" and not (args.prompt or args.prompt_file or args.subject_details or args.dry_run):
+                # Without a description, a clip of 10 seconds or more outweighs the photo and the old person stays.
+                print("[describe] looking at the photo", flush=True)
+                found = [prompt_expand.describe(p, release_after=p is originals[-1]) for p in originals]
+                args.subject_details = [d and d[0] for d in found] if group else found[0] and found[0][0]
+                print(f"[describe] {args.subject_details if any(found) else NO_WRITER}", flush=True)
+            cutting = helper.submit(cut_performer) if engine in ("ref", "ref-v2") and args.plain_motion else None
+            if engine == "ref-v2":
+                if args.match_framing:
+                    mask_py, near = os.environ.get("TELA_MASK_PYTHON") or default_mask_python(), work / "photo.png"
+                    rc = run([mask_py, str(Path(__file__).resolve().parent / "match_framing.py"), str(photos[0]), str(video), str(near),
+                              "--frames", str(frames)], stage="framing")
+                    if rc not in (0, 2):
+                        sys.exit("could not compare the photo with the clip")
+                    photos = photos if rc == 2 else [near]
+                if not (args.prompt or args.prompt_file or args.subject_details or args.dry_run):
+                    print("[describe] looking at the photo", flush=True)
+                    args.subject_details, args.scene_details = prompt_expand.describe(photos[0]) or (None, None)
+                    if scene_photo:
+                        args.scene_details = None
+                    print(f"[describe] {args.subject_details or NO_WRITER} | {args.scene_details or '-'}", flush=True)
+                    if auto_plain and not args.scene_details:
+                        args.plain_motion = True  # nothing but the photo names the place: keep the clip's own out of sight
             if engine in ("ref", "ref-v2") and args.plain_motion:
-                mask_py = os.environ.get("TELA_MASK_PYTHON") or default_mask_python()
-                rc = run([mask_py, str(Path(__file__).resolve().parent / "person_only.py"), str(video), str(work / "performer.mp4"),
-                          "--frames", str(frames)], stage="performer")
+                rc = cutting.result() if cutting else cut_performer()
                 if rc not in (0, 2):
                     sys.exit("could not cut the performer out of the clip")
                 source = video if rc == 2 else work / "performer.mp4"
@@ -1611,7 +1648,7 @@ def main():
                   "crop='if(lt(iw,ih),iw,min(iw,trunc(ih*16/9/2)*2))':'if(lt(iw,ih),min(ih,trunc(iw*16/9/2)*2),ih)',"
                   "cas=0.35,noise=c0s=4:c1s=2:allf=t+u,scale=out_color_matrix=bt709")
             fcmd = ["ffmpeg", "-y", "-i", str(final_out), "-vf", vf,
-                    "-c:v", "libx264", "-crf", "17", "-preset", "slow", "-profile:v", "high", "-g", "48",
+                    "-c:v", "libx264", "-crf", "17", "-preset", "medium", "-profile:v", "high", "-g", "48",
                     "-aq-mode", "3", "-pix_fmt", "yuv420p", "-color_range", "tv", "-colorspace", "bt709",
                     "-color_primaries", "bt709", "-color_trc", "bt709",
                     "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(phone_out)]

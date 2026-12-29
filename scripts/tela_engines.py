@@ -68,10 +68,11 @@ overall_soundscape: {"Matches <Audio 1> verbatim with synchronized movement." if
 non_diegetic_music: N/A"""
 
 
-def group_swap_prompt(has_audio, hints):
+def group_swap_prompt(has_audio, hints, details=()):
     """Motion Transfer v2.0 with one picture per person: every subject names the character it replaces."""
     n = len(hints)
-    who = "\n".join(f"<Subject {i}> is the person or character shown in <Picture {i}>." for i in range(1, n + 1))
+    details = [*details, *[None] * n][:n]
+    who = "\n".join(f"<Subject {i}> is the {_details(d, 'person or character')}, shown in <Picture {i}>." for i, d in enumerate(details, 1))
     edit = " ".join(f"Replace {h} in <Video 1> with <Subject {i}>." for i, h in enumerate(hints, 1))
     keep = "\n".join(f"<Subject {i}>: attribute_transfer" for i in range(1, n + 1))
     acts = " ".join(f"<Subject {i}> takes the place of {h} and makes the same movements, gestures, head turns and expressions at "
@@ -98,18 +99,20 @@ non_diegetic_music:
 N/A"""
 
 
-def motion_v2_prompt(has_audio, keep_scene, details=None, hint=""):
+def motion_v2_prompt(has_audio, keep_scene, details=None, hint="", place_details=None):
     """Motion Transfer v2.0 format (docs/motion-transfer-v2.md of the LoRA). keep_scene: True = swap the person in
     the clip, False = the photo supplies the scene as well."""
     who = _details(details, "person")
     target = (hint or "").strip() or "the performer"
     if keep_scene:
-        scene, edit = "", (f"Replace {target} in <Video 1> with <Subject 1>. The location, background, props, lighting, camera "
+        scene, opening, edit = "", "", (f"Replace {target} in <Video 1> with <Subject 1>. The location, background, props, lighting, camera "
                            "and every other person of <Video 1> stay the same.")
         keep = "<Video 1>: partially_preserved - background, lighting, camera and timing stay, the performer is replaced"
         place = "In the location of <Video 1>"
     else:
-        scene = "\n<Subject 2> is the location behind the person in <Picture 1>, with its background, objects, colors and light."
+        scene = "\n<Subject 2> is the location behind the person in <Picture 1>, with its background, objects, colors and light"
+        scene += f": {place_details.strip().rstrip('.')}." if place_details else "."
+        opening = " The very first frame already shows the first pose, distance and framing of <Video 1>, not the pose of <Picture 1>."
         edit = (f"Replace {target} in <Video 1> with <Subject 1> and the location of <Video 1> with <Subject 2>. "
                 "Only the motion, timing and framing of <Video 1> stay.")
         keep = "<Subject 2>: fully_preserved\n<Video 1>: attribute_transfer - body motion, gestures, expression and timing only"
@@ -127,7 +130,7 @@ retention_analysis:
 {keep}
 
 detailed_description:
-[Shot 1] {place}, <Subject 1> performs the poses, steps, arm and hand gestures, head turns, gaze and facial expressions of {target}, in the same order and at the same moments, from the first frame to the last. Face, hair, body build and clothing are those of <Picture 1> in every frame; nothing of the original performer's look remains.
+[Shot 1] {place}, <Subject 1> performs the poses, steps, arm and hand gestures, head turns, gaze and facial expressions of {target}, in the same order and at the same moments, from the first frame to the last.{opening} Face, hair, body build and clothing are those of <Picture 1> in every frame; nothing of the original performer's look remains.
 
 overall_soundscape:
 {"The original soundtrack of <Video 1> plays unchanged." if has_audio else "N/A"}
@@ -238,7 +241,7 @@ def resolve_auto(mode, motion_engine, swap_engine, *, models, int8, plain=True):
     return motion_engine, swap_engine
 
 
-SINGLE_PASS_FRAMES = 345  # 14.4 s; tested 243, 345, 481 and 651
+SINGLE_PASS_FRAMES = 362  # 15.1 s; tested 243, 345, 362, 481 and 651
 LORA_REALISM = "h3-realism-people-t2v-i2v-r2v.safetensors"
 UPSCALER_FILES = {
     "relayvsr": ("diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors", "vae/relayvsr_flash_vae_x2_fp32.safetensors"),
@@ -251,11 +254,13 @@ def ready_upscalers(models):
 
 
 def default_finish(args, models):
-    """Best tested finish when the user did not choose one: the realism look and a 2x upscale, each only if its
-    models are there. The WebUI form starts from the same values."""
+    """Best tested finish when the user did not choose one: the realism look if its LoRA is there, and no upscaling,
+    which is a choice of its own. The WebUI form starts from the same values."""
     if args.look is None:
         own = any(v is not None for v in (args.realism, args.tiktok, args.handheld))
         args.look = "natural" if own or not (models / "loras" / LORA_REALISM).exists() else "real"
+    if args.upscale is None:
+        args.upscale = "auto" if args.mode == "upscale" else "none"
     if args.upscale == "auto":
         if args.mode == "upscale":
             args.upscale = "relayvsr"
@@ -344,8 +349,8 @@ def build(engine, args, *, tela, video, photo, scene, frames, size, guide, has_a
             for p in more_photos:
                 refs += ["--ref", f"{p}:0.92mp"]
             refs += ["--ref", str(video)]
-            prompt = (group_swap_prompt(has_audio, hint) if more_photos
-                      else motion_v2_prompt(has_audio, engine == "mt2", details, hint))
+            prompt = (group_swap_prompt(has_audio, hint, details if isinstance(details, list) else ()) if more_photos
+                      else motion_v2_prompt(has_audio, engine == "mt2", details, hint, args.scene_details))
         elif engine == "ref":
             if args.character_swap:
                 loras.append(f"{char_swap_lora}:{args.character_swap}:branch")
@@ -374,7 +379,7 @@ def build(engine, args, *, tela, video, photo, scene, frames, size, guide, has_a
     cmd += refs + ["--size", f"{w}x{h}", "--frames", str(frames), "--seed", str(args.seed)]
     if engine in ("ref-v2", "mt2") and "--window-frames" not in " ".join(getattr(args, "tela_arg", None) or []):
         # On a small VRAM budget Tela splits long clips by itself and the room changes at the seam, so ask for one
-        # pass. Beyond 345 frames a single pass drifts off the driving motion, so longer clips get windows,
+        # pass. Beyond 362 frames a single pass drifts off the driving motion, so longer clips get windows,
         # each continuing from the last 22 frames of the one before.
         cmd += ["--window-frames", str(min(frames, SINGLE_PASS_FRAMES))]
         if frames > SINGLE_PASS_FRAMES:

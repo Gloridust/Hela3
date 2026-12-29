@@ -35,7 +35,7 @@ MAX_JSON = 256 * 1024 * 1024  # pictures may be inside as base64
 
 # id: (what it does, takes a video, pictures allowed, job fields)
 MODELS = {
-    "hela3-video": ("文字、首帧/尾帧图或参考图生成视频，2–14 秒，带声音", False, (0, 6), {}),
+    "hela3-video": ("文字、首帧/尾帧图或参考图生成视频，2–15 秒，带声音", False, (0, 6), {}),
     "hela3-motion": ("动作迁移：图片里的人做视频里的动作，保留图片的场景", True, (1, 1), {"mode": "motion"}),
     "hela3-swap": ("角色替换：把视频里的人换成图片里的人，保留视频的背景和动作", True, (1, 4), {"mode": "swap"}),
     "hela3-face": ("换脸：只换视频里的脸", True, (1, 1), {"mode": "face"}),
@@ -309,8 +309,8 @@ class Api:
                 notes.append(f"{model} 不使用普通提示词，用的是内置的指令")
             if silent:
                 want["mute"] = True
-            if short and short <= 768 and body["mode"] != "upscale":
-                body["upscale"] = "none"
+            if short and short > 768 and body["mode"] != "upscale":
+                self.sharper(body, notes)
         else:
             if video:
                 raise bad("hela3-video 不接受参考视频；动作迁移用 hela3-motion，换人用 hela3-swap，换脸用 hela3-face，超分用 hela3-upscale", "model")
@@ -320,10 +320,12 @@ class Api:
                 body["seconds"] = seconds
             if short and short <= 768:  # small enough without the 2x step
                 area = 0.42 if short <= 540 else 0.90
-                body["upscale"] = "none"
                 body["size"] = "x".join(map(str, tela_image.dimensions(want["w"] / want["h"], area * 1024 ** 2))) if "w" in want else f"{area}mp"
-            elif "w" in want:
-                body["size"] = "x".join(map(str, tela_image.dimensions(want["w"] / want["h"], 0.90 * 1024 ** 2)))
+            else:
+                if short:
+                    self.sharper(body, notes)
+                if "w" in want:
+                    body["size"] = "x".join(map(str, tela_image.dimensions(want["w"] / want["h"], 0.90 * 1024 ** 2)))
             if "w" in want:
                 body["aspect"] = tela_image.nearest_ratio(want["w"] / want["h"])
         body.update({("phone" if k == "phone_finish" else k): v for k, v in extra.items()})
@@ -384,6 +386,20 @@ class Api:
             raise ApiError(404, "not_found", f"没有这个任务：{ident}")
         return job
 
+    def sharper(self, body, notes):
+        """The caller wants more than 768 lines, which takes the 2x step."""
+        if "relayvsr" in self.web.ready_upscalers():
+            body["upscale"] = "relayvsr"
+        else:
+            notes.append("超分模型还没下载，成片按普通方式放大：python3 download_models.py upscale --yes")
+
+    @staticmethod
+    def notes(job):
+        """Remarks for the client, among them that a request was not expanded, which costs quality."""
+        plain = "内置模板" in (job.get("log") or "")
+        return list((job["params"].get("api") or {}).get("notes") or []) + (
+            ["没有扩写提示词的语言模型，用了内置模板，效果会差一些；安装：hela3 llm"] if plain else [])
+
     @staticmethod
     def failure(job):
         if not job:
@@ -435,8 +451,8 @@ class Api:
                "remixed_from_video_id": api.get("remix"), "error": None, "seed": p.get("seed")}
         if status == "failed":
             out["error"] = {"code": "cancelled" if job["status"] == "cancelled" else "generation_failed", "message": self.failure(job)}
-        if api.get("notes"):
-            out["notes"] = api["notes"]
+        if self.notes(job):
+            out["notes"] = self.notes(job)
         return out
 
     def ark_task(self, job, h=None):
@@ -445,21 +461,21 @@ class Api:
         status = "expired" if api.get("expired") else ARK_STATUS.get(job["status"], "failed")
         stamp = self.finished_at(job) or int(job.get("started_at") or job["created_ts"])
         out = {"id": "cgt-" + job["id"], "model": api.get("model") or "hela3-video", "status": status, "error": None,
-               "created_at": int(job["created_ts"]), "updated_at": stamp, "seed": p.get("seed"), "service_tier": "default",
+               "created_at": int(job["created_ts"]), "updated_at": stamp, "seed": p.get("seed"), "service_tier": "default", "priority": 0,
                "execution_expires_after": api.get("expires", 172800), "generate_audio": not (p.get("silent") or (p.get("want") or {}).get("mute")), "draft": False,
                "duration": round(made.get("duration") or api.get("seconds") or 0), "framespersecond": 24}
         if made:
             w, height = made["w"], made["h"]
             tokens = int(w * height * 24 * made["duration"] / 1024)
-            out.update(resolution=api.get("resolution") or f"{min(w, height)}p", ratio=min(ARK_RATIOS, key=lambda r: abs(math.log(w / height / ratio_of(r)))),
+            out.update(resolution=api.get("resolution") or min(ARK_SHORT, key=lambda k: abs(math.log(ARK_SHORT[k] / min(w, height)))), ratio=min(ARK_RATIOS, key=lambda r: abs(math.log(w / height / ratio_of(r)))),
                        content={"video_url": self.output_url(h, job["id"], job["outputs"][0]["name"])}, usage={"completion_tokens": tokens, "total_tokens": tokens})
             last = next((o["name"] for o in job["outputs"] if o["name"].endswith("-last.png")), None)
             if last:
                 out["content"]["last_frame_url"] = self.output_url(h, job["id"], last)
         if status in ("failed", "expired"):
             out["error"] = {"code": "TaskExpired" if status == "expired" else "InternalServiceError", "message": "排队超过 execution_expires_after" if status == "expired" else self.failure(job)}
-        if api.get("notes"):
-            out["notes"] = api["notes"]
+        if self.notes(job):
+            out["notes"] = self.notes(job)
         return out
 
     def remove(self, job):
@@ -579,7 +595,11 @@ class Api:
             raise bad("首帧/尾帧和参考图不能同时使用", "content")
         if len(first) > 1 or len(last) > 1 or (last and not first):
             raise bad("首帧最多 1 张；有尾帧时必须有首帧", "content")
-        resolution, ratio = str(opt.get("resolution") or "").lower(), str(opt.get("ratio") or "adaptive")
+        resolution, ratio = str(opt.get("resolution") or "").strip().lower(), str(opt.get("ratio") or "adaptive").strip().lower()
+        if not resolution and not (f.get("model") in MODELS and MODELS[f["model"]][3].get("mode") == "upscale"):
+            resolution = "720p"  # the official default
+        if str(opt.get("output_format") or "mp4").lower() != "mp4":
+            raise bad("output_format 只支持 mp4", "output_format")
         want = {}
         if resolution:
             if resolution not in ARK_SHORT:
@@ -828,7 +848,7 @@ class Api:
 
 
 ARK_RATIOS = ("16:9", "4:3", "1:1", "3:4", "9:16", "21:9")
-ARK_SHORT = {"480p": 480, "720p": 720, "1080p": 1080}
+ARK_SHORT = {"480p": 480, "720p": 720, "1080p": 1080, "4k": 2160}  # spelled as in the official documentation
 ARK_FLAGS = {"rs": "resolution", "resolution": "resolution", "rt": "ratio", "ratio": "ratio", "dur": "duration", "duration": "duration", "seed": "seed",
              "frames": "frames", "wm": None, "watermark": None, "cf": None, "camerafixed": None, "fps": None, "framespersecond": None}
 

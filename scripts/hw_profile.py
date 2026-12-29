@@ -62,6 +62,12 @@ def motion_max_frames(card):
     return 141 if total >= 44 else 73 if total >= 30 else 39
 
 
+def whole_clips(card=None):
+    """Whether the web page starts at full-length clips: about 2 minutes for 12 s on a big card, 15 or more on 12 GB."""
+    card = card or gpu()
+    return card is not None and card["total"] >= 20
+
+
 def settings(models):
     card, models = gpu(), Path(models)
     auto = {"vram_budget": vram_budget(card), "video_dit": video_dit(card, models),

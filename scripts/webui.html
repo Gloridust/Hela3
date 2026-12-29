@@ -214,6 +214,8 @@
   .extra-card .thumb { width: 52px; height: 52px; border-radius: 9px; overflow: hidden; background: #eef2ef; flex: none; }
   .extra-card .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .slot-label { font-size: 11px; color: var(--accent); font-weight: 700; }
+  .notice { margin: 0 0 12px; padding: 10px 14px; border: 1px solid #b45309; border-radius: 10px; background: rgba(180, 83, 9, .12); font-size: 14px; }
+  .notice[hidden] { display: none; }
 </style>
 </head>
 <body>
@@ -234,6 +236,7 @@
 
 <main>
   <div>
+    <div class="notice" id="noWriter" hidden>没有找到扩写提示词的语言模型：文字和参考图生成会改用内置模板，效果会差一截。在终端运行 <code>hela3 llm</code> 安装，约 6.6 GB。</div>
     <nav class="tabs" id="mainTabs">
       <button data-tab="video" class="active">视频生成</button>
       <button data-tab="image">图片生成</button>
@@ -295,7 +298,7 @@
             <label for="createSeconds">时长</label>
             <select id="createSeconds">
               <option value="3">3 秒</option><option value="5" selected>5 秒</option><option value="8">8 秒</option>
-              <option value="10">10 秒</option><option value="14">14 秒</option>
+              <option value="10">10 秒</option><option value="15">15 秒</option>
             </select>
           </div>
           <div class="field">
@@ -359,18 +362,18 @@
             <option value="73" selected>约 3 秒（推荐先试）</option>
             <option value="141">约 6 秒</option>
             <option value="260">约 10.8 秒</option>
-            <option value="">跟原视频（可能较慢）</option>
+            <option value="">整段视频</option>
             <option value="custom">自定义帧数…</option>
           </select>
         </div>
       </div>
       <div class="grid2" style="margin-top:10px">
         <div class="field">
-          <label for="upscale">2 倍超分</label>
+          <label for="upscale">清晰度</label>
           <select id="upscale">
-            <option value="" selected>不超分</option>
-            <option value="relayvsr">RelayVSR（推荐，几秒完成）</option>
-            <option value="seedvr2">SeedVR2（慢约 10 倍，画质接近）</option>
+            <option value="" selected>标准（约 720p，最快）</option>
+            <option value="relayvsr">高清（2 倍超分，多等十几秒）</option>
+            <option value="seedvr2">高清 · SeedVR2（慢约 10 倍，画质接近）</option>
           </select>
         </div>
         <div class="field" id="facePickField" style="display:none">
@@ -426,8 +429,8 @@
             </div>
           </div>
           <label class="check" id="classicField" title="新方案不提取骨架，动作更准、换人更稳；旧方案仅在新方案效果不理想时备用。没有 INT8 模型的机器始终使用旧方案。"><input id="classicEngine" type="checkbox"> 使用旧方案（动作迁移走骨架，角色替换走参考视频）</label>
-          <label class="check" id="seqSwapField" title="多人角色替换时按照片顺序逐个单独生成（每次只替换一个人，上一轮结果作为下一轮视频），角色与参考图的对应关系更准，也能替换猫/动物等非人角色；耗时按人数线性增加。取消勾选则所有照片一次生成（更快，但多人/非人角色容易只换到一个或混脸）。"><input id="seqSwap" type="checkbox" checked> 多人逐个替换（角色替换）：更准、支持猫/动物等非人角色，耗时按人数增加</label>
-          <label class="check" title="动作迁移渲染完成后再对脸部做一次高细节裁剪重绘（Tela --facefix）；约多花 1–2 分钟，可明显改善小脸/五官糊。"><input id="faceFix" type="checkbox" checked> 人脸精修（动作迁移）：二次重绘脸部，更清晰，约多 1–2 分钟</label>
+          <label class="check" id="seqSwapField" title="多人角色替换时按照片顺序逐个单独生成（每次只替换一个人，上一轮结果作为下一轮视频），角色与参考图的对应关系更准，也能替换猫/动物等非人角色；耗时按人数线性增加。取消勾选则所有照片一次生成（更快，但多人/非人角色容易只换到一个或混脸）。"><input id="seqSwap" type="checkbox" checked> 旧方案：多人逐个替换，耗时按人数增加</label>
+          <label class="check" id="faceFixField" title="动作迁移渲染完成后再对脸部做一次高细节裁剪重绘（Tela --facefix）；约多花 1–2 分钟，可明显改善小脸/五官糊。"><input id="faceFix" type="checkbox" checked> 旧方案：人脸精修，约多 1–2 分钟</label>
           <div style="margin-top:2px;border-top:1px solid var(--line);padding-top:8px;">
             <label class="check" title="一键启用成人向增强：首次勾选会自动下载约 0.6GB 的通用成人向模块并叠加到视频渲染；仅用于合法合规内容。"><input id="adultMode" type="checkbox"> 成人向模块（一键启用）</label>
             <div class="muted" id="adultStatus" style="margin-top:4px;font-size:12px;">勾选后自动下载并启用，不需要选择其他模块</div>
@@ -582,7 +585,7 @@ function snapDownFrames(n) {
 }
 const MODE_DESC = {
   motion: '动作迁移：上传 1 张图片 + 1 段动作视频。成片完整保留图片里的场景、人物、服装、光线和构图，只把视频里的动作和节奏迁移过来（有原声会自动保留）。',
-  swap: '角色替换：上传参考角色照片 + 1 段视频。成片沿用视频里的场景、构图、镜头、动作和原声，只把视频里的角色换成参考图里的角色（支持人类、猫/动物、动画角色，最多 4 个；单人可在高级设置/照片下填写替换对象，多人默认逐个替换保证对应关系）。',
+  swap: '角色替换：上传参考角色照片 + 1 段视频。成片沿用视频里的场景、构图、镜头、动作和原声，只把视频里的角色换成参考图里的角色（支持人类、猫/动物、动画角色，最多 4 个；视频里不止一人时，在照片下填写各自替换谁）。',
 };
 MODE_DESC.face = '换脸：上传 1 张清晰的人脸照片 + 1 段视频。只改面部，发型、衣服、身体和背景都直接取自原视频，画面尺寸和原声不变。';
 MODE_DESC.upscale = '视频超分：上传 1 段视频，把宽高各放大到 2 倍，不改变内容。';
@@ -715,13 +718,13 @@ function renderPhotos() {
   } else if (state.mode === 'motion') {
     help = '上传想让画面动起来的图片（建议全身/半身，景别与动作视频接近；大头特写会补画看不到的身体和背景）。原图的场景、人物、服装、光线都会保留，只借用视频里的动作。换装/换场景请先用「图片」页生成新图。';
   } else if (state.mode === 'swap' && state.photos.length > 1) {
-    help = '多人替换：每张照片下方的位置/特征说明会写进 Prompt，用来绑定「照片 ↔ 视频里的角色」（建议用英文写得更明确，如 the cat on the left wearing a straw hat）。默认逐个替换，每张照片单独一轮，保证对应关系和替换效果。';
+    help = '多人替换：每张照片下方的位置/特征说明会写进 Prompt，用来绑定「照片 ↔ 视频里的角色」（建议用英文写得更明确，如 the cat on the left wearing a straw hat）。';
   } else if (state.mode === 'outfit') {
     help = '逐帧衣服遮罩只重绘衣服：保留原人物脸/动作/背景/原声；要换人请用「角色替换」。';
   } else if (state.mode === 'background') {
     help = '背景替换始终保留视频里的原人物（人物照槽不使用）。';
   } else {
-    help = '上传要替换进视频的角色照片（人、猫/动物、动画角色都可以；竖构图半身/全身更稳）；视频的场景、构图、动作和原声保持不变。若视频里不止一个角色，可在照片下方填写替换对象说明（如 the cat on the left wearing a straw hat）。多人替换按顺序添加；默认逐个替换。';
+    help = '上传要替换进视频的角色照片（人、猫/动物、动画角色都可以；竖构图半身/全身更稳）；视频的场景、构图、动作和原声保持不变。若视频里不止一个角色，可在照片下方填写替换对象说明（如 the cat on the left wearing a straw hat）。多人替换时所有照片一次生成。';
   }
   $('photoHelp').textContent = help;
 }
@@ -806,7 +809,7 @@ function setMode(mode) {
   document.querySelectorAll('#modeSeg button').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
   $('modeDesc').textContent = MODE_DESC[mode] || '';
   const rf = $('refineSizeField'); if (rf) rf.style.display = mode === 'two-pass' ? '' : 'none';
-  const seqF = $('seqSwapField'); if (seqF) seqF.style.display = mode === 'swap' ? '' : 'none';
+  showClassicOptions();
   $('classicField').style.display = mode === 'motion' || mode === 'swap' ? '' : 'none';
   $('facePickField').style.display = mode === 'face' ? '' : 'none';
   const up = $('upscale');
@@ -1360,7 +1363,10 @@ async function refreshJobs() {
   for (const o of $('upscale').options) {
     if (o.value && !upscalers.includes(o.value)) { o.disabled = true; o.textContent += '（模型未下载）'; }
   }
-  if (upscalers.includes('relayvsr')) $('upscale').value = 'relayvsr';
+  if ('__HELA3_WHOLE_CLIPS__' === 'yes') {  // fast enough for full-length clips
+    $('durationPreset').value = $('frames').value = '';
+    $('createSeconds').value = '10';
+  }
   const def = '__HELA3_DEFAULT_SIZE__';
   if ([...$('size').options].some(o => o.value === def)) $('size').value = def;
 })();
@@ -1371,6 +1377,7 @@ async function refreshStatus() {
     const d = await res.json();
     const serveOk = !!(d.serve && d.serve.ok);
     $('machine').textContent = d.machine || '';
+    $('noWriter').hidden = !!d.prompt_model;
     $('serveDot').className = 'dot ' + (serveOk || d.serve_enabled === false ? 'ok' : 'bad');
     $('serveText').textContent = serveOk
       ? `Tela serve: 在线${d.serve.vram_loaded ? ' · 显存已载入' : ' · 空闲'}`
@@ -1403,6 +1410,13 @@ $('photoInput').onchange = (e) => { const files = Array.from(e.target.files || [
 document.querySelectorAll('#modeSeg button').forEach(b => b.onclick = () => setMode(b.dataset.mode));
 
 $('qualityPreset').onchange = updateQualityDesc;
+// These two only do something on the old route.
+function showClassicOptions() {
+  const old = $('classicEngine').checked;
+  $('seqSwapField').style.display = old && state.mode === 'swap' ? '' : 'none';
+  $('faceFixField').style.display = old && state.mode === 'motion' ? '' : 'none';
+}
+$('classicEngine').onchange = showClassicOptions;
 $('durationPreset').onchange = () => {
   const v = $('durationPreset').value;
   if (v === 'custom') {

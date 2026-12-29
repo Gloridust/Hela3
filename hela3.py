@@ -19,6 +19,7 @@ if str(REPO) not in sys.path:
 import download_models as dm  # noqa: E402
 sys.path.insert(1, str(REPO / "scripts"))
 import hw_profile  # noqa: E402
+import prompt_expand  # noqa: E402
 
 SERVE_URL = os.environ.get("TELA_SERVE_URL", "http://127.0.0.1:8770")
 WEBUI_URL = os.environ.get("TELA_WEBUI_URL", "http://127.0.0.1:8771/")
@@ -173,6 +174,19 @@ def cmd_doctor(args):
         if not p:
             issues.append(f"{tool} missing")
 
+    if shutil.which("ffmpeg"):
+        codecs = subprocess.run(["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True, timeout=20).stdout
+        if "libx264" not in codecs:
+            issues.append("this ffmpeg has no libx264 encoder; install the full package (Ubuntu: sudo apt install ffmpeg)")
+
+    # language model for the prompts
+    writer = prompt_expand.writer()
+    print(f"prompt model: {writer or 'MISSING'}")
+    if not writer:
+        issues.append("no language model for the prompts: text and reference generation work but look plainer; run: hela3 llm")
+    elif writer.lower() != prompt_expand.RECOMMENDED and not os.environ.get("HELA3_LLM_URL"):
+        print(f"  note: the defaults were tuned with {prompt_expand.RECOMMENDED} (hela3 llm --force)")
+
     # engine
     ok, tpath, ver = dm.engine_installed(manifest["tela"]["version"])
     print(f"Tela engine: {tpath + ' (' + ver + ')' if ok else 'MISSING'}")
@@ -264,6 +278,26 @@ def cmd_doctor(args):
     return 0
 
 
+def cmd_llm(args):
+    """Install the language model that writes the prompts; without it results are visibly plainer."""
+    model = dm.load_manifest()["ollama"]
+    if prompt_expand.writer() and not args.force:
+        print(f"already usable: {prompt_expand.writer()}")
+        return 0
+    if not shutil.which("ollama"):
+        print("Ollama is not installed. Install it first (needs sudo), then run `hela3 llm` again:\n"
+              "  curl -fsSL https://ollama.com/install.sh | sh")
+        return 1
+    print(f"ollama pull {model['model']}  (about {model['size'] / 1e9:.1f} GB)")
+    for _ in range(10):  # the registry drops connections on some networks; finished parts are kept
+        if subprocess.run(["ollama", "pull", model["model"]]).returncode == 0:
+            print("ready")
+            return 0
+        time.sleep(5)
+    print("download failed; run `hela3 llm` again to continue", file=sys.stderr)
+    return 1
+
+
 def cmd_update(args):
     print(f"updating {REPO} ...")
     r = subprocess.run(["git", "-C", str(REPO), "pull", "--ff-only"], text=True)
@@ -302,6 +336,10 @@ def main():
 
     p = sub.add_parser("doctor", help="check engine, models, venv, wrappers, services")
     p.set_defaults(func=cmd_doctor)
+
+    p = sub.add_parser("llm", help="install the language model that writes the prompts")
+    p.add_argument("--force", action="store_true", help="pull the recommended model even if another one is usable")
+    p.set_defaults(func=cmd_llm)
 
     p = sub.add_parser("status", help="show service / HTTP status")
     p.set_defaults(func=cmd_status)

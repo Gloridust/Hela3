@@ -54,7 +54,8 @@ MAX_LOG_CHARS = 24000
 MODELS_DIR = Path(os.environ.get("TELA_MODELS") or "~/.tela/models").expanduser()
 VRAM_BUDGET = hw_profile.settings(MODELS_DIR)["vram_budget"]
 DEFAULT_SIZE = hw_profile.settings(MODELS_DIR)["default_size"]
-SERVE_ENABLED = os.environ.get("HELA3_SERVE", "1") != "0"
+SERVE_ENABLED = os.environ.get("HELA3_SERVE", "1") != "0" and (
+    Path(os.environ.get("TELA_MODELS") or "~/.tela/models").expanduser() / "diffusion_models/minimax-h3-ref2va-int4.safetensors").exists()
 # While this file exists new uploads / jobs / module downloads are refused, so a deploy or an
 # automatic shutdown cannot race with a job that is just being submitted.
 DRAIN_FILE = STATE_DIR / "drain"
@@ -68,6 +69,7 @@ ACTIVE_LOCK = threading.Lock()
 ACTIVE_REQUESTS = 0
 LAST_ACTIVITY = time.time()
 WEBP_WRITER = None  # found on first use
+PROMPT_WRITER = {"at": 0.0, "name": None}
 
 
 class Draining(Exception):
@@ -418,6 +420,13 @@ def run_capture(cmd, timeout=120, job_id=None):
 
 def models_dir():
     return Path(os.environ.get("TELA_MODELS") or os.path.expanduser("~/.tela/models")).expanduser()
+
+
+def prompt_writer():
+    """prompt_expand.writer(), asked at most every 30 seconds because the page polls the status."""
+    if time.time() - PROMPT_WRITER["at"] > 30:
+        PROMPT_WRITER.update(at=time.time(), name=prompt_expand.writer())
+    return PROMPT_WRITER["name"]
 
 
 def ready_upscalers():
@@ -781,7 +790,7 @@ def run_job(job_id):
             "[motion-split]": "动作迁移推理中", "[motion-stitch]": "动作迁移推理中",
             "[motion-face]": "人脸精修中",
             "[photo-cutout]": "人物抠图中", "[guide]": "准备参考视频中", "[swap-mt2]": "角色替换中",
-            "[motion-ref": "动作迁移推理中", "[performer]": "分离动作视频的人物中", "[face-photo]": "识别人脸中", "[face-track]": "跟踪视频人脸中", "[face-still]": "准备新脸中",
+            "[motion-ref": "动作迁移推理中", "[performer]": "分离动作视频的人物中", "[framing]": "对齐照片取景中", "[describe]": "描述照片中", "[face-photo]": "识别人脸中", "[face-track]": "跟踪视频人脸中", "[face-still]": "准备新脸中",
             "[face-repaint]": "换脸中", "[face-lora": "换脸中", "[face-head]": "换脸中", "[face-paste]": "贴回原视频中",
             "[upscale]": "2 倍超分中",
             "[swap]": "推理中", "[phone]": "手机质感后处理中",
@@ -1002,6 +1011,7 @@ class Handler(BaseHTTPRequestHandler):
             if path in ("/", "/index.html"):
                 body = HTML_FILE.read_text(encoding="utf-8").replace(
                     "__HELA3_DEFAULT_SIZE__", DEFAULT_SIZE).replace(
+                    "__HELA3_WHOLE_CLIPS__", "yes" if hw_profile.whole_clips() else "no").replace(
                     "__HELA3_UPSCALERS__", ",".join(ready_upscalers())).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -1021,7 +1031,7 @@ class Handler(BaseHTTPRequestHandler):
                     }
                 self.send_json({
                     "serve": h, "serve_url": SERVE_URL,
-                    "serve_enabled": SERVE_ENABLED, "machine": hw_profile.describe(models_dir()),
+                    "serve_enabled": SERVE_ENABLED, "prompt_model": prompt_writer(), "machine": hw_profile.describe(models_dir()),
                     "jobs": summary, "output_dir": str(OUT_ROOT),
                     "active_requests": ACTIVE_REQUESTS, "last_activity": LAST_ACTIVITY,
                     "module_downloads": module_downloads_active(),
@@ -1290,8 +1300,8 @@ def create_job(body, extra=None):
     background_desc = str(body.get("background_desc") or "").strip()[:600] if mode == "background" else ""
     phone = bool(body.get("phone", True)) and mode != "upscale"
     face_fix = bool(body.get("face_fix", True))
-    # Left out: same default as the form. "" or "none" switches it off.
-    upscale = str(body.get("upscale", "relayvsr" if mode != "two-pass" and "relayvsr" in ready_upscalers() else ""))
+    # Off unless asked for; enlarging a clip is also a function of its own (mode "upscale").
+    upscale = str(body.get("upscale") or "")
     upscale = "" if upscale == "none" else upscale
     if mode == "upscale" and not upscale:
         upscale = "relayvsr"
@@ -1396,7 +1406,7 @@ def create_video_job(body, mode, extra=None):
     size = str(body.get("size") or "").strip().lower()
     if size and not re.fullmatch(r"(0\.\d+|1(\.\d+)?)mp|\d{3,4}x\d{3,4}", size):
         raise BadRequest("size 格式应为 0.90mp 或 1280x736")
-    upscale = str(body.get("upscale", "relayvsr" if "relayvsr" in ready_upscalers() else "none")) or "none"
+    upscale = str(body.get("upscale") or "none")
     if upscale != "none" and upscale not in ready_upscalers():
         raise BadRequest("超分模型还没下载：python3 download_models.py upscale --yes")
     if not tela_video.ready():

@@ -231,7 +231,7 @@ class AutoEngine(unittest.TestCase):
 class LongClips(unittest.TestCase):
     def test_one_window_covers_clips_up_to_14_seconds(self):
         engines = load("tela_engines")
-        args = types.SimpleNamespace(spark="on", vram_budget="6gb", preview="off", ram_budget=None, subject_details="",
+        args = types.SimpleNamespace(spark="on", vram_budget="6gb", preview="off", ram_budget=None, subject_details="", scene_details=None,
                                      seed=1, tela_arg=[])
         def build(engine, frames=243):
             return engines.build(engine, args, tela="tela", video="v.mp4", photo="p.png", scene=None, frames=frames,
@@ -242,7 +242,7 @@ class LongClips(unittest.TestCase):
             self.assertEqual(cmd[cmd.index("--window-frames") + 1], "243")
             self.assertNotIn("--window-blend", cmd)
             cmd = build(engine, 481)
-            self.assertEqual(cmd[cmd.index("--window-frames"):][:4], ["--window-frames", "345", "--window-blend", "pin:22"])
+            self.assertEqual(cmd[cmd.index("--window-frames"):][:4], ["--window-frames", str(load("tela_engines").SINGLE_PASS_FRAMES), "--window-blend", "pin:22"])
         args.tela_arg = ["--window-frames", "141"]
         self.assertNotIn("--window-frames", build("ref-v2"))
 
@@ -250,7 +250,7 @@ class LongClips(unittest.TestCase):
 class DefaultFinish(unittest.TestCase):
     def finish(self, *files, mode="swap", **given):
         engines = load("tela_engines")
-        args = types.SimpleNamespace(**{"look": None, "upscale": "auto", "realism": None, "tiktok": None, "handheld": None,
+        args = types.SimpleNamespace(**{"look": None, "upscale": None, "realism": None, "tiktok": None, "handheld": None,
                                         "two_pass": False, "mode": mode, **given})
         with tempfile.TemporaryDirectory() as d:
             for f in files:
@@ -263,11 +263,13 @@ class DefaultFinish(unittest.TestCase):
         engines = load("tela_engines")
         full = ("loras/" + engines.LORA_REALISM, *engines.UPSCALER_FILES["relayvsr"])
         for mode in ("motion", "swap", "face"):
-            self.assertEqual(self.finish(*full, mode=mode), ("real", "relayvsr"))
+            self.assertEqual(self.finish(*full, mode=mode), ("real", "none"))
+            self.assertEqual(self.finish(*full, mode=mode, upscale="auto"), ("real", "relayvsr"))
+        self.assertEqual(self.finish(*full, mode="upscale"), ("real", "relayvsr"))
         self.assertEqual(self.finish(*full, look="natural", upscale="none"), ("natural", "none"))
-        self.assertEqual(self.finish(*full, realism=0.3), ("natural", "relayvsr"))
-        self.assertEqual(self.finish(*full, two_pass=True), ("real", "none"))
-        self.assertEqual(self.finish(*full[:2]), ("real", "none"))  # upscaler without its VAE
+        self.assertEqual(self.finish(*full, realism=0.3), ("natural", "none"))
+        self.assertEqual(self.finish(*full, two_pass=True, upscale="auto"), ("real", "none"))
+        self.assertEqual(self.finish(*full[:2], upscale="auto"), ("real", "none"))  # upscaler without its VAE
         self.assertEqual(self.finish(), ("natural", "none"))
 
 
@@ -324,10 +326,10 @@ class WebuiCommand(unittest.TestCase):
             for extra in ({}, dict.fromkeys(("look", "size", "seed", "phone", "upscale", "engine", "preset", "frames"))):
                 p = self.submit({"mode": mode, **extra})
                 self.assertEqual({k: p[k] for k in ("look", "upscale", "engine", "size", "phone", "preset", "frames", "seed")},
-                                 {"look": "real", "upscale": "relayvsr", "engine": "auto", "size": "0.70mp", "phone": True,
+                                 {"look": "real", "upscale": "", "engine": "auto", "size": "0.70mp", "phone": True,
                                   "preset": "", "frames": None, "seed": 1489})
                 self.assertEqual((p["photos"][0]["name"], p["video"]["name"]), ("me.png", "upload.mp4"))
-        self.assertEqual(self.submit({"mode": "swap", "upscale": "none"})["upscale"], "")
+        self.assertEqual([self.submit({"mode": "swap", "upscale": u})["upscale"] for u in ("none", "relayvsr")], ["", "relayvsr"])
 
     def test_motion_without_its_model_is_refused(self):
         import urllib.error
@@ -358,7 +360,7 @@ class Create(unittest.TestCase):
                          {"preset": "t2i", "quality": "hd", "aspect": "auto", "look": "auto", "expand": True, "size": ""})
         self.assertEqual(self.submit({"kind": "image", "prompt": "x", "n_refs": 3})["preset"], "free")
         p = self.submit({"mode": "i2v", "prompt": "她笑了"})
-        self.assertEqual((p["seconds"], p["upscale"], p["silent"], p["phone"], p["video"]), (5, "relayvsr", False, False, None))
+        self.assertEqual((p["seconds"], p["upscale"], p["silent"], p["phone"], p["video"]), (5, "", False, False, None))
 
     def test_wrong_material_is_refused(self):
         import urllib.error
@@ -386,6 +388,40 @@ class Create(unittest.TestCase):
         for seconds in (2, 3, 5, 10, video.MAX_SECONDS):
             self.assertEqual((video.frames_for(seconds) - 5) % 17, 0)
             self.assertLess(abs(video.frames_for(seconds) / 24 - seconds), 0.5)
+
+
+class WebDefaults(unittest.TestCase):
+    def test_clip_length_follows_the_card(self):
+        hw = importlib.import_module("hw_profile")
+        self.assertEqual([hw.whole_clips(card(n, False)) for n in (8, 12, 16, 24, 32, 96)], [False] * 3 + [True] * 3)
+        page = (REPO / "scripts/webui.html").read_text(encoding="utf-8")
+        self.assertIn("__HELA3_WHOLE_CLIPS__", page)
+
+
+class FaceTrack(unittest.TestCase):
+    def test_no_face_is_pasted_on_a_head_that_looks_away(self):
+        try:
+            import cv2  # noqa: F401  (only in the mask environment)
+        except ImportError:
+            self.skipTest("needs opencv")
+        seen = load("face_track").visibility([100] * 9, [1, 1, 1, -0.9, -1, -1, 0, None, 1])
+        self.assertEqual((seen[0], seen[4], seen[-1]), (1.0, 0.0, 1.0))
+        self.assertEqual(load("face_track").visibility([100] * 5 + [0] * 5)[-1], 0.0)
+
+    def test_both_helpers_read_a_clip(self):
+        """person_only.py and face_track.py share their workers; both have to get through a real clip (here one without a person)."""
+        try:
+            import cv2  # noqa: F401
+            import mediapipe  # noqa: F401
+        except ImportError:
+            self.skipTest("needs opencv and mediapipe")
+        scripts, model = REPO / "scripts", str(REPO / "scripts/models/selfie_multi.tflite")
+        with tempfile.TemporaryDirectory() as d:
+            clip = f"{d}/clip.mp4"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x480:r=24:d=0.5", "-pix_fmt", "yuv420p", clip], check=True)
+            for cmd in (["person_only.py", clip, f"{d}/out.mp4", "--frames", "9"], ["face_track.py", "cut", clip, d, "--frames", "9", "--model", model]):
+                done = subprocess.run([sys.executable, str(scripts / cmd[0]), *cmd[1:]], capture_output=True, text=True)
+                self.assertIn(done.returncode, (0, 2), done.stderr[-2000:])
 
 
 class PromptExpansion(unittest.TestCase):
@@ -421,6 +457,41 @@ class PromptExpansion(unittest.TestCase):
                 if kind in ("edit", "r2v"):
                     self.assertTrue(all(f"<Picture {i + 1}>" in r["prompt"] for i in range(n)))
             self.assertTrue(pe.expand("i2v", "x", ["x.png"])["prompt"].startswith("For the target video"))
+
+    def test_language_model_stays_loaded_only_on_large_cards(self):
+        pe = load("prompt_expand")
+        for total, unloads in ((12, True), (32, True), (96, False)):
+            calls = []
+            with mock.patch.object(pe.hw_profile, "gpu", lambda: {"name": "x", "total": total, "desktop": False}), \
+                    mock.patch.object(pe.urllib.request, "urlopen", lambda *a, **k: __import__("io").StringIO('{"models": [{"name": "m"}]}')), \
+                    mock.patch.object(pe, "_post", lambda url, body, t: calls.append(body)), mock.patch.dict(pe.LOADED, {"name": "m"}):
+                pe.release()
+            self.assertEqual(bool(calls), unloads)
+
+    def test_photo_description(self):
+        pe = load("prompt_expand")
+        good = "**PERSON:** A woman with short black hair and thin glasses, wearing a white shirt.\nPLACE: a plain grey wall in soft light."
+        for answer, expected in ((good, True), ("A woman stands there.", False)):
+            with mock.patch.object(pe, "chat", lambda *a: (answer, "m")), mock.patch.object(pe, "picture", lambda p: ""), \
+                    mock.patch.object(pe, "release", lambda: None):
+                got = pe.describe("x.png")
+            self.assertEqual(bool(got), expected)
+        with mock.patch.object(pe, "chat", lambda *a: (good, "m")), mock.patch.object(pe, "picture", lambda p: ""), \
+                mock.patch.object(pe, "release", lambda: None):
+            who, where = pe.describe("x.png")
+        prompt = load("tela_engines").motion_v2_prompt(True, False, who, "", where)
+        group = load("tela_engines").group_swap_prompt(True, ["the man", "the woman"], [who, None])
+        self.assertIn("<Subject 1> is the woman with short black hair", group)
+        self.assertIn("<Subject 2> is the person or character, shown in <Picture 2>.", group)
+        self.assertIn("<Subject 1> is the woman with short black hair", prompt)
+        self.assertIn("colors and light: plain grey wall in soft light.", prompt)
+
+    def test_recommended_model_goes_first(self):
+        pe = load("prompt_expand")
+        tags = {"models": [{"name": n, "size": s} for n, s in (("big-vl:13b", 9e9), ("ornith-1.5:9B", 6.6e9), ("huge:35b", 23e9))]}
+        with mock.patch.object(pe.urllib.request, "urlopen", lambda *a, **k: mock.MagicMock(__enter__=lambda s: __import__("io").BytesIO(json.dumps(tags).encode()))), \
+                mock.patch.object(pe, "_post", lambda *a, **k: {"capabilities": ["completion", "vision"]}):
+            self.assertEqual(pe.ollama_model(True), "ornith-1.5:9B")
 
     def test_finished_prompts_are_left_alone(self):
         pe = load("prompt_expand")

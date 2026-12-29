@@ -19,6 +19,9 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import hw_profile  # noqa: E402
+
 RATIOS = ("1:1", "5:4", "4:3", "3:2", "16:9", "21:9", "4:5", "3:4", "2:3", "9:16")
 KINDS = ("t2i", "edit", "t2v", "i2v", "r2v")
 OLLAMA = os.environ.get("OLLAMA_HOST") or "127.0.0.1:11434"
@@ -107,19 +110,34 @@ def _post(url, body, timeout, headers=None):
         return json.load(r)
 
 
+RECOMMENDED = "ornith-1.5:9b"  # what the defaults were tuned with; other models work, with other results
+
+
 def ollama_model(images):
-    """$HELA3_LLM_MODEL, or the installed chat model of a size that fits next to the desktop (prefers one that can see)."""
+    """$HELA3_LLM_MODEL, else the recommended model, else the largest installed one that fits next to the desktop and can see."""
     with urllib.request.urlopen(OLLAMA + "/api/tags", timeout=3) as r:
         models = [m for m in json.load(r).get("models", []) if "embed" not in m["name"]]
     want = os.environ.get("HELA3_LLM_MODEL")
     if want:
         return next((m["name"] for m in models if m["name"] in (want, want + ":latest")), None)
-    fits = sorted((m for m in models if 2.5e9 <= m["size"] <= 13e9), key=lambda m: -m["size"])
+    fits = sorted((m for m in models if 2.5e9 <= m["size"] <= 13e9), key=lambda m: (m["name"].lower() != RECOMMENDED, -m["size"]))
     for m in fits:
         caps = _post(OLLAMA + "/api/show", {"model": m["name"]}, 5).get("capabilities", [])
         if "completion" in caps and ("vision" in caps or not images):
             return m["name"]
     return None
+
+
+def writer():
+    """Name of the language model that will expand requests, or None when only the built-in template is left."""
+    if (os.environ.get("HELA3_LLM") or "").lower() == "off":
+        return None
+    if os.environ.get("HELA3_LLM_URL"):
+        return os.environ.get("HELA3_LLM_MODEL") or "default"
+    try:
+        return ollama_model(True)
+    except (OSError, ValueError, KeyError):
+        return None
 
 
 def picture(path, side=768):
@@ -146,26 +164,62 @@ def ask(kind, request, images, seconds, aspect, timeout=180):
         note.append(f"The user chose the aspect ratio {aspect}; compose for it and return it.")
     user = "\n".join(note + [f"Request: {request}"])
     pics = [picture(p) for p in images]
+    return chat(system, user, pics, timeout, 1400, 0.5)
+
+
+def chat(system, user, pics, timeout, limit, temperature):
+    """(answer, model name) from the configured service or local Ollama; None when there is no usable model."""
     url = os.environ.get("HELA3_LLM_URL")
     if url:
         key = os.environ.get("HELA3_LLM_KEY")
         content = [{"type": "text", "text": user}] + [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + p}} for p in pics]
         model = os.environ.get("HELA3_LLM_MODEL") or "default"
         r = _post(url.rstrip("/") + "/chat/completions",
-                  {"model": model, "temperature": 0.5, "max_tokens": 2500,
+                  {"model": model, "temperature": temperature, "max_tokens": 2500,
                    "messages": [{"role": "system", "content": system}, {"role": "user", "content": content if pics else user}]},
                   timeout, {"Authorization": "Bearer " + key} if key else None)
         return r["choices"][0]["message"]["content"], model
-    model = ollama_model(bool(images))
+    model = ollama_model(bool(pics))
     if not model:
         return None
     LOADED["name"] = model
     r = _post(OLLAMA + "/api/chat",
-              {"model": model, "stream": False, "think": False, "keep_alive": 60,
-               "options": {"num_ctx": 8192, "temperature": 0.5, "num_predict": 1400},
+              {"model": model, "stream": False, "think": False, "keep_alive": "2h" if roomy() else 60,
+               "options": {"num_ctx": 8192, "temperature": temperature, "num_predict": limit},
                "messages": [{"role": "system", "content": system},
                             {"role": "user", "content": user, **({"images": pics} if pics else {})}]}, timeout)
     return r["message"]["content"], model
+
+
+DESCRIBE = ("You describe one photo so that a video model can redraw the person and the place. Answer in English with exactly two lines, facts "
+            "only, nothing about pose, expression, gaze, camera, mood or quality, no guesses about parts outside the picture:\n"
+            "PERSON: one noun phrase of 25 to 45 words for the person (or the animal or character): apparent age group, gender presentation, hair colour, length and style, glasses, "
+            "jewellery or marks if present, then every visible garment with colour, cut and print\n"
+            "PLACE: one noun phrase of 12 to 30 words: the kind of place behind the person, wall, floor, furniture and objects with "
+            "their colours, and the light")
+
+
+def describe(photo, timeout=60, release_after=True):
+    """(person, place) as two noun phrases, or None without a language model. Keeps looks and place stable in motion transfer."""
+    if (os.environ.get("HELA3_LLM") or "").lower() == "off":
+        return None
+    try:
+        for _ in range(2):
+            answer = chat(DESCRIBE, "Describe the attached photo.", [picture(photo)], timeout, 300, 0.2)
+            if answer is None:
+                return None
+            text = re.sub(r"<think>.*?</think>", "", answer[0], flags=re.S)
+            found = [re.search(rf"(?im)^[\s*#-]*{k}\**\s*:\**\s*(.+)$", text) for k in ("PERSON", "PLACE")]
+            if all(found):
+                person, place = (re.sub(r"^(a|an|the) ", "", m[1].strip(" *.<>"), flags=re.I) for m in found)
+                if 8 <= len(person.split()) <= 80 and 4 <= len(place.split()) <= 60:
+                    return person, place
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as e:
+        print(f"[prompt] 没能描述照片：{e}", flush=True)
+    finally:
+        if release_after:
+            release()
+    return None
 
 
 def parse(kind, text, n_images, request=""):
@@ -212,9 +266,15 @@ def parse(kind, text, n_images, request=""):
     return prompt, ratio
 
 
+def roomy():
+    """True when the language model (about 8 GB) can stay loaded beside a render (about 25 GB); saves loading it for every job."""
+    card = hw_profile.gpu()
+    return card is not None and card["total"] >= 47
+
+
 def release():
     """Hand the language model's graphics memory back before rendering starts."""
-    if not os.environ.get("HELA3_LLM_URL"):
+    if not os.environ.get("HELA3_LLM_URL") and not roomy():
         try:
             for m in json.load(urllib.request.urlopen(OLLAMA + "/api/ps", timeout=3)).get("models", []):
                 if m["name"] == LOADED.get("name"):
@@ -281,7 +341,7 @@ def expand(kind, request, images=(), seconds=5.0, aspect=None, mode="auto"):
                         break  # nothing is listening
             release()
             if done["by"] == "template":
-                print("[prompt] 没有可用的语言模型，改用内置模板，效果会差一些。推荐：ollama pull ornith-1.5:9b", flush=True)
+                print("[prompt] 没有可用的语言模型，改用内置模板，效果会差一些。装上推荐的模型：hela3 llm", flush=True)
     if kind == "i2v" and not re.match(r"(For the target video|How the reference pictures)", done["prompt"]):
         done["prompt"] = frame_line(seconds, len(images) > 1) + done["prompt"]
     return done
