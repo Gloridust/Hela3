@@ -719,8 +719,8 @@ def run_job(job_id):
         out_path = out_dir / f"{video_stem}-{mode_tag}.mp4"
 
     update_job(job_id, save=True, status="running", started_at=time.time(), finished_at=None,
-               stage="准备中", error="", log="", outputs=[], cancel_requested=False,
-               progress=0, progress_text="")
+               stage="准备中", error="", log=(p.get("prompt_note") + "\n") if p.get("prompt_note") else "",
+               outputs=[], cancel_requested=False, progress=0, progress_text="")
     free_serve_vram()
 
     env = os.environ.copy()
@@ -1345,6 +1345,13 @@ def create_job(body, extra=None):
     except Exception:
         raise BadRequest("seed 必须是整数")
     prompt = str(body.get("prompt") or "").strip()[:8000]
+    prompt_note = ""
+    if prompt and not (extra and extra.get("api")) and not prompt_expand.is_finished(prompt):
+        mode_label = {"swap": "角色替换", "motion": "动作迁移", "face": "换脸", "upscale": "视频超分",
+                      "two-pass": "两阶段锁脸", "outfit": "人物换装", "background": "背景替换"}.get(mode, mode)
+        prompt_note = (f"已忽略自定义提示词「{prompt[:60]}」：{mode_label}使用内置指令模板，避免丢失参考人物/场景/服装；"
+                       "要整段替换请写完整的结构化英文提示词。")
+        prompt = ""
     background_desc = str(body.get("background_desc") or "").strip()[:600] if mode == "background" else ""
     phone = bool(body.get("phone", True)) and mode != "upscale"
     face_fix = bool(body.get("face_fix", True))
@@ -1371,7 +1378,7 @@ def create_job(body, extra=None):
         "kind": "video",
         "photos": photos, "video": video, "mode": mode, "preset": preset, "look": look,
         "size": size, "frames": frames, "seed": seed, "phone": phone, "prompt": prompt,
-        "refine_size": refine_size, "modules": modules, "module_triggers": module_triggers,
+        "prompt_note": prompt_note, "refine_size": refine_size, "modules": modules, "module_triggers": module_triggers,
         "mode_ref": mode_ref, "background_desc": background_desc, "face_fix": face_fix,
         "sequential_swap": sequential_swap, "upscale": upscale, "face_pick": face_pick, "engine": engine,
     }

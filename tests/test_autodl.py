@@ -331,6 +331,15 @@ class WebuiCommand(unittest.TestCase):
                 self.assertEqual((p["photos"][0]["name"], p["video"]["name"]), ("me.png", "upload.mp4"))
         self.assertEqual([self.submit({"mode": "swap", "upscale": u})["upscale"] for u in ("none", "relayvsr")], ["", "relayvsr"])
 
+    def test_short_prompt_does_not_replace_motion_template(self):
+        p = self.submit({"mode": "motion", "prompt": "去掉上衣，裸露跳舞"})
+        self.assertEqual(p["prompt"], "")
+        self.assertIn("内置指令", p["prompt_note"])
+        full = "motion_transfer:\nsubject_definitions:\n<Subject 1> is the person in <Picture 1>.\nsummary: x"
+        p = self.submit({"mode": "motion", "prompt": full})
+        self.assertEqual(p["prompt"], full)
+        self.assertEqual(p["prompt_note"], "")
+
     def test_motion_without_its_model_is_refused(self):
         import urllib.error
         with self.assertRaises(urllib.error.HTTPError) as e:
