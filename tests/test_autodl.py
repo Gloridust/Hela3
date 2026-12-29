@@ -379,6 +379,30 @@ class Create(unittest.TestCase):
         cmd = webui.build_image_cmd({"params": {**base, "preset": "outfit", "refs": [{"path": "a.png"}] * 2}}, "o.png")
         self.assertEqual((cmd.count("--ref"), cmd[cmd.index("--quality") + 1]), (2, "hd"))
 
+    def test_create_modes_take_modules_and_show_them(self):
+        webui = load("webui")
+        base = {"prompt": "-x y", "aspect": "auto", "look": "auto", "seed": 1, "expand": True}
+        mod = {"id": "3516839", "label": "HMNSFW", "weight": 0.8, "nsfw": True}
+        for mode, extra in (("t2v", {}), ("i2v", {"photos": [{"path": "a.png"}]}), ("r2v", {"photos": [{"path": "a.png"}]}),
+                            ("v2v", {"video": {"path": "v.mp4"}, "video_use": "edit", "sound": "auto"})):
+            params = {**base, "mode": mode, "photos": [], "modules": [mod], "module_triggers": True, **extra}
+            cmd = webui.build_create_cmd({"params": params}, Path("o.mp4"))
+            self.assertEqual(cmd[cmd.index("--module") + 1], "3516839:0.8")
+            self.assertIn("--allow-nsfw", cmd)
+            self.assertNotIn("--no-module-triggers", cmd)
+            self.assertIn("HMNSFW", webui.job_summary({"params": params}))
+            params["module_triggers"] = False
+            self.assertIn("--no-module-triggers", webui.build_create_cmd({"params": params}, Path("o.mp4")))
+        with mock.patch.object(webui.tela_modules, "is_downloaded", return_value=True), \
+             mock.patch.object(webui.tela_video, "ready", return_value=True), \
+             mock.patch.object(webui, "enqueue_job", side_effect=lambda job: job):
+            job = webui.create_video_job({"prompt": "x", "modules": [{"id": "3516839", "weight": 0.8}],
+                                          "accept_nsfw_modules": True}, "t2v")
+            with self.assertRaises(webui.BadRequest):
+                webui.create_video_job({"prompt": "x", "modules": [{"id": "3516839"}]}, "t2v")
+        self.assertEqual((job["modules"][0]["id"], job["modules"][0]["weight"], job["modules"][0]["nsfw"], job["module_triggers"]),
+                         ("3516839", 0.8, True, True))
+
     def test_sizes(self):
         image, video = load("tela_image"), load("tela_video")
         for ratio in (*image.prompt_expand.RATIOS, 0.4, 2.9):
@@ -388,6 +412,29 @@ class Create(unittest.TestCase):
         for seconds in (2, 3, 5, 10, video.MAX_SECONDS):
             self.assertEqual((video.frames_for(seconds) - 5) % 17, 0)
             self.assertLess(abs(video.frames_for(seconds) / 24 - seconds), 0.5)
+
+
+class CreateVideoModules(unittest.TestCase):
+    def test_cli_accepts_adult_module_only_when_confirmed(self):
+        with tempfile.TemporaryDirectory() as d:
+            base = [sys.executable, str(REPO / "scripts/tela_video.py"), "测试", "--mode", "t2v", "--expand", "off",
+                    "--dry-run", "--out", f"{d}/o.mp4"]
+            done = subprocess.run([*base, "--module", "3516839", "--allow-nsfw"], capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertIn("3516839__hmnsfw-v4-minimax-h3.safetensors:0.8:", done.stdout)
+            refused = subprocess.run([*base, "--module", "3516839"], capture_output=True, text=True)
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn("allow-nsfw", refused.stderr)
+            trig = subprocess.run([*base, "--module", "3257629"], capture_output=True, text=True)
+            self.assertEqual(trig.returncode, 0, trig.stderr)
+            self.assertIn("gyrating her hips, 测试", Path(f"{d}/o.prompt.txt").read_text())
+
+    def test_webui_has_adult_checkbox_for_create_modes(self):
+        page = (REPO / "scripts/webui.html").read_text(encoding="utf-8")
+        self.assertIn('id="adultBox"', page)
+        self.assertLess(page.index('id="adultBox"'), page.index('class="submit-wrap"'))
+        self.assertGreater(page.index('id="adultBox"'), page.index('id="advBox"') + page[page.index('id="advBox"'):].index('</details>'))
+        self.assertIn("modules: Array.from(state.selectedModules.entries())", page[page.index('function createPayload'):page.index('async function submitJob')])
 
 
 class ReferenceVideo(unittest.TestCase):

@@ -20,6 +20,7 @@ from pathlib import Path
 
 import hw_profile
 import prompt_expand
+import tela_modules
 from tela_image import LORA_REALISM, OUT_ROOT, TELA, TELA_MODELS, dimensions, free_serve, picture_ratio
 
 PIKA = "pika_h3_flex_ref2va_v1_bf16.safetensors"
@@ -74,6 +75,12 @@ def main():
     ap.add_argument("--size", default="0.90mp", help="size before the 2x enlargement: 0.90mp or WxH")
     ap.add_argument("--look", choices=["auto", "natural", "real"], default="auto", help="real adds the Realism LoRA; auto skips it for drawn styles")
     ap.add_argument("--lora", action="append", default=[], metavar="FILE:WEIGHT", help="another LoRA from the loras folder (repeatable)")
+    ap.add_argument("--module", action="append", default=[], metavar="ID[:WEIGHT[:SCOPE]]",
+                    help="optional LoRA module from the Sentinel7/h3 catalog (see `tela-module list`; repeatable)")
+    ap.add_argument("--allow-nsfw", action="store_true",
+                    help="allow catalog modules marked adult (NSFW)")
+    ap.add_argument("--no-module-triggers", action="store_true",
+                    help="do not auto-prepend short trigger words of selected --module entries")
     ap.add_argument("--expand", choices=["auto", "off"], default="auto", help="off: use the text exactly as written")
     ap.add_argument("--silent", action="store_true", help="no soundtrack")
     ap.add_argument("--upscale", choices=["auto", "none", "relayvsr", "seedvr2"], default="none",
@@ -121,6 +128,24 @@ def main():
     out = out.with_suffix(".mp4")
     out.parent.mkdir(parents=True, exist_ok=True)
 
+    module_loras = []
+    module_triggers = []
+    for spec in args.module:
+        try:
+            mod, weight, scope, path = tela_modules.resolve_spec(
+                spec, allow_nsfw=args.allow_nsfw, quiet=False, dry_run=args.dry_run)
+        except Exception as e:  # noqa: BLE001
+            sys.exit(f"module '{spec}': {e}")
+        if path is None:
+            path = tela_modules.local_path(mod)  # dry-run: planned location
+        module_loras.append(f"{path}:{weight:g}:{scope}")
+        trig = str(mod.get("trigger") or "").strip()
+        if trig.lower() in ("none", "null", "n/a", "-"):
+            trig = ""
+        if mod.get("auto_trigger") and trig and not args.no_module_triggers:
+            module_triggers.append(trig)
+        print(f"[module] {mod['id']} {mod['label']} weight={weight:g} scope={scope}", flush=True)
+
     aspect = None if args.aspect == "auto" else args.aspect
     ratio = None if aspect else shape or (picture_ratio(images[0]) if mode == "i2v" else None)
     sound = "none" if args.silent else args.sound
@@ -130,6 +155,11 @@ def main():
     print("[prompt] writing the prompt", flush=True)
     done = prompt_expand.expand(mode, request, images, frames / 24, aspect, mode=args.expand,
                                 **({"video": video, "use": args.video_use, "keep_sound": has_sound and sound in ("auto", "original")} if video else {}))
+    prompt_text = done["prompt"]
+    lower_prompt = prompt_text.lower()
+    prefix = [trig for trig in module_triggers if trig.lower() not in lower_prompt]
+    if prefix:
+        done["prompt"] = ", ".join(prefix) + ", " + prompt_text
     if "x" in args.size.lower():
         w, h = (int(v) for v in args.size.lower().split("x"))
         if w % 32 or h % 32:
@@ -149,6 +179,12 @@ def main():
     for extra in args.lora:
         name, _, weight = extra.partition(":")
         cmd += ["--lora", f"{name}:{weight or 1.0}:{how}"]
+    for spec in module_loras:
+        if how == "fold":
+            head, sep, tail = spec.rpartition(":")
+            if sep and tail == "branch":
+                spec = head + ":fold"
+        cmd += ["--lora", spec]
     if mode == "i2v":
         cmd += ["--first-frame", str(images[0])] + (["--last-frame", str(images[1])] if len(images) > 1 else [])
     for p in images if mode in ("r2v", "v2v") else []:

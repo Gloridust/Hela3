@@ -532,6 +532,13 @@ def build_create_cmd(job, out_path):
         cmd += ["--image", ph["path"]]
     if p.get("size"):
         cmd += ["--size", p["size"]]
+    modules = p.get("modules") or []
+    for m in modules:
+        cmd += ["--module", f"{m['id']}:{float(m.get('weight', 0.8)):g}"]
+    if any(m.get("nsfw") for m in modules):
+        cmd += ["--allow-nsfw"]
+    if modules and not p.get("module_triggers", True):
+        cmd += ["--no-module-triggers"]
     cmd += ["--silent"] if p.get("silent") else []
     cmd += ["--phone"] if p.get("phone") else []
     return cmd + ["--vram-budget", VRAM_BUDGET, "--out", str(out_path)]
@@ -1218,6 +1225,43 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(create_job(body))
 
 
+def parse_modules(body):
+    """Check requested extension modules; return (modules, module_triggers)."""
+    raw_modules = body.get("modules") or []
+    if not isinstance(raw_modules, list) or len(raw_modules) > 8:
+        raise BadRequest("模块最多选 8 个")
+    accept_nsfw = bool(body.get("accept_nsfw_modules", False))
+    modules = []
+    seen_mods = set()
+    for item in raw_modules:
+        if isinstance(item, str):
+            item = {"id": item}
+        if not isinstance(item, dict):
+            raise BadRequest("模块参数格式错误")
+        try:
+            mod = tela_modules.find_module(str(item.get("id") or ""))
+        except KeyError as e:
+            raise BadRequest(str(e).strip("'"))
+        if mod["id"] in seen_mods:
+            raise BadRequest(f"模块重复：{mod['label']}")
+        seen_mods.add(mod["id"])
+        if mod.get("nsfw") and not accept_nsfw:
+            raise BadRequest(f"成人向模块「{mod['label']}」需要先勾选确认")
+        if not tela_modules.is_downloaded(mod):
+            raise BadRequest(f"模块「{mod['label']}」尚未下载完成")
+        try:
+            mw = float(item.get("weight", mod.get("weight", 0.8)))
+        except Exception:
+            raise BadRequest("模块权重必须是数字")
+        if not (0.05 <= mw <= 1.5):
+            raise BadRequest("模块权重需在 0.05–1.5 之间")
+        modules.append({
+            "id": mod["id"], "label": mod["label"], "name": mod["name"],
+            "weight": round(mw, 3), "nsfw": bool(mod.get("nsfw")),
+        })
+    return modules, bool(body.get("module_triggers", True))
+
+
 def create_job(body, extra=None):
     """Check a request in the format of POST /api/jobs and queue it; BadRequest says what is wrong with it.
 
@@ -1322,39 +1366,7 @@ def create_job(body, extra=None):
         raise BadRequest("动作迁移模型还没下载：python3 download_models.py best --yes（旧的骨架方案经常不跟动作，"
                                   "确实要用就在高级设置里勾选「使用旧方案」）")
     sequential_swap = bool(body.get("sequential_swap", len(photos) > 1))
-    raw_modules = body.get("modules") or []
-    if not isinstance(raw_modules, list) or len(raw_modules) > 8:
-        raise BadRequest("模块最多选 8 个")
-    accept_nsfw = bool(body.get("accept_nsfw_modules", False))
-    modules = []
-    seen_mods = set()
-    for item in raw_modules:
-        if isinstance(item, str):
-            item = {"id": item}
-        if not isinstance(item, dict):
-            raise BadRequest("模块参数格式错误")
-        try:
-            mod = tela_modules.find_module(str(item.get("id") or ""))
-        except KeyError as e:
-            raise BadRequest(str(e).strip("'"))
-        if mod["id"] in seen_mods:
-            raise BadRequest(f"模块重复：{mod['label']}")
-        seen_mods.add(mod["id"])
-        if mod.get("nsfw") and not accept_nsfw:
-            raise BadRequest(f"成人向模块「{mod['label']}」需要先勾选确认")
-        if not tela_modules.is_downloaded(mod):
-            raise BadRequest(f"模块「{mod['label']}」尚未下载完成")
-        try:
-            mw = float(item.get("weight", mod.get("weight", 0.8)))
-        except Exception:
-            raise BadRequest("模块权重必须是数字")
-        if not (0.05 <= mw <= 1.5):
-            raise BadRequest("模块权重需在 0.05–1.5 之间")
-        modules.append({
-            "id": mod["id"], "label": mod["label"], "name": mod["name"],
-            "weight": round(mw, 3), "nsfw": bool(mod.get("nsfw")),
-        })
-    module_triggers = bool(body.get("module_triggers", True))
+    modules, module_triggers = parse_modules(body)
     p = {
         "kind": "video",
         "photos": photos, "video": video, "mode": mode, "preset": preset, "look": look,
@@ -1430,9 +1442,11 @@ def create_video_job(body, mode, extra=None):
         raise BadRequest("超分模型还没下载：python3 download_models.py upscale --yes")
     if not tela_video.ready():
         raise BadRequest("视频模型还没下载：python3 download_models.py best --yes")
+    modules, module_triggers = parse_modules(body)
     return enqueue_job({**p, "kind": "video", "mode": mode, "photos": photos, "video": video, "seconds": seconds, "size": size,
                         "upscale": "" if upscale == "none" else upscale, "phone": bool(body.get("phone", False)),
-                        "silent": bool(body.get("silent", False)), **({"video_use": use, "sound": sound} if video else {}), **(extra or {})})
+                        "silent": bool(body.get("silent", False)), "modules": modules, "module_triggers": module_triggers,
+                        **({"video_use": use, "sound": sound} if video else {}), **(extra or {})})
 
 
 def create_image_job(body, extra=None):
@@ -1478,6 +1492,9 @@ def job_summary(job):
         bits = [name, said, " + ".join(x.get("name", "?") for x in ([p["video"]] if p.get("video") else []) + (p.get("photos") or [])),
                 f"{p['seconds']:g} 秒" if p.get("seconds") else "跟视频一样长", shape,
                 "2 倍超分" if p.get("upscale") else "", "手机质感 1080p" if p.get("phone") else "", looks.get(p.get("look"), "")]
+        mods = p.get("modules") or []
+        if mods:
+            bits.append("模块: " + ", ".join(f"{m.get('label') or m.get('id')}×{float(m.get('weight', 0.8)):g}" for m in mods))
         return " · ".join(b for b in bits if b)
     photo_names = [ph.get("name", "?") for ph in p.get("photos", [])]
     photos_txt = " + ".join(photo_names) if len(photo_names) <= 2 else f"{len(photo_names)} 张人物照"

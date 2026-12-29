@@ -449,12 +449,13 @@
           <label class="check" id="classicField" title="新方案不提取骨架，动作更准、换人更稳；旧方案仅在新方案效果不理想时备用。没有 INT8 模型的机器始终使用旧方案。"><input id="classicEngine" type="checkbox"> 使用旧方案（动作迁移走骨架，角色替换走参考视频）</label>
           <label class="check" id="seqSwapField" title="多人角色替换时按照片顺序逐个单独生成（每次只替换一个人，上一轮结果作为下一轮视频），角色与参考图的对应关系更准，也能替换猫/动物等非人角色；耗时按人数线性增加。取消勾选则所有照片一次生成（更快，但多人/非人角色容易只换到一个或混脸）。"><input id="seqSwap" type="checkbox" checked> 旧方案：多人逐个替换，耗时按人数增加</label>
           <label class="check" id="faceFixField" title="动作迁移渲染完成后再对脸部做一次高细节裁剪重绘（Tela --facefix）；约多花 1–2 分钟，可明显改善小脸/五官糊。"><input id="faceFix" type="checkbox" checked> 旧方案：人脸精修，约多 1–2 分钟</label>
-          <div style="margin-top:2px;border-top:1px solid var(--line);padding-top:8px;">
-            <label class="check" title="一键启用成人向增强：首次勾选会自动下载约 0.6GB 的通用成人向模块并叠加到视频渲染；仅用于合法合规内容。"><input id="adultMode" type="checkbox"> 成人向模块（一键启用）</label>
-            <div class="muted" id="adultStatus" style="margin-top:4px;font-size:12px;">勾选后自动下载并启用，不需要选择其他模块</div>
-          </div>
         </div>
       </details>
+
+      <div id="adultBox" style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px;">
+        <label class="check" title="一键启用成人向增强：首次勾选会自动下载约 0.6GB 的通用成人向模块并叠加到视频渲染；所有会生成画面的视频模式都可用，视频超分只放大现有画面。仅用于合法合规内容。"><input id="adultMode" type="checkbox"> 成人向模块（一键启用）</label>
+        <div class="muted" id="adultStatus" style="margin-top:4px;font-size:12px;">勾选后自动下载并启用，不需要选择其他模块</div>
+      </div>
 
       <div class="submit-wrap">
         <button class="btn primary" id="submitBtn">开始生成</button>
@@ -854,6 +855,7 @@ function setMode(mode) {
   $('createBox').parentElement.insertBefore($('videoStep'), create ? $('createBox') : $('createBox').nextSibling);  // material first, then the text
   $('videoNum').textContent = '3';
   $('advBox').style.display = create ? 'none' : '';
+  renderAdultStatus();
   $('durationPreset').parentElement.style.display = create ? 'none' : '';
   $('optNum').textContent = mode === 't2v' ? '3' : mode === 'r2v' ? '5' : '4';
   if (create) {
@@ -944,11 +946,11 @@ function updateSubmitHint() {
   }
   if (state.mode === 'upscale' && !$('upscale').value) blockers.push('超分模型还没下载');
   if (state.uploading) blockers.push('正在上传…');
-  if (!isCreate() && state.adultChecked && state.adultModuleId && !state.selectedModules.has(state.adultModuleId)) {
+  if (state.mode !== 'upscale' && state.adultChecked && state.adultModuleId && !state.selectedModules.has(state.adultModuleId)) {
     blockers.push('成人向模块下载中…');
   }
   const notes = [];
-  if (!isCreate() && state.selectedModules.size) notes.push('已启用成人向模块');
+  if (state.mode !== 'upscale' && state.selectedModules.size) notes.push('已启用成人向模块');
   const bits = blockers.concat(notes);
   $('submitHint').textContent = bits.length ? bits.join(' · ') : '提交后由本机队列顺序执行（12GB 显卡一次跑一个任务）。';
   $('submitBtn').disabled = blockers.length > 0;
@@ -963,6 +965,9 @@ function createPayload() {
     look: quality.look === 'natural' ? 'natural' : 'auto', phone: quality.phone, silent: !usesVideo() && !$('createSound').checked,
     upscale: $('upscale').value || 'none',
     ...(usesVideo() ? { video_upload_id: state.video.id, video_use: $('videoUse').value, sound: $('soundMode').value } : {}),
+    modules: Array.from(state.selectedModules.entries()).map(([id, v]) => ({ id, weight: Number(v.weight) })),
+    accept_nsfw_modules: state.nsfwAccepted,
+    module_triggers: true,
   };
 }
 
@@ -998,8 +1003,8 @@ async function submitJob() {
     sequential_swap: $('seqSwap').checked,
     prompt: videoPrompt,
     refine_size: '',
-    modules: Array.from(state.selectedModules.entries()).map(([id, v]) => ({ id, weight: Number(v.weight) })),
-    accept_nsfw_modules: state.nsfwAccepted,
+    modules: state.mode === 'upscale' ? [] : Array.from(state.selectedModules.entries()).map(([id, v]) => ({ id, weight: Number(v.weight) })),
+    accept_nsfw_modules: state.mode === 'upscale' ? false : state.nsfwAccepted,
     module_triggers: true,
   };
   await postJob(payload);
@@ -1131,6 +1136,12 @@ function renderAdultStatus() {
   const cb = $('adultMode');
   if (!box || !cb) return;
   cb.checked = state.adultChecked;
+  if (state.mode === 'upscale') {
+    cb.disabled = true;
+    box.textContent = '视频超分只放大现有画面，不能叠加生成模块';
+    return;
+  }
+  cb.disabled = false;
   const m = adultModule();
   if (!m) {
     box.textContent = state.moduleMeta ? '未找到成人向模块配置' : '加载中…';
