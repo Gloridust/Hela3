@@ -390,6 +390,33 @@ class Create(unittest.TestCase):
             self.assertLess(abs(video.frames_for(seconds) / 24 - seconds), 0.5)
 
 
+class ReferenceVideo(unittest.TestCase):
+    answer = ("TASK: EDIT\nSOURCE: an older woman in a grey sweater stands behind a flower stall\nVIDEO_KEEP: the woman, her movements and the street\n"
+              "SUMMARY: The sunflowers are pink roses from the first frame.\nSHOT: " + "She lifts the bouquet and smiles at the camera. " * 1
+              + " ".join(f"word{i}" for i in range(40)) + ".\nSOUNDSCAPE: a busy street\nMUSIC: N/A\nASPECT_RATIO: 3:4")
+
+    def test_prompt_says_edit_or_borrow(self):
+        parse = load("prompt_expand").parse
+        edit = parse("v2v", self.answer, 0)[0]
+        self.assertIn("[video editing] The target video is an edited version of <Video 1>.", edit)
+        self.assertIn("The original soundtrack of <Video 1> plays unchanged.", edit)
+        self.assertIn("a busy street", parse("v2v", self.answer, 0, keep_sound=False)[0])
+        for new in (parse("v2v", self.answer.replace("EDIT", "NEW", 1), 0)[0], parse("v2v", self.answer, 0, use="new")[0]):
+            self.assertIn("[reference generation]", new)
+            self.assertIn("a busy street", new)
+        with_picture = parse("v2v", self.answer + "\nPICTURE 1: a green corduroy jacket with a badge\nKEEP 1: colour and badge", 1)[0]
+        self.assertIn("[video editing + reference generation]", with_picture)
+        self.assertIn("<Subject 1> is the green corduroy jacket", with_picture)
+
+    def test_an_edit_is_never_longer_than_its_video(self):
+        with tempfile.TemporaryDirectory() as d:
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x480:r=30:d=9", "-pix_fmt", "yuv420p", f"{d}/a.mp4"], check=True)
+            done = subprocess.run([sys.executable, str(REPO / "scripts/tela_video.py"), "x", "--video", f"{d}/a.mp4", "--expand", "off", "--dry-run", "--out", f"{d}/o.mp4"],
+                                  capture_output=True, text=True)
+            self.assertIn("--frames 209 ", done.stdout, done.stderr)
+            self.assertIn("--audio generate", done.stdout)  # no sound to keep
+
+
 class WebDefaults(unittest.TestCase):
     def test_clip_length_follows_the_card(self):
         hw = importlib.import_module("hw_profile")
