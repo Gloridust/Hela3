@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import hw_profile  # noqa: E402
 
 RATIOS = ("1:1", "5:4", "4:3", "3:2", "16:9", "21:9", "4:5", "3:4", "2:3", "9:16")
-KINDS = ("t2i", "edit", "t2v", "i2v", "r2v")
+KINDS = ("t2i", "edit", "t2v", "i2v", "r2v", "v2v")
 OLLAMA = os.environ.get("OLLAMA_HOST") or "127.0.0.1:11434"
 OLLAMA = OLLAMA if OLLAMA.startswith("http") else "http://" + OLLAMA.replace("0.0.0.0", "127.0.0.1")
 
@@ -85,9 +85,20 @@ I2V = ("You write prompts for an image-to-video model with sound. The attached p
 R2V = ("You turn a short request plus reference pictures into a description for a reference-to-video model with sound. Look at every picture closely.",
        SUBJECTS + "\nSUMMARY: one or two sentences: who does what, where, wearing or holding what. " + LABELS + "\n" + SHOT + "\n- In SHOT use the same labels.")
 
-SYSTEM = {"t2i": T2I, "edit": EDIT, "t2v": T2V, "i2v": I2V, "r2v": R2V}
+V2V = ("""You turn a request about a source video, sometimes with reference pictures, into a description for a video model with sound that sees the same material.
+The first attached image is a sheet with frames of the source video <Video 1> in time order, read left to right, then top to bottom. It is one continuous video: never mention the sheet, a grid or panels. Look closely at who moves how.""",
+       """TASK: EDIT or NEW. EDIT: the result is still this video and only something in it changes (other background, clothes, object, weather, light, style, something added or removed). NEW: a different video that only borrows something from this one (movement, camera, composition, rhythm, mood). When unclear: EDIT.
+SOURCE: 25-60 words: what <Video 1> shows: people with hair and clothing, place, light, framing and camera movement.
+VIDEO_KEEP: 10-35 words: for EDIT everything of <Video 1> that stays as it is; for NEW only what is borrowed from it.
+""" + SUBJECTS + """
+SUMMARY: one or two sentences saying what is different from <Video 1> (EDIT) or what the new video shows (NEW), with the concrete look of everything new. """
+       + LABELS.replace("Call them", "Call things taken from pictures") + "\n" + SHOT + """
+- SHOT describes the finished video, not the source and not the act of changing it: nothing transforms on screen, the change is there from the first frame. For EDIT follow the frames: the same people, poses, gestures, turns, framing and camera at the same moments. Never describe what was replaced or removed. For NEW do not bring in people, clothes or places of <Video 1> that the request does not ask for.""")
+
+SYSTEM = {"t2i": T2I, "edit": EDIT, "t2v": T2V, "i2v": I2V, "r2v": R2V, "v2v": V2V}
 KEYS = {"t2i": ("prompt",), "edit": ("target", "finish"), "t2v": ("shot", "soundscape", "music"),
-        "i2v": ("shot", "soundscape", "music"), "r2v": ("summary", "shot", "soundscape", "music")}
+        "i2v": ("shot", "soundscape", "music"), "r2v": ("summary", "shot", "soundscape", "music"),
+        "v2v": ("task", "source", "video_keep", "summary", "shot", "soundscape", "music")}
 FINISHED = ("integrated_multimodal_description:", "subject_definitions:", "is <subject 1>", "detailed_description:")
 
 
@@ -146,11 +157,23 @@ def picture(path, side=768):
          "-frames:v", "1", "-q:v", "3", "-f", "image2pipe", "-c:v", "mjpeg", "-"], capture_output=True, check=True).stdout).decode()
 
 
-def ask(kind, request, images, seconds, aspect, timeout=180):
+def frame_sheet(video, seconds, count=8):
+    """Evenly spaced frames of the first seconds of a clip on one picture, for the language model."""
+    return base64.b64encode(subprocess.run(
+        ["ffmpeg", "-v", "error", "-t", f"{seconds:.3f}", "-i", str(video), "-vf",
+         f"fps={count / seconds:.5f}:round=up,scale=384:384:force_original_aspect_ratio=decrease,tile={(count + 1) // 2}x2:padding=6:color=white",
+         "-frames:v", "1", "-q:v", "3", "-f", "image2pipe", "-c:v", "mjpeg", "-"], capture_output=True, check=True).stdout).decode()
+
+
+def ask(kind, request, images, seconds, aspect, timeout=180, video=None, use="auto"):
     """One call to the language model; returns (answer text, model name) or None when there is none."""
     system = SYSTEM[kind][0] + "\n\n" + COMMON + "\n" + SYSTEM[kind][1].replace(SUBJECTS, subject_lines(len(images))) + "\nASPECT_RATIO: W:H"
     note = [f"There are {len(images)} attached pictures: " + ", ".join(f"<Picture {i + 1}>" for i in range(len(images))) + "."] if images else []
-    if kind in ("t2v", "i2v", "r2v"):
+    if video:
+        note.insert(0, "The first attached image is the frame sheet of <Video 1>." + (" The attached pictures after it are the numbered ones." if images else ""))
+        if use != "auto":
+            note.append(f"TASK is {use.upper()}.")
+    if kind in ("t2v", "i2v", "r2v", "v2v"):
         note.append(f"Video duration: {seconds:g} seconds.")
         lines = spoken(request)
         for k, line in enumerate(lines, 1):
@@ -163,7 +186,7 @@ def ask(kind, request, images, seconds, aspect, timeout=180):
     if aspect:
         note.append(f"The user chose the aspect ratio {aspect}; compose for it and return it.")
     user = "\n".join(note + [f"Request: {request}"])
-    pics = [picture(p) for p in images]
+    pics = ([frame_sheet(video, seconds)] if video else []) + [picture(p) for p in images]
     return chat(system, user, pics, timeout, 1400, 0.5)
 
 
@@ -222,7 +245,7 @@ def describe(photo, timeout=60, release_after=True):
     return None
 
 
-def parse(kind, text, n_images, request=""):
+def parse(kind, text, n_images, request="", use="auto", keep_sound=True):
     """The labelled lines assembled into (prompt, ratio); raises ValueError when something the model needs is missing."""
     text = re.sub(r"<think>.*?</think>", "", text, flags=re.S)
     parts = re.split(r"(?m)^[\s*#-]*(PICTURE \d+|KEEP \d+|ASPECT_RATIO|" + "|".join(k.upper() for k in KEYS[kind]) + r")\**\s*:\**", text)
@@ -237,7 +260,7 @@ def parse(kind, text, n_images, request=""):
     if len(f[main].split()) < 35:
         raise ValueError("the description is too short")
     subjects = []
-    if kind in ("edit", "r2v"):
+    if kind in ("edit", "r2v", "v2v"):
         for i in range(1, n_images + 1):
             what, keep = (data.get(f"{k} {i}", "").strip(" .,<>") for k in ("picture", "keep"))
             what = re.sub(r"^(the )?(\.\.\.|…) *", "", what, flags=re.I)
@@ -260,10 +283,31 @@ def parse(kind, text, n_images, request=""):
                   + f"\n\nsummary:\n[reference generation] {f['summary']}\n\nretention_analysis:\n"
                   + "\n".join(f"<Subject {i + 1}> (appears in [Shot 1]): fully_preserved - {k} stay the same in every frame." for i, (_, k) in enumerate(subjects))
                   + f"\n\ndetailed_description:\n{shot}\n\noverall_soundscape:\n{f['soundscape'] or 'N/A'}\n\nnon_diegetic_music:\n{f['music'] or 'N/A'}")
+    elif kind == "v2v":
+        if len(f["source"].split()) < 8 or len(f["summary"].split()) < 5:
+            raise ValueError("the source video or the change is not described")
+        new = use == "new" or (use == "auto" and re.match(r"\W*new\b", f["task"], re.I))
+        prompt = video_prompt(f, subjects, shot, new, keep_sound and not new and not spoken(request))
     else:
         prompt = f"integrated_multimodal_description: {shot}\n\noverall_soundscape: {f['soundscape'] or 'N/A'}\n\nnon_diegetic_music: {f['music'] or 'N/A'}"
     ratio = next((r for r in RATIOS if re.search(rf"(?<!\d){r}(?!\d)", data.get("aspect_ratio", ""))), None)
     return prompt, ratio
+
+
+def video_prompt(f, subjects, shot, new, keep_sound):
+    """The six sections for a source video with optional pictures. new: borrow from the video instead of editing it."""
+    tags = "reference generation" if new else "video editing + reference generation" if subjects else "video editing"
+    source, keep = f["source"].strip(" ."), f["video_keep"].strip(" .") or "people, movement, framing, camera and timing"
+    return ("subject_definitions:\n" + "".join(f"<Subject {i + 1}> is {w} in <Picture {i + 1}>.\n" for i, (w, _) in enumerate(subjects))
+            + f"<Video 1> is {'a reference video' if new else 'the source video to edit'}: {source}.\n\nsummary:\n[{tags}] "
+            + ("" if new else "The target video is an edited version of <Video 1>. ") + f"{f['summary']}\n\nretention_analysis:\n"
+            + "".join(f"<Subject {i + 1}> (appears in [Shot 1]): {'fully_preserved' if new else 'attribute_transfer'} - {k} stay the same in every frame.\n"
+                      for i, (_, k) in enumerate(subjects))
+            + (f"<Video 1>: attribute_transfer - only this is taken from it: {keep}." if new else
+               f"<Video 1>: partially_preserved - {keep} stay the same at the same moments; only what the summary names is different.")
+            + f"\n\ndetailed_description:\n{shot}\n\noverall_soundscape:\n"
+            + ("The original soundtrack of <Video 1> plays unchanged." if keep_sound else f["soundscape"] or "N/A")
+            + f"\n\nnon_diegetic_music:\n{'N/A' if keep_sound else f['music'] or 'N/A'}")
 
 
 def roomy():
@@ -283,7 +327,7 @@ def release():
             pass
 
 
-def template(kind, request, n_images):
+def template(kind, request, n_images, use="auto", keep_sound=True):
     """What we can do without a language model: the right structure around the user's own words."""
     request = re.sub(r"(?:\bpicture|图片?)\s*([1-9])", r"<Picture \1>", request.strip().rstrip(".。") + ".", flags=re.I).replace("<<Picture", "<Picture").replace(">>", ">")
     look = PHOTO if wants_photo_look(request) else "consistent style, clean detail"
@@ -295,13 +339,20 @@ def template(kind, request, n_images):
                 + "Every person keeps exactly the same identity, facial features, hairstyle, glasses and marks, skin tone and body proportions; "
                   "every garment, object and place keeps its color, material, shape and details. Only what the request names changes; everything "
                   f"else stays identical to <Picture 1>. Natural contact and shadows, one light direction, {look}.")
-    if kind in ("t2v", "i2v", "r2v"):
+    talks = bool(spoken(request))
+    if kind in ("t2v", "i2v", "r2v", "v2v"):
         for line in spoken(request):
             request = re.sub("[\"“「『]" + re.escape(line[line.index("]") + 2:-4]) + "[\"”」』]", line, request)
     if kind in ("t2v", "i2v"):
         start = "The scene continues from <Picture 1>, keeping its people, clothing, objects, place and light unchanged. " if kind == "i2v" else ""
         return (f"integrated_multimodal_description: [Shot 1] {start}{request} One continuous shot with smooth, physically believable movement, {look}.\n\n"
                 "overall_soundscape: Natural ambience and physical sounds that match the action.\n\nnon_diegetic_music: N/A")
+    if kind == "v2v":
+        parts = {"source": "the attached video", "video_keep": "", "summary": request, "music": "",
+                 "soundscape": "Natural ambience and physical sounds that match the action."}
+        same = "" if use == "new" else " Everything else, the movement, framing, camera and timing follow <Video 1>."
+        return video_prompt(parts, [("the main subject", "identity, shape, color, material and details")] * n_images,
+                            f"[Shot 1] {request}{same} {look[0].upper() + look[1:]}.", use == "new", keep_sound and use != "new" and not talks)
     return ("subject_definitions:\n" + "\n".join(f"<Subject {i + 1}> is the main subject of {p}." for i, p in enumerate(pics))
             + f"\n\nsummary:\n[reference generation] {request}\n\nretention_analysis:\n"
             + "\n".join(f"<Subject {i + 1}> (appears in [Shot 1]): fully_preserved - identity, shape, color, material and details stay the same in every frame."
@@ -318,20 +369,21 @@ def frame_line(seconds, last):
     return "For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.\n\n"
 
 
-def expand(kind, request, images=(), seconds=5.0, aspect=None, mode="auto"):
-    """-> {"prompt", "aspect_ratio" (or None), "by": "user" | "template" | model name}. mode: auto | off (use the text as it is)."""
+def expand(kind, request, images=(), seconds=5.0, aspect=None, mode="auto", video=None, use="auto", keep_sound=True):
+    """-> {"prompt", "aspect_ratio" (or None), "by": "user" | "template" | model name}. mode: auto | off (use the text as it is).
+    For v2v: the source video, use = auto | edit | new, and whether its own sound may stay."""
     images, request = list(images), request.strip()
     done = {"prompt": request, "aspect_ratio": None, "by": "user"}
     if mode != "off" and not is_finished(request):
-        done = {"prompt": template(kind, request, len(images)), "aspect_ratio": None, "by": "template"}
+        done = {"prompt": template(kind, request, len(images), use, keep_sound), "aspect_ratio": None, "by": "template"}
         if (os.environ.get("HELA3_LLM") or "").lower() != "off":
             for attempt in (1, 2):
                 try:
                     started = time.time()
-                    answer = ask(kind, request, images, seconds, aspect)
+                    answer = ask(kind, request, images, seconds, aspect, video=video, use=use)
                     if answer is None:
                         break
-                    prompt, ratio = parse(kind, answer[0], len(images), request)
+                    prompt, ratio = parse(kind, answer[0], len(images), request, use, keep_sound)
                     done = {"prompt": prompt, "aspect_ratio": ratio, "by": answer[1]}
                     print(f"[time] prompt {time.time() - started:.1f}s", flush=True)
                     break
@@ -352,10 +404,11 @@ def main():
     ap.add_argument("kind", choices=KINDS)
     ap.add_argument("request")
     ap.add_argument("--image", action="append", default=[])
+    ap.add_argument("--video", help="source video (kind v2v)")
     ap.add_argument("--seconds", type=float, default=5)
     ap.add_argument("--aspect", choices=RATIOS)
     a = ap.parse_args()
-    r = expand(a.kind, a.request, a.image, a.seconds, a.aspect)
+    r = expand(a.kind, a.request, a.image, a.seconds, a.aspect, video=a.video)
     print(f"[prompt] by {r['by']}, aspect {r['aspect_ratio']}\n{r['prompt']}")
 
 
