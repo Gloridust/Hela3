@@ -606,7 +606,8 @@ def main():
     engine = tela_engines.validate(args, n_photos)
     if args.lora_mode == "auto":
         newer = (engine and engine != "viggle") or args.mode == "face"
-        args.lora_mode = "fold" if newer and VIDEO_DIT == "int8" else "branch"
+        packed = "nvfp4" in (args.base_model or "").lower()  # LoRAs cannot be merged into weights that are already NVFP4
+        args.lora_mode = "fold" if newer and VIDEO_DIT == "int8" and not packed else "branch"
     if args.identity_copies and (not 0 <= args.identity_copies <= 10 or n_photos != 1 or args.two_pass
                                  or args.mode not in ("motion", "swap") or (args.mode == "motion" and not engine)):
         sys.exit("--identity-copies takes 1-10 and works with one --photo, for swap or --motion-engine ref/lora")
