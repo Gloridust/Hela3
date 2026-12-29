@@ -646,7 +646,7 @@ def main():
     if n_photos > 1:
         defaults = default_hints(n_photos)
         hints = [str(h).strip() or defaults[i] for i, h in enumerate(hints)]
-    if args.mode == "upscale" and args.upscale == "none":
+    if args.mode == "upscale" and args.upscale == "none" and not args.phone:
         sys.exit("--mode upscale needs an upscaler")
     tela_engines.default_finish(args, MODELS)
     print("[machine] " + hw_profile.describe(MODELS), flush=True)

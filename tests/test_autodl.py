@@ -429,6 +429,20 @@ class CreateVideoModules(unittest.TestCase):
             self.assertEqual(trig.returncode, 0, trig.stderr)
             self.assertIn("gyrating her hips, 测试", Path(f"{d}/o.prompt.txt").read_text())
 
+    def test_phone_only_finish_does_not_need_upscaler(self):
+        with tempfile.TemporaryDirectory() as d:
+            clip = f"{d}/a.mp4"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x480:r=24:d=0.5",
+                            "-pix_fmt", "yuv420p", clip], check=True)
+            base = [sys.executable, str(REPO / "scripts/tela_motion.py"), "--mode", "upscale", "--video", clip,
+                    "--upscale", "none", "--out", f"{d}/big.mp4", "--dry-run"]
+            done = subprocess.run([*base, "--phone"], capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertIn("[phone]", done.stdout)
+            refused = subprocess.run(base, capture_output=True, text=True)
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn("needs an upscaler", refused.stderr)
+
     def test_webui_has_adult_checkbox_for_create_modes(self):
         page = (REPO / "scripts/webui.html").read_text(encoding="utf-8")
         self.assertIn('id="adultBox"', page)
