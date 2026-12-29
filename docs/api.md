@@ -14,7 +14,7 @@
 
 | `model` | 做什么 | 图片 | 视频 |
 |---|---|---|---|
-| `hela3-video` | 文字、首帧（可加尾帧）或参考图生成视频，2–15 秒，带声音 | 0–6 | 不收 |
+| `hela3-video` | 文字、首帧（可加尾帧）、参考图或参考视频生成视频，2–15 秒，带声音 | 0–6（有视频时最多 4） | 可选 |
 | `hela3-motion` | 动作迁移：图里的人做视频里的动作，保留图里的场景 | 1 | 必须 |
 | `hela3-swap` | 角色替换：换掉视频里的人，保留视频的背景和动作 | 1–4 | 必须 |
 | `hela3-face` | 换脸 | 1 | 必须 |
@@ -69,7 +69,7 @@ print(r.status, r.content.video_url)
 |---|---|
 | `resolution` | `480p`、`720p`（默认）、`1080p`、`4k`，和官方写法一样；大小写都认，返回时一律用官方的小写。`1080p`、`4k` 会加一步 2 倍超分，多等十几秒；`4k` 是超分后再放大，细节不如真 4K |
 | `ratio` | `16:9`、`4:3`、`1:1`、`3:4`、`9:16`、`21:9`、`adaptive`（默认）。有参考视频的功能跟随素材 |
-| `duration` / `frames` | 秒数或帧数。`hela3-video` 是 2–15 秒，默认 5；有参考视频的功能默认处理整段，写了就只取前面这么多秒 |
+| `duration` / `frames` | 秒数或帧数。`hela3-video` 是 2–15 秒，默认 5，有参考视频时默认跟视频一样长；有参考视频的功能默认处理整段，写了就只取前面这么多秒 |
 | `seed` | 不写或 `-1` 时随机，结果里会返回实际用的值 |
 | `generate_audio` | `false` 不要声音 |
 | `return_last_frame` | `true` 时多给一张 `content.last_frame_url`，可以当下一段的首帧 |
@@ -122,7 +122,7 @@ curl http://127.0.0.1:8771/v1/videos -F model=hela3-swap -F prompt= -F seconds=5
 
 | 功能 | 可以写 |
 |---|---|
-| `hela3-video` | `mode`（`t2v`/`i2v`/`r2v`）、`look`（`auto`/`real`/`natural`）、`expand`（`false` = 原样使用提示词）、`upscale`（`none`/`relayvsr`/`seedvr2`） |
+| `hela3-video` | `mode`（`t2v`/`i2v`/`r2v`；有参考视频时自动用 `v2v`）、`video_use`（`auto` 按提示词判断 / `edit` 改这段视频 / `new` 只作参考拍新的）、`sound`（`auto`/`original`/`generate`/`none`，只对参考视频有效）、`look`（`auto`/`real`/`natural`）、`expand`（`false` = 原样使用提示词）、`upscale`（`none`/`relayvsr`/`seedvr2`） |
 | 有参考视频的功能 | `upscale`、`look`、`face_pick`（`largest`/`left`/`right`/`center`）、`hints`（每张图换掉谁，例如 `["左边的女人", "右边的男人"]`）、`prompt` |
 | 图片 | `look`、`expand`、`quality`（`hd`/`fast`） |
 
