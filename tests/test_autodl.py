@@ -583,6 +583,12 @@ class PromptExpansion(unittest.TestCase):
         self.assertIn("<Subject 1> is the woman with short black hair", prompt)
         self.assertIn("colors and light: plain grey wall in soft light.", prompt)
 
+    def test_motion_prompts_keep_eyes_alive(self):
+        te = load("tela_engines")
+        for prompt in (te.motion_v2_prompt(True, False, "a person"), te.motion_v2_prompt(True, True, "a person"),
+                       te.motion_lora_prompt(True, False, "a person"), te.motion_lora_prompt(True, True, "a person")):
+            self.assertIn("natural blinking", prompt.lower())
+
     def test_recommended_model_goes_first(self):
         pe = load("prompt_expand")
         tags = {"models": [{"name": n, "size": s} for n, s in (("big-vl:13b", 9e9), ("ornith-1.5:9B", 6.6e9), ("huge:35b", 23e9))]}

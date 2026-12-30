@@ -107,7 +107,8 @@ def motion_v2_prompt(has_audio, keep_scene, details=None, hint="", place_details
     if keep_scene:
         scene, opening, edit = "", "", (f"Replace {target} in <Video 1> with <Subject 1>. The location, background, props, lighting, camera "
                            "and every other person of <Video 1> stay the same.")
-        keep = "<Video 1>: partially_preserved - background, lighting, camera and timing stay, the performer is replaced"
+        keep = ("<Video 1>: partially_preserved - background, lighting, camera and timing stay, the performer is replaced; "
+                "body motion, gestures, facial expressions, natural blinking and eye gaze transfer to <Subject 1>")
         place = "In the location of <Video 1>"
     else:
         scene = "\n<Subject 2> is the location behind the person in <Picture 1>, with its background, objects, colors and light"
@@ -115,7 +116,8 @@ def motion_v2_prompt(has_audio, keep_scene, details=None, hint="", place_details
         opening = " The very first frame already shows the first pose, distance and framing of <Video 1>, not the pose of <Picture 1>."
         edit = (f"Replace {target} in <Video 1> with <Subject 1> and the location of <Video 1> with <Subject 2>. "
                 "Only the motion, timing and framing of <Video 1> stay.")
-        keep = "<Subject 2>: fully_preserved\n<Video 1>: attribute_transfer - body motion, gestures, expression and timing only"
+        keep = ("<Subject 2>: fully_preserved\n<Video 1>: attribute_transfer - body motion, gestures, expression, "
+                "natural blinking, eye gaze and timing only")
         place = "In <Subject 2>"
     return f"""motion_transfer:
 subject_definitions:
@@ -130,7 +132,7 @@ retention_analysis:
 {keep}
 
 detailed_description:
-[Shot 1] {place}, <Subject 1> performs the poses, steps, arm and hand gestures, head turns, gaze and facial expressions of {target}, in the same order and at the same moments, from the first frame to the last.{opening} Face, hair, body build and clothing are those of <Picture 1> in every frame; nothing of the original performer's look remains.
+[Shot 1] {place}, <Subject 1> performs the poses, steps, arm and hand gestures, head turns, gaze, natural eye blinks, eyelid movements and facial expressions of {target}, in the same order and at the same moments, from the first frame to the last. Match the performer's blink timing and gaze direction: the eyelids close and reopen in complete natural blinks, the eyes make small saccades and refocus naturally, and the brows and cheeks make subtle expressive micro-movements. The eyes are moist, lively and expressive throughout, blinking naturally every few seconds, never a blank or motionless stare.{opening} Face, hair, body build and clothing are those of <Picture 1> in every frame; nothing of the original performer's look remains.
 
 overall_soundscape:
 {"The original soundtrack of <Video 1> plays unchanged." if has_audio else "N/A"}
@@ -156,9 +158,9 @@ summary:
 [video generation + reference] <Subject 1> performs the complete motion of the guide video in the environment of {env}, preserving the action order, timing and camera of the guide.
 retention_analysis:
 <Subject 1>: identity, face, hair, body proportions and outfit preserved from <Picture 1> throughout the clip.
-The environment comes from {env}. The guide video gives motion, timing and camera only.
+The environment comes from {env}. The guide video gives motion, timing, camera, facial expressions, gaze and blink timing only.
 detailed_description:
-[Shot 1] <Subject 1> follows the guide's motion, poses, gestures, head movement and expression in order and at matching times. Identity, clothing and hair stay stable during occlusion, turns and back views. The light of the environment falls naturally on skin, hair and clothing.
+[Shot 1] <Subject 1> follows the guide's motion, poses, gestures, head turns, eye movements, natural blinking, mouth shapes and facial expressions in the same order and at matching times. When the guide performer blinks, the eyelids close and reopen in a full natural blink; the gaze shifts, saccades and refocuses like the guide's, with subtle brow and cheek movements and lively eyes throughout, never a frozen stare. Identity, clothing and hair stay stable during occlusion, turns and back views. The light of the environment falls naturally on skin, hair and clothing.
 overall_soundscape:
 {SOUNDTRACK if has_audio else NO_SOUNDTRACK}
 non_diegetic_music:
