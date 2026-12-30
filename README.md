@@ -192,7 +192,7 @@ tela-motion --mode swap --photo person.png --video dance.mp4 --two-pass --out ~/
 
 通用选项：
 - `--look natural|real|tiktok`：视频风格（real=Realism People 0.6；tiktok=Realism 0.5 + IG/TikTok 0.6 + Handheld 1.2）；也可 `--realism/--tiktok/--handheld/--character-swap` 单独调强度。角色替换默认带 `h3_character_swap_v1.5` 0.65 LoRA（`--character-swap 0` 可关闭）。
-- `--preset pika|pika8|anyflow`、`--sampler/--steps/--knots`、`--size 0.92mp`、`--frames N`、`--seed`、`--prompt/--prompt-file`。
+- `--preset pika|pika8|anyflow`、`--sampler/--steps/--knots`、`--size 0.92mp`、`--frames N`、`--seed`、`--prompt/--prompt-file`（默认叠加在内置模板上作为附加修改，`--replace-prompt` 才整段替换模板）。
 - `--phone`：额外输出 1080p 手机感版本。
 - `--face-fix`（仅 `motion`）：动作迁移成片后再跑一遍 Tela `--facefix` 裁剪重绘（OpenCV 自动生成逐帧人脸遮罩，跳过首帧保留原图；INT4 Ref2VA + `--denoise 0.80`，强调保留参考图身份/眼镜并保持成片表情口型），明显改善默认 0.70mp 全身小脸的五官糊/嘴部变形，约多花 1–2 分钟（73 帧实测约 2 分钟）；`--face-fix-denoise` 可调（默认 0.80）。
 - `--module <id[:权重[:scope]]>`：叠 Sentinel7 模块（见 §7）。

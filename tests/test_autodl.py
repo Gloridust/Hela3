@@ -54,6 +54,16 @@ class MotionProfile(unittest.TestCase):
                 for (s0, n0), (s1, _) in zip(spans, spans[1:]):
                     self.assertEqual(s1, s0 + n0 - 5)
 
+    def test_user_prompt_merges_into_template(self):
+        m = load("tela_motion")
+        template = "subject_definitions:\n<Subject 1>...\n\ndetailed_description:\nold text\n\noverall_soundscape: quiet\n\nnon_diegetic_music: N/A"
+        merged = m.merge_prompt(template, "看向镜头并微笑")
+        self.assertIn("old text", merged)
+        self.assertIn("看向镜头并微笑", merged)
+        self.assertIn("Additional user adjustments", merged)
+        self.assertLess(merged.index("Additional user adjustments"), merged.index("overall_soundscape:"))
+        self.assertEqual(m.merge_prompt(template, ""), template)
+
     def test_profile_overrides_and_bad_values(self):
         m = load("tela_motion", HELA3_VRAM_BUDGET="auto", HELA3_VIDEO_DIT="int8", HELA3_MOTION_MAX_FRAMES="73")
         self.assertEqual((m.DEFAULT_VRAM_BUDGET, m.CKPT_VIDEO, m.MOTION_MAX_FRAMES), ("auto", m.CKPT_INT8, 73))
@@ -331,14 +341,15 @@ class WebuiCommand(unittest.TestCase):
                 self.assertEqual((p["photos"][0]["name"], p["video"]["name"]), ("me.png", "upload.mp4"))
         self.assertEqual([self.submit({"mode": "swap", "upscale": u})["upscale"] for u in ("none", "relayvsr")], ["", "relayvsr"])
 
-    def test_short_prompt_does_not_replace_motion_template(self):
+    def test_custom_prompt_is_added_to_motion_template(self):
         p = self.submit({"mode": "motion", "prompt": "去掉上衣，裸露跳舞"})
-        self.assertEqual(p["prompt"], "")
-        self.assertIn("内置指令", p["prompt_note"])
+        self.assertEqual(p["prompt"], "去掉上衣，裸露跳舞")
+        self.assertIn("叠加", p["prompt_note"])
+        self.assertIn("内置模板", p["prompt_note"])
         full = "motion_transfer:\nsubject_definitions:\n<Subject 1> is the person in <Picture 1>.\nsummary: x"
         p = self.submit({"mode": "motion", "prompt": full})
         self.assertEqual(p["prompt"], full)
-        self.assertEqual(p["prompt_note"], "")
+        self.assertIn("叠加", p["prompt_note"])
 
     def test_motion_without_its_model_is_refused(self):
         import urllib.error

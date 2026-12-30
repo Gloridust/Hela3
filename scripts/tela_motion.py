@@ -172,6 +172,25 @@ def multi_subject_lines(hints):
     return "\n".join(person_ref_line(i, hint) for i, hint in enumerate(hints, 1))
 
 
+PROMPT_ADJUST_HEADER = (
+    "Additional user adjustments (apply these changes on top of the instructions above; "
+    "where they conflict with a detail above, follow these adjustments; keep everything else unchanged):"
+)
+
+
+def merge_prompt(template, custom):
+    """Put a user's modification on top of the built-in template instead of replacing it."""
+    custom = (custom or "").strip()
+    if not custom:
+        return template
+    block = PROMPT_ADJUST_HEADER + "\n" + custom
+    marker = "\noverall_soundscape:"
+    idx = template.rfind(marker)
+    if idx != -1:
+        return template[:idx].rstrip() + "\n\n" + block + "\n" + template[idx:]
+    return template.rstrip() + "\n\n" + block
+
+
 def default_swap_prompt(has_audio, hints=None):
     hints = [str(h or "").strip() for h in (hints or [])]
     if not hints:
@@ -489,8 +508,12 @@ def main():
     ap.add_argument("--size", default=None, help="e.g. 0.92mp or 720x1280 (default: $HELA3_DEFAULT_SIZE or 0.70mp)")
     ap.add_argument("--frames", type=int, default=None)
     ap.add_argument("--seed", type=int, default=1489)
-    ap.add_argument("--prompt", default=None)
+    ap.add_argument("--prompt", default=None,
+                    help="custom adjustments added on top of the built-in template (use --replace-prompt to replace it)")
     ap.add_argument("--prompt-file", default=None)
+    ap.add_argument("--replace-prompt", action="store_true",
+                    help="use --prompt/--prompt-file as a complete replacement for the built-in template "
+                         "(default: apply user text on top of the template)")
     ap.add_argument("--audio", choices=["auto", "forced", "generate", "none", "path"], default="auto")
     ap.add_argument("--audio-file", default=None, help="external audio path when --audio path")
     # style / extra LoRAs
@@ -784,15 +807,16 @@ def main():
             return ", ".join(prefix) + ", " + text
         return text
 
-    def get_prompt(custom, custom_file, default_text, suffix, look=True):
-        if custom_file:
-            text = Path(custom_file).expanduser().read_text(encoding="utf-8")
-        elif custom:
-            text = custom
+    def format_prompt(default_text, custom, custom_file, look=True):
+        user = (Path(custom_file).expanduser().read_text(encoding="utf-8") if custom_file else custom or "").strip()
+        if user and not args.replace_prompt:
+            text = merge_prompt(default_text, user)
         else:
-            text = default_text
-        text = with_trigger(text, look)
-        return write_prompt(text, suffix)
+            text = user or default_text
+        return with_trigger(text, look)
+
+    def get_prompt(custom, custom_file, default_text, suffix, look=True):
+        return write_prompt(format_prompt(default_text, custom, custom_file, look), suffix)
 
     def base_env():
         env = os.environ.copy()
@@ -892,7 +916,8 @@ def main():
                 cmd, text = tela_engines.build_face(
                     "repaint", args, tela=TELA, crop=work / "still-crop.mp4", mask=work / "still-mask.mp4", head=head,
                     frames=5, size=args.face_size, base_loras=turbo_args(), style=[], ckpt=CKPT_VIDEO, ckpt_quant=QUANT_VIDEO)
-                if run(cmd + ["--prompt", "@" + str(write_prompt(text, ".still.prompt.txt")), "--crf", "6", "-o",
+                still_text = format_prompt(text, args.prompt, args.prompt_file)
+                if run(cmd + ["--prompt", "@" + str(write_prompt(still_text, ".still.prompt.txt")), "--crf", "6", "-o",
                               str(work / "still.mp4")], env=base_env(), stage="face-still") != 0:
                     sys.exit("drawing the first face failed")
                 if run(["ffmpeg", "-v", "error", "-y", "-i", str(work / "still.mp4"), "-vf", "select=eq(n\\,2)", "-frames:v", "1",
@@ -990,7 +1015,8 @@ def main():
                     engine, args, tela=TELA, video=source, photo=person, scene=None, frames=frames, size=(W, H),
                     guide=guide, has_audio=has_audio, hint=hints[i], base_loras=base,
                     style=style_loras(), char_swap_lora=LORA_CHAR_SWAP, ckpt=CKPT_VIDEO, ckpt_quant=QUANT_VIDEO)
-                rc = run(cmd + ["--audio", "none", "--prompt", "@" + str(write_prompt(text, f".person{i + 1}.prompt.txt")),
+                person_text = format_prompt(text, args.prompt, args.prompt_file)
+                rc = run(cmd + ["--audio", "none", "--prompt", "@" + str(write_prompt(person_text, f".person{i + 1}.prompt.txt")),
                                 "--crf", "8", "-o", str(step)], env=base_env(), stage=f"{args.mode}-{engine}")
                 if rc != 0:
                     sys.exit(rc)
@@ -1233,7 +1259,8 @@ def main():
                                   file=sys.stderr, flush=True)
                         else:
                             face_prompt_path = face_tmpd / "facefix.prompt.txt"
-                            face_prompt_path.write_text(with_trigger(default_face_fix_prompt()), encoding="utf-8")
+                            face_prompt_path.write_text(format_prompt(default_face_fix_prompt(), args.prompt, args.prompt_file),
+                                                        encoding="utf-8")
                             face_cmd = [TELA, "render", "--checkpoint", CKPT_VIDEO,
                                         "--quant", QUANT_VIDEO, "--quant", "text=w4a8",
                                         "--spark", "on", "--vram-budget", args.vram_budget,
@@ -1379,8 +1406,7 @@ def main():
           (True if args.sequential_swap is None else args.sequential_swap)):
         preset = args.preset or "pika"
         if args.prompt or args.prompt_file:
-            print("[swap] note: sequential swap uses built-in per-photo prompts; custom prompt is ignored "
-                  "(use --single-pass-swap to keep your prompt)", flush=True)
+            print("[swap] note: custom prompt is applied on top of each pass's built-in per-photo prompt", flush=True)
         guide = video
         temp_outputs = []
         try:
@@ -1392,7 +1418,8 @@ def main():
                 else:
                     pass_out = out
                 pfile = out.with_name(out.stem + f".pass{pass_no}.prompt.txt")
-                pfile.write_text(with_trigger(default_swap_prompt(has_audio, [hints[i]])), encoding="utf-8")
+                pfile.write_text(format_prompt(default_swap_prompt(has_audio, [hints[i]]), args.prompt, args.prompt_file),
+                                 encoding="utf-8")
                 cmd = [TELA, "render", "--checkpoint", CKPT_VIDEO, "--spark", "on",
                        "--vram-budget", args.vram_budget, "--preview", args.preview]
                 if args.ram_budget:
@@ -1606,10 +1633,11 @@ def main():
                     "Restore the clip in high resolution. The person is the one in <Picture 1>: keep exactly the same face, "
                     "hair, clothing, movement, framing, background and light as the clip, with crisp natural skin, "
                     "hair strands and fabric texture.")
+            upscale_text = format_prompt(text, args.prompt, args.prompt_file, look=False)
             cmd += ["--checkpoint", CKPT_VIDEO, "--quant", QUANT_VIDEO, "--spark", "on", "--cfg", "1.0", "--preview", "off",
                     "--lora", f"{tela_engines.LORA_REFVSR}:1.0", "--ref", f"{photo}:0.92mp", "--canvas", str(final_out),
                     "--latent-upscaler", f"{tela_engines.UPSAMPLER_REFVSR}:x2{args.upscale_opts}", "--seed", str(args.seed),
-                    "--prompt", "@" + str(write_prompt(text, ".upscale.prompt.txt"))]
+                    "--prompt", "@" + str(write_prompt(upscale_text, ".upscale.prompt.txt"))]
         else:
             # RelayVSR works on 4k+1 frames and drops the rest, so hold the last frame a little longer and trim later.
             padded = out.with_name("." + out.stem + ".pad.mp4")

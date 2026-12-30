@@ -172,7 +172,7 @@ tela-motion \
 - `--frames 107` 只截前 4.5s（短一点迭代快；不传会自动按视频长度并向下对齐 `17k+5`）。
 - `--look tiktok` = Realism 0.5 + TikTok 0.6 + Handheld 1.2；也可单独 `--realism 0.6 --tiktok 0.4 --handheld 1.2 --character-swap 0.4`。
 - `--phone` 额外产出 `<名字>-phone.mp4`（1080p 竖屏/横屏、CAS 锐化 + 胶片噪声 + bt709 faststart，等同 ComfyUI 的 `h3-phone-1080p` 配方）。
-- 自定义提示词：`--prompt-file my.txt`（里面用 `<Picture 1>` / `<Video 1>` / `<Audio 1>`）。每个输出旁边会留一份 `.prompt.txt`、`.stage1.prompt.txt`、`.stage2.prompt.txt` 方便回看/复用。
+- 自定义提示词：`--prompt` / `--prompt-file my.txt`（里面用 `<Picture 1>` / `<Video 1>` / `<Audio 1>`）默认**叠加在内置模板上**作为附加修改，不覆盖模板；只有显式加 `--replace-prompt` 才整段替换。每个输出旁边会留一份 `.prompt.txt`、`.stage1.prompt.txt`、`.stage2.prompt.txt` 方便回看/复用。
 - `--dry-run` 只打印将执行的 `tela` 命令，不跑。
 
 ### 3.2 X 帖子的两阶段锁脸流程（`--two-pass`）
@@ -251,7 +251,7 @@ tela-motion \
 - `--hint` 按 `--photo` 出现顺序一一对应，可只给部分；不填时双人默认「左边的人 / 右边的人」，三人默认「左 / 中 / 右」，但**强烈建议明确写位置+服装/发型**（英文更稳）。
 - `--two-pass` 直接支持多人（两遍都会带全部人物参考照）。
 - 限制：多参考 Ref2VA 不是逐人脸检测替换，模型靠 prompt 理解「照片 ↔ 视频里的人」。**2 人**一般可用；**3 人及以上**、交叉走位、遮挡、背身/侧脸多时容易身份混淆、漏换或特征融合。最稳的方案是按镜头拆开，或逐个用 `tela render --canvas/--mask` 区域重绘；需要时再扩展遮罩流程。
-- 自定义 Prompt 可用 `--prompt-file` 覆盖内置模板（此时请自己写清 `<Subject i>`、`<Picture i>`、`<Video 1>` 的对应关系）。
+- 自定义 Prompt 用 `--prompt` / `--prompt-file` 时会叠加在内置模板上作为附加修改（不覆盖模板）；要自己写完整模板请加 `--replace-prompt`（需写清 `<Subject i>`、`<Picture i>`、`<Video 1>` 的对应关系）。
 
 ### 3.5 视频常用功能：人物换装 / 背景替换 / 角色迁移
 
@@ -282,7 +282,7 @@ tela-motion --mode background \
 - **人物换装（只换衣服）**：`outfit` 不再接收 `--photo`（要换人用角色迁移/两阶段）。流程与背景替换同款 canvas/mask，但蒙版相反：截取前 N 帧做成 canvas → `outfit_mask_frames.py` 用 MediaPipe multi-class + hand landmarker 生成逐帧「衣服可编辑区」蒙版（白=人物脸以下、排除脸/眼镜/手；黑=脸/头发上方/手/背景）→ 服装参考经 `garment_cutout.py` 裁成纯衣服 cutout → Tela `--canvas canvas.mp4 --mask mask.mp4:feather=8 --denoise 1.0 --ref <garment-cutout>:0.92mp`，音频用 canvas 里的原声。实测 `video_双马尾_0.mp4 + mlgirl.png` 5f 0.70mp 37.5 秒，原人物脸/双马尾/动作/厨房背景/原声保留，白色长袖换成参考里的白色背心（`~/tela-output/test-video-outfit-masked-5f.mp4`）；旧的单遍 Ref2VA `--mode outfit` 实测完全不换衣服（模型只跟视频里的原服装走），已弃用。
 - 限制（换装）：逐帧 MediaPipe 分割在手臂交叠、长发遮住大片衣服或人物被严重遮挡时可能漏改/边缘轻微抖动；服装 cutout 会保留参考图里整套可见衣服（如模特上身背心+下身裤子），平铺商品图没有人物上下文会自动回退成整张商品图；长视频逐帧蒙版约 0.05–0.1 秒/帧。
 - **背景替换**：`background` 不接收 `--photo`（始终保留视频原人物）。流程：截取前 N 帧做成 canvas → MediaPipe Selfie Segmenter 生成每帧人物蒙版（背景白、人物黑）→ Tela `--canvas canvas.mp4 --mask mask.mp4:invert:feather=8 --denoise 0.95 --ref 背景图` 只重绘背景。蒙版生成很快（~0.03 秒/帧，107 帧约 3 秒）；`--background-desc`（WebUI 的「背景描述」输入框）可写清目标场景/光线/材质，不写时只用 `<Picture 1>` 通用描述，背景跟随度会弱一些。`--size` 默认 0.70mp。需要 `TELA_MASK_PYTHON`（默认 `~/tools/replica-eval/.venv/bin/python`，含 mediapipe+opencv）。
-- 提示词可由 `--prompt` / `--prompt-file` 覆盖；可叠加 `--look real|tiktok`、`--preset`、`--module` 等现有选项（`--preset anyflow` 也可）。
+- 提示词用 `--prompt` / `--prompt-file` 时默认叠加在内置模板上作为附加修改（`--replace-prompt` 才整段替换）；可叠加 `--look real|tiktok`、`--preset`、`--module` 等现有选项（`--preset anyflow` 也可）。
 - 写实质感：视频页「画面质感」默认「真人实拍 · 手机质感」（`--look real` Realism People + `--phone` 1080×1920 手机质感版），也可切换「真人实拍 · 仅 MP4」「自然 · 无写实 LoRA」「TikTok 手持胶片 · 手机质感」；图片页「质感」下拉（默认自然 / 真人实拍 = Realism People 0.6 / 手机随手拍 = Realism 0.5 + IG/TikTok 0.5）对应 `tela-image --look`。
 - 内置提示词通用化：换人、两段精修、换装、背景默认模板都不限定性别，兼容单人、多人和男女混合；多人替换按每张照片的「位置说明」（`--hint`）一一对应，分别保留各自的脸、发型、胡须（如有）、肤色、体型与服装，不混合身份。Sentinel7/h3 目录没有通用的非成人写实图片模块（写实类只有两个 NSFW，默认隐藏；扩展模块只叠加到视频任务）。
 - 限制：服装/蒙版边缘极复杂、遮挡严重时可能需重跑或换参考图；背景替换依赖人物蒙版，多人/大幅遮挡场景可能把部分背景锁在蒙版里。

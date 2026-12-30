@@ -303,10 +303,9 @@ class Api:
             body.update(photos=[{"upload_id": p["id"], "hint": h} for p, h in zip(pictures, (extra.pop("hints", None) or []) + [""] * 9)],
                         video_upload_id=video["id"], phone=False)
             own = extra.pop("prompt", None)
-            if own or prompt_expand.is_finished(prompt or ""):
-                body["prompt"] = own or prompt  # replaces the tuned instructions, so only when it is clearly meant to
-            elif (prompt or "").strip():
-                notes.append(f"{model} 不使用普通提示词，用的是内置的指令")
+            if own or (prompt or "").strip():
+                body["prompt"] = own or prompt
+                notes.append(f"{model} 的提示词会作为附加修改叠加在内置模板上")
             if silent:
                 want["mute"] = True
             if short and short > 768 and body["mode"] != "upscale":

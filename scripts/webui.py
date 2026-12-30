@@ -1346,12 +1346,10 @@ def create_job(body, extra=None):
         raise BadRequest("seed 必须是整数")
     prompt = str(body.get("prompt") or "").strip()[:8000]
     prompt_note = ""
-    if prompt and not (extra and extra.get("api")) and not prompt_expand.is_finished(prompt):
+    if prompt and not (extra and extra.get("api")):
         mode_label = {"swap": "角色替换", "motion": "动作迁移", "face": "换脸", "upscale": "视频超分",
                       "two-pass": "两阶段锁脸", "outfit": "人物换装", "background": "背景替换"}.get(mode, mode)
-        prompt_note = (f"已忽略自定义提示词「{prompt[:60]}」：{mode_label}使用内置指令模板，避免丢失参考人物/场景/服装；"
-                       "要整段替换请写完整的结构化英文提示词。")
-        prompt = ""
+        prompt_note = (f"自定义提示词「{prompt[:60]}」将作为附加修改叠加在{mode_label}的内置模板上（不会覆盖模板）。")
     background_desc = str(body.get("background_desc") or "").strip()[:600] if mode == "background" else ""
     phone = bool(body.get("phone", True)) and mode != "upscale"
     face_fix = bool(body.get("face_fix", True))
