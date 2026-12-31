@@ -191,6 +191,14 @@ def merge_prompt(template, custom):
     return template.rstrip() + "\n\n" + block
 
 
+def effective_prompt(default_text, custom, merge=False):
+    """User text replaces the built-in template unless merge=True (append as adjustments)."""
+    user = (custom or "").strip()
+    if not user:
+        return default_text
+    return merge_prompt(default_text, user) if merge else user
+
+
 def default_swap_prompt(has_audio, hints=None):
     hints = [str(h or "").strip() for h in (hints or [])]
     if not hints:
@@ -509,11 +517,14 @@ def main():
     ap.add_argument("--frames", type=int, default=None)
     ap.add_argument("--seed", type=int, default=1489)
     ap.add_argument("--prompt", default=None,
-                    help="custom adjustments added on top of the built-in template (use --replace-prompt to replace it)")
-    ap.add_argument("--prompt-file", default=None)
-    ap.add_argument("--replace-prompt", action="store_true",
-                    help="use --prompt/--prompt-file as a complete replacement for the built-in template "
-                         "(default: apply user text on top of the template)")
+                    help="complete prompt replacing the built-in template (use --merge-prompt to append adjustments instead)")
+    ap.add_argument("--prompt-file", default=None, help="read the full prompt from a file (replaces the built-in template)")
+    prompt_mode = ap.add_mutually_exclusive_group()
+    prompt_mode.add_argument("--merge-prompt", action="store_true",
+                             help="apply --prompt/--prompt-file as additional adjustments on top of the built-in template "
+                                  "instead of replacing it")
+    prompt_mode.add_argument("--replace-prompt", action="store_true",
+                             help="deprecated: --prompt/--prompt-file already replace the built-in template by default")
     ap.add_argument("--audio", choices=["auto", "forced", "generate", "none", "path"], default="auto")
     ap.add_argument("--audio-file", default=None, help="external audio path when --audio path")
     # style / extra LoRAs
@@ -809,11 +820,7 @@ def main():
 
     def format_prompt(default_text, custom, custom_file, look=True):
         user = (Path(custom_file).expanduser().read_text(encoding="utf-8") if custom_file else custom or "").strip()
-        if user and not args.replace_prompt:
-            text = merge_prompt(default_text, user)
-        else:
-            text = user or default_text
-        return with_trigger(text, look)
+        return with_trigger(effective_prompt(default_text, user, args.merge_prompt), look)
 
     def get_prompt(custom, custom_file, default_text, suffix, look=True):
         return write_prompt(format_prompt(default_text, custom, custom_file, look), suffix)
@@ -1406,7 +1413,10 @@ def main():
           (True if args.sequential_swap is None else args.sequential_swap)):
         preset = args.preset or "pika"
         if args.prompt or args.prompt_file:
-            print("[swap] note: custom prompt is applied on top of each pass's built-in per-photo prompt", flush=True)
+            if args.merge_prompt:
+                print("[swap] note: custom prompt is applied on top of each pass's built-in per-photo prompt", flush=True)
+            else:
+                print("[swap] note: custom prompt replaces each pass's built-in per-photo prompt", flush=True)
         guide = video
         temp_outputs = []
         try:

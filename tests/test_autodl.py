@@ -54,10 +54,12 @@ class MotionProfile(unittest.TestCase):
                 for (s0, n0), (s1, _) in zip(spans, spans[1:]):
                     self.assertEqual(s1, s0 + n0 - 5)
 
-    def test_user_prompt_merges_into_template(self):
+    def test_user_prompt_replaces_template_unless_merge_is_requested(self):
         m = load("tela_motion")
         template = "subject_definitions:\n<Subject 1>...\n\ndetailed_description:\nold text\n\noverall_soundscape: quiet\n\nnon_diegetic_music: N/A"
-        merged = m.merge_prompt(template, "看向镜头并微笑")
+        self.assertEqual(m.effective_prompt(template, "看向镜头并微笑"), "看向镜头并微笑")
+        self.assertEqual(m.effective_prompt(template, "   "), template)
+        merged = m.effective_prompt(template, "看向镜头并微笑", merge=True)
         self.assertIn("old text", merged)
         self.assertIn("看向镜头并微笑", merged)
         self.assertIn("Additional user adjustments", merged)
@@ -342,25 +344,28 @@ class WebuiCommand(unittest.TestCase):
                 self.assertEqual((p["photos"][0]["name"], p["video"]["name"]), ("me.png", "upload.mp4"))
         self.assertEqual([self.submit({"mode": "swap", "upscale": u})["upscale"] for u in ("none", "relayvsr")], ["", "relayvsr"])
 
-    def test_custom_prompt_is_added_to_motion_template(self):
-        p = self.submit({"mode": "motion", "prompt": "去掉上衣，裸露跳舞"})
-        self.assertEqual(p["prompt"], "去掉上衣，裸露跳舞")
+    def test_custom_prompt_replaces_motion_template_by_default(self):
+        full = "motion_transfer:\nsubject_definitions:\n<Subject 1> is the person in <Picture 1>.\nsummary: x"
+        for text in ("去掉上衣，裸露跳舞", full):
+            p = self.submit({"mode": "motion", "prompt": text})
+            self.assertEqual((p["prompt"], p["replace_prompt"], p["merge_prompt"]), (text, True, False))
+            self.assertIn("替换内置模板", p["prompt_note"])
+            self.assertNotIn("作为附加修改叠加", p["prompt_note"])
+            cmd = self.cmd(prompt=text)
+            self.assertIn("--prompt", cmd)
+            self.assertNotIn("--merge-prompt", cmd)
+            self.assertNotIn("--replace-prompt", cmd)
+        p = self.submit({"mode": "motion", "prompt": "看向镜头并微笑", "merge_prompt": True})
+        self.assertEqual((p["prompt"], p["replace_prompt"], p["merge_prompt"]), ("看向镜头并微笑", False, True))
         self.assertIn("叠加", p["prompt_note"])
         self.assertIn("内置模板", p["prompt_note"])
-        full = "motion_transfer:\nsubject_definitions:\n<Subject 1> is the person in <Picture 1>.\nsummary: x"
-        p = self.submit({"mode": "motion", "prompt": full})
-        self.assertEqual(p["prompt"], full)
-        self.assertIn("叠加", p["prompt_note"])
+        cmd = self.cmd(prompt="看向镜头并微笑", merge_prompt=True)
+        self.assertIn("--merge-prompt", cmd)
+        self.assertNotIn("--replace-prompt", cmd)
 
-    def test_full_prompt_template_replaces_builtin(self):
-        full = "motion_transfer:\nsubject_definitions:\n<Subject 1> is the person in <Picture 1>.\nsummary: x"
-        p = self.submit({"mode": "motion", "prompt": full, "replace_prompt": True})
-        self.assertEqual((p["prompt"], p["replace_prompt"]), (full, True))
-        self.assertIn("替换内置模板", p["prompt_note"])
-        self.assertNotIn("作为附加修改叠加", p["prompt_note"])
-        cmd = self.cmd(prompt=full, replace_prompt=True)
-        self.assertIn("--replace-prompt", cmd)
-        self.assertNotIn("--replace-prompt", self.cmd(prompt="看向镜头"))
+    def test_webui_short_prompt_asks_to_merge(self):
+        page = (REPO / "scripts/webui.html").read_text(encoding="utf-8")
+        self.assertIn("merge_prompt: !useTemplate && !!videoPrompt.trim()", page)
 
     def test_prompt_template_endpoint(self):
         webui = load("webui")

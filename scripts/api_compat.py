@@ -305,7 +305,8 @@ class Api:
             own = extra.pop("prompt", None)
             if own or (prompt or "").strip():
                 body["prompt"] = own or prompt
-                notes.append(f"{model} 的提示词会作为附加修改叠加在内置模板上")
+                body["replace_prompt"] = True
+                notes.append(f"{model} 的提示词会替换内置模板")
             if silent:
                 want["mute"] = True
             if short and short > 768 and body["mode"] != "upscale":

@@ -126,7 +126,7 @@ curl http://127.0.0.1:8771/v1/videos -F model=hela3-swap -F prompt= -F seconds=5
 | 有参考视频的功能 | `upscale`、`look`、`face_pick`（`largest`/`left`/`right`/`center`）、`hints`（每张图换掉谁，例如 `["左边的女人", "右边的男人"]`）、`prompt` |
 | 图片 | `look`、`expand`、`quality`（`hd`/`fast`） |
 
-**提示词**：`hela3-motion`、`hela3-swap`、`hela3-face`、`hela3-upscale` 用的是内置指令，普通提示词会被忽略，返回里的 `notes` 会说明。确实要整段替换内置指令时，写在 `hela3.prompt` 里。
+**提示词**：`hela3-motion`、`hela3-swap`、`hela3-face`、`hela3-upscale` 默认用内置指令；请求里给了 `prompt`（或 `hela3.prompt`）时，**整段替换**内置模板，不会和内置指令拼接。从零生成（`hela3-video` / 图片）的 `prompt` 默认自动扩写，`hela3.expand=false` 时原样使用。
 
 **文件怎么传**：网址、data URL（base64）或先 `POST /v1/files` 上传再用 `file-…`（Seedance 格式写 `asset://file-…`）。官方的 Seedance 不收 base64 视频，这里可以。
 

@@ -1108,6 +1108,7 @@ async function submitJob() {
     sequential_swap: $('seqSwap').checked,
     prompt: useTemplate ? $('promptTemplate').value.trim() : videoPrompt,
     replace_prompt: useTemplate,
+    merge_prompt: !useTemplate && !!videoPrompt.trim(),
     refine_size: '',
     modules: state.mode === 'upscale' ? [] : Array.from(state.selectedModules.entries()).map(([id, v]) => ({ id, weight: Number(v.weight) })),
     accept_nsfw_modules: state.mode === 'upscale' ? false : state.nsfwAccepted,

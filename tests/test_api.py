@@ -153,7 +153,8 @@ class OpenAI(Server):
             self.assertEqual(status, 200, v)
             p = self.params(v["id"])
             self.assertEqual((p["mode"], len(p["photos"]), p["frames"], p["prompt"], p["phone"]), (mode, photos, 56, "跳舞", False))
-            self.assertIn("内置模板", v["notes"][0])
+            self.assertEqual((p["replace_prompt"], p["merge_prompt"]), (True, False))
+            self.assertIn("替换内置模板", v["notes"][0])
 
     def test_pictures(self):
         first = self.form("/v1/videos", [("prompt", "x"), ("input_reference", self.photo)])[1]

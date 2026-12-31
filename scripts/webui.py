@@ -504,8 +504,8 @@ def build_motion_cmd(job, out_path, pose_video=None):
         cmd += ["--phone"]
     if p.get("prompt"):
         cmd += ["--prompt", p["prompt"]]
-        if p.get("replace_prompt"):
-            cmd += ["--replace-prompt"]
+        if p.get("merge_prompt"):
+            cmd += ["--merge-prompt"]
     modules = p.get("modules") or []
     for m in modules:
         cmd += ["--module", f"{m['id']}:{float(m.get('weight', 0.8)):g}"]
@@ -1431,13 +1431,18 @@ def create_job(body, extra=None):
     except Exception:
         raise BadRequest("seed 必须是整数")
     prompt = str(body.get("prompt") or "").strip()[:16000]
-    replace_prompt = bool(body.get("replace_prompt", False))
-    if replace_prompt and not prompt:
+    # A supplied prompt replaces the built-in template by default. merge_prompt=True opts into appending it instead
+    # (the WebUI's short custom prompt field does this explicitly); replace_prompt is kept for old callers.
+    merge_prompt = bool(body.get("merge_prompt", False))
+    if merge_prompt and body.get("replace_prompt") is True:
+        raise BadRequest("replace_prompt 和 merge_prompt 不能同时为 true")
+    replace_prompt = not merge_prompt
+    if body.get("replace_prompt") is True and not prompt:
         raise BadRequest("完整提示词不能为空")
     prompt_note = ""
     if prompt and replace_prompt:
-        prompt_note = f"使用编辑后的完整提示词（{len(prompt)} 字）替换内置模板，不再叠加自定义提示词。"
-    elif prompt and not (extra and extra.get("api")):
+        prompt_note = f"使用完整提示词（{len(prompt)} 字）替换内置模板，不再叠加自定义提示词。"
+    elif prompt and merge_prompt:
         mode_label = {"swap": "角色替换", "motion": "动作迁移", "face": "换脸", "upscale": "视频超分",
                       "two-pass": "两阶段锁脸", "outfit": "人物换装", "background": "背景替换"}.get(mode, mode)
         prompt_note = (f"自定义提示词「{prompt[:60]}」将作为附加修改叠加在{mode_label}的内置模板上（不会覆盖模板）。")
@@ -1467,7 +1472,8 @@ def create_job(body, extra=None):
         "kind": "video",
         "photos": photos, "video": video, "mode": mode, "preset": preset, "look": look,
         "size": size, "frames": frames, "seed": seed, "phone": phone, "prompt": prompt, "replace_prompt": replace_prompt,
-        "prompt_note": prompt_note, "refine_size": refine_size, "modules": modules, "module_triggers": module_triggers,
+        "merge_prompt": merge_prompt, "prompt_note": prompt_note, "refine_size": refine_size, "modules": modules,
+        "module_triggers": module_triggers,
         "mode_ref": mode_ref, "background_desc": background_desc, "face_fix": face_fix,
         "sequential_swap": sequential_swap, "upscale": upscale, "face_pick": face_pick, "engine": engine,
     }

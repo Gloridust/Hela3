@@ -192,7 +192,7 @@ tela-motion --mode swap --photo person.png --video dance.mp4 --two-pass --out ~/
 
 通用选项：
 - `--look natural|real|tiktok`：视频风格（real=Realism People 0.6；tiktok=Realism 0.5 + IG/TikTok 0.6 + Handheld 1.2）；也可 `--realism/--tiktok/--handheld/--character-swap` 单独调强度。角色替换默认带 `h3_character_swap_v1.5` 0.65 LoRA（`--character-swap 0` 可关闭）。
-- `--preset pika|pika8|anyflow`、`--sampler/--steps/--knots`、`--size 0.92mp`、`--frames N`、`--seed`、`--prompt/--prompt-file`（默认叠加在内置模板上作为附加修改，`--replace-prompt` 才整段替换模板）。
+- `--preset pika|pika8|anyflow`、`--sampler/--steps/--knots`、`--size 0.92mp`、`--frames N`、`--seed`、`--prompt/--prompt-file`（默认作为完整提示词**整段替换**内置模板；要作为附加修改叠加到模板上写 `--merge-prompt`；旧的 `--replace-prompt` 仍兼容且等同于默认行为）。
 - `--phone`：额外输出 1080p 手机感版本。
 - `--face-fix`（仅 `motion`）：动作迁移成片后再跑一遍 Tela `--facefix` 裁剪重绘（OpenCV 自动生成逐帧人脸遮罩，跳过首帧保留原图；INT4 Ref2VA + `--denoise 0.80`，强调保留参考图身份/眼镜并保持成片表情口型），明显改善默认分辨率下全身小脸的五官糊/嘴部变形，约多花 1–2 分钟（73 帧实测约 2 分钟）；`--face-fix-denoise` 可调（默认 0.80）。
 - `--module <id[:权重[:scope]]>`：叠 Sentinel7 模块（见 §7）。
@@ -203,6 +203,7 @@ tela-motion --mode swap --photo person.png --video dance.mp4 --two-pass --out ~/
 - 角色替换支持人类、猫/动物、动画/装扮角色：内置提示词不再限定「人」，而是按 `--hint` 找到要替换的角色并完整换成参考图角色；`--hint` 单人也可使用（例如 `the cat on the left wearing a straw hat`），背景保持视频原场景，不会复制参考图的房间。实测 `twocats.mp4` 两只猫可分别换成两个人物。
 - 多人替换默认**所有照片一次生成**，用 `--hint` 说明每张照片替换谁；15 秒双人实测 176 秒，两个人都换对。未写 `--hint` 时 2 人默认左/右，3 人左/中/右，4 人按 #1–#4。旧方案才逐个替换（`--sequential-swap`）。
 - **WebUI 视频页**除了从零生成的三个按钮（文字生成、图片生成、参考生成；参考生成里可以再上传一段视频，按提示词改它或参考它拍新的），还有四个处理视频的按钮：**换脸**（1 张人脸照片 + 1 段视频）、**视频超分**（1 段视频）、**动作迁移**（1 张参考图 + 1 段动作视频）和**角色替换**（1–4 张角色照片 + 1 段参考视频，支持猫等非人角色；单人也可填位置/替换对象）；默认「真人实拍 · 手机质感」（`--look real` + `--phone` 1080×1920），输出 `0.92mp`（可选 `0.70mp` / `0.50mp`）；时长默认值见 3.2 开头；预设、精确帧数和种子在高级设置里；「成人向模块（一键启用）」在提交按钮上方，从零生成、换脸、动作迁移、角色替换都能勾选（视频超分只放大现有画面，不能叠加）。
+- **WebUI 完整提示词模板**：处理视频和从零生成的高级设置里都可以「载入当前内置模板」直接修改；修改后提交会作为完整提示词**替换**内置模板（动作迁移/替换类也不再自动描述照片，从零生成不再自动扩写）。不修改模板时，处理视频上方「自定义提示词」框仍按附加修改叠加（提交时带 `merge_prompt: true`）。
 
 ### 3.2.1 外部接口
 
@@ -240,7 +241,7 @@ curl -s "$B/api/jobs" -d "{\"kind\":\"image\",\"preset\":\"outfit\",\"refs\":[\"
 ```
 
 - 从零生成的可选字段：`aspect`、`look`、`seed`（不写固定是 1489，想每次不同就自己传）、`expand:false`（不扩写）；视频还有 `seconds`、`silent`、`phone`、`upscale`、`size`，图片还有 `quality`（`hd` / `fast`）、`size`。
-- 处理视频的可选字段：`frames`（24 帧/秒，73 约 3 秒）、`size`（`0.50mp` 更快）、`seed`、`phone`（默认多出一份手机质感版）、`face_pick`；多人替换给 `photos` 每项加 `hint`。
+- 处理视频的可选字段：`frames`（24 帧/秒，73 约 3 秒）、`size`（`0.50mp` 更快）、`seed`、`phone`（默认多出一份手机质感版）、`face_pick`、`prompt`（默认整段替换内置模板；要叠加在模板上写 `merge_prompt: true`）；多人替换给 `photos` 每项加 `hint`。
 - 要关掉默认项：`"look":"natural"`、`"phone":false`；要超分写 `"upscale":"relayvsr"`。
 - 接口没有鉴权，只监听本机；远程用 SSH 隧道（`autodl/hela3-autodl up`），不要直接暴露到公网。
 - `tela serve`（8770）是引擎原始接口，不带上面这些默认组合，外部调用请用 8771。
