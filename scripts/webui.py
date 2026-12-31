@@ -1324,7 +1324,7 @@ def create_job(body, extra=None):
     raw_size = body.get("size", DEFAULT_SIZE)
     size = str(DEFAULT_SIZE if raw_size is None else raw_size).strip()
     if size and not re.fullmatch(r"(\d+(\.\d+)?mp|\d{2,4}x\d{2,4})", size):
-        raise BadRequest("size 格式应为 0.70mp 或 720x1280")
+        raise BadRequest("size 格式应为 0.92mp 或 720x1280")
     refine_size = str(body.get("refine_size") or "").strip()
     if refine_size and not re.fullmatch(r"(\d+(\.\d+)?mp|\d{2,4}x\d{2,4})", refine_size):
         raise BadRequest("refine_size 格式无效")
@@ -1441,7 +1441,7 @@ def create_video_job(body, mode, extra=None):
         raise BadRequest(f"seconds 需在 2–{tela_video.MAX_SECONDS} 之间")
     size = str(body.get("size") or "").strip().lower()
     if size and not re.fullmatch(r"(0\.\d+|1(\.\d+)?)mp|\d{3,4}x\d{3,4}", size):
-        raise BadRequest("size 格式应为 0.90mp 或 1280x736")
+        raise BadRequest("size 格式应为 0.92mp 或 1280x736")
     upscale = str(body.get("upscale") or "none")
     if upscale != "none" and upscale not in ready_upscalers():
         raise BadRequest("超分模型还没下载：python3 download_models.py upscale --yes")

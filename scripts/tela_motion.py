@@ -505,7 +505,7 @@ def main():
     ap.add_argument("--steps", type=int, default=None)
     ap.add_argument("--knots", default=None)
     ap.add_argument("--shift", default=None)
-    ap.add_argument("--size", default=None, help="e.g. 0.92mp or 720x1280 (default: $HELA3_DEFAULT_SIZE or 0.70mp)")
+    ap.add_argument("--size", default=None, help="e.g. 0.92mp or 720x1280 (default: $HELA3_DEFAULT_SIZE or 0.92mp)")
     ap.add_argument("--frames", type=int, default=None)
     ap.add_argument("--seed", type=int, default=1489)
     ap.add_argument("--prompt", default=None,
@@ -951,7 +951,7 @@ def main():
             sys.exit(f"--frames must be 5+17k (39, 73, 124, 243...), got {frames}")
         if frames / 24.0 > vinfo["duration"] + 0.05:
             sys.exit(f"--frames {frames} is longer than the video ({vinfo['duration']:.1f}s)")
-        size_arg = args.size or ("0.57mp" if engine == "viggle" else "0.70mp")
+        size_arg = args.size or ("0.57mp" if engine == "viggle" else "0.92mp")
         if size_arg.endswith("mp"):
             # ref: the photo decides the framing; the others follow the video frame by frame
             shape = probe(scene_photo or photo) if engine in ("ref", "ref-v2") else vinfo
@@ -1096,7 +1096,7 @@ def main():
         if args.character_swap:
             add_lora(common_cmd, f"{LORA_CHAR_SWAP}:{args.character_swap}:branch")
         common_cmd += ["--ref", f"{photo}:0.92mp", "--ref-tokens", "full"]
-        mp = float(args.size[:-2]) if (args.size and args.size.endswith("mp")) else 0.70
+        mp = float(args.size[:-2]) if (args.size and args.size.endswith("mp")) else 0.92
         if args.size and not args.size.endswith("mp"):
             ww, hh = args.size.lower().split("x")
             W, H = int(ww), int(hh)
@@ -1296,7 +1296,7 @@ def main():
     # ---------------- two-pass swap ----------------
     elif args.two_pass:
         preset = args.preset or "pika8"
-        size1 = args.size or "0.70mp"
+        size1 = args.size or "0.92mp"
         stage1 = stage1_given or out.with_name(out.stem + ".stage1.mp4")
         look_first = args.look_stage == "first"
         env = base_env()
@@ -1489,7 +1489,7 @@ def main():
                     ww, hh = args.size.lower().split("x")
                     W, H = int(ww), int(hh)
             else:
-                W, H = pixels_for(0.92 if masked_outfit else 0.70, vinfo["w"], vinfo["h"])
+                W, H = pixels_for(0.92, vinfo["w"], vinfo["h"])
             bg_frames = args.frames or snap_down_frames(int(round(vinfo["duration"] * 24)))
             bg_canvas = bg_work / "canvas.mp4"
             bg_mask = bg_work / "mask.mp4"

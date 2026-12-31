@@ -83,6 +83,7 @@ class HardwareProfile(unittest.TestCase):
             c = card(total, desktop)
             self.assertEqual((hw.vram_budget(c), hw.motion_max_frames(c)), (budget, frames), c)
         self.assertEqual((hw.vram_budget(None), hw.motion_max_frames(None)), ("6gb", 39))
+        self.assertEqual(hw.settings("/nonexistent")["default_size"], "0.92mp")
 
     def test_precision_follows_the_files(self):
         hw = importlib.import_module("hw_profile")
@@ -336,7 +337,7 @@ class WebuiCommand(unittest.TestCase):
             for extra in ({}, dict.fromkeys(("look", "size", "seed", "phone", "upscale", "engine", "preset", "frames"))):
                 p = self.submit({"mode": mode, **extra})
                 self.assertEqual({k: p[k] for k in ("look", "upscale", "engine", "size", "phone", "preset", "frames", "seed")},
-                                 {"look": "real", "upscale": "", "engine": "auto", "size": "0.70mp", "phone": True,
+                                 {"look": "real", "upscale": "", "engine": "auto", "size": "0.92mp", "phone": True,
                                   "preset": "", "frames": None, "seed": 1489})
                 self.assertEqual((p["photos"][0]["name"], p["video"]["name"]), ("me.png", "upload.mp4"))
         self.assertEqual([self.submit({"mode": "swap", "upscale": u})["upscale"] for u in ("none", "relayvsr")], ["", "relayvsr"])

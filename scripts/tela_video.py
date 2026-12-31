@@ -72,7 +72,7 @@ def main():
     ap.add_argument("--seconds", type=float, default=None, help=f"2-{MAX_SECONDS}, default 5; v2v: as long as the video")
     ap.add_argument("--aspect", choices=["auto", *prompt_expand.RATIOS], default="auto",
                     help="auto: i2v follows the picture and v2v the video, otherwise chosen from the request")
-    ap.add_argument("--size", default="0.90mp", help="size before the 2x enlargement: 0.90mp or WxH")
+    ap.add_argument("--size", default="0.92mp", help="size before the 2x enlargement: 0.92mp or WxH")
     ap.add_argument("--look", choices=["auto", "natural", "real"], default="auto", help="real adds the Realism LoRA; auto skips it for drawn styles")
     ap.add_argument("--lora", action="append", default=[], metavar="FILE:WEIGHT", help="another LoRA from the loras folder (repeatable)")
     ap.add_argument("--module", action="append", default=[], metavar="ID[:WEIGHT[:SCOPE]]",

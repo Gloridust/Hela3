@@ -191,7 +191,7 @@ tela-motion \
 
 | 阶段 | X 帖子（ComfyUI / 5090） | 本机 Tela 实现 |
 |---|---|---|
-| 一采分辨率 | 0.70 MP | `--size 0.70mp`，宽高比跟视频（默认 `--two-pass` 自动用 0.70mp） |
+| 一采分辨率 | 0.70 MP | `--size 0.92mp`（默认）；想对照 X 帖子写 `--size 0.70mp`，宽高比跟视频 |
 | 一采采样 | lcm / 8 steps / shift 12 | `--preset pika8`（lcm 8 步，shift 12/3）；也可 `--preset pika`（Pika 官方 6 步 knots）或 `--preset anyflow`（4 步最快） |
 | 一采 LoRA | Pika Flex ref2va 1.0 + Character Swap 0.65 | `pika_h3_flex_ref2va_v1_bf16:1.0:branch` + `h3_character_swap_v1.5:0.65:branch`（可用 `--character-swap` 改） |
 | 二采放大 | `minimax_h3_latent_upscaler_3d` 到 1.5 MP | 默认 `--refine-mode canvas`：第二遍 `--canvas stage1.mp4 --size 1.5mp --denoise 0.28`（像素重采样 + 低 denoise 重绘，可按 X 帖子切到 HD LoRA、只喂参考图）；想用 3D 潜空间放大可 `--refine-mode latent`（`--latent-upscaler …:denoise=0.28:steps=4:euler:size=…` + 全白 mask，Tela 会连带重跑一遍 stage1） |
@@ -281,7 +281,7 @@ tela-motion --mode background \
 
 - **人物换装（只换衣服）**：`outfit` 不再接收 `--photo`（要换人用角色迁移/两阶段）。流程与背景替换同款 canvas/mask，但蒙版相反：截取前 N 帧做成 canvas → `outfit_mask_frames.py` 用 MediaPipe multi-class + hand landmarker 生成逐帧「衣服可编辑区」蒙版（白=人物脸以下、排除脸/眼镜/手；黑=脸/头发上方/手/背景）→ 服装参考经 `garment_cutout.py` 裁成纯衣服 cutout → Tela `--canvas canvas.mp4 --mask mask.mp4:feather=8 --denoise 1.0 --ref <garment-cutout>:0.92mp`，音频用 canvas 里的原声。实测 `video_双马尾_0.mp4 + mlgirl.png` 5f 0.70mp 37.5 秒，原人物脸/双马尾/动作/厨房背景/原声保留，白色长袖换成参考里的白色背心（`~/tela-output/test-video-outfit-masked-5f.mp4`）；旧的单遍 Ref2VA `--mode outfit` 实测完全不换衣服（模型只跟视频里的原服装走），已弃用。
 - 限制（换装）：逐帧 MediaPipe 分割在手臂交叠、长发遮住大片衣服或人物被严重遮挡时可能漏改/边缘轻微抖动；服装 cutout 会保留参考图里整套可见衣服（如模特上身背心+下身裤子），平铺商品图没有人物上下文会自动回退成整张商品图；长视频逐帧蒙版约 0.05–0.1 秒/帧。
-- **背景替换**：`background` 不接收 `--photo`（始终保留视频原人物）。流程：截取前 N 帧做成 canvas → MediaPipe Selfie Segmenter 生成每帧人物蒙版（背景白、人物黑）→ Tela `--canvas canvas.mp4 --mask mask.mp4:invert:feather=8 --denoise 0.95 --ref 背景图` 只重绘背景。蒙版生成很快（~0.03 秒/帧，107 帧约 3 秒）；`--background-desc`（WebUI 的「背景描述」输入框）可写清目标场景/光线/材质，不写时只用 `<Picture 1>` 通用描述，背景跟随度会弱一些。`--size` 默认 0.70mp。需要 `TELA_MASK_PYTHON`（默认 `~/tools/replica-eval/.venv/bin/python`，含 mediapipe+opencv）。
+- **背景替换**：`background` 不接收 `--photo`（始终保留视频原人物）。流程：截取前 N 帧做成 canvas → MediaPipe Selfie Segmenter 生成每帧人物蒙版（背景白、人物黑）→ Tela `--canvas canvas.mp4 --mask mask.mp4:invert:feather=8 --denoise 0.95 --ref 背景图` 只重绘背景。蒙版生成很快（~0.03 秒/帧，107 帧约 3 秒）；`--background-desc`（WebUI 的「背景描述」输入框）可写清目标场景/光线/材质，不写时只用 `<Picture 1>` 通用描述，背景跟随度会弱一些。`--size` 默认 0.92mp。需要 `TELA_MASK_PYTHON`（默认 `~/tools/replica-eval/.venv/bin/python`，含 mediapipe+opencv）。
 - 提示词用 `--prompt` / `--prompt-file` 时默认叠加在内置模板上作为附加修改（`--replace-prompt` 才整段替换）；可叠加 `--look real|tiktok`、`--preset`、`--module` 等现有选项（`--preset anyflow` 也可）。
 - 写实质感：视频页「画面质感」默认「真人实拍 · 手机质感」（`--look real` Realism People + `--phone` 1080×1920 手机质感版），也可切换「真人实拍 · 仅 MP4」「自然 · 无写实 LoRA」「TikTok 手持胶片 · 手机质感」；图片页「质感」下拉（默认自然 / 真人实拍 = Realism People 0.6 / 手机随手拍 = Realism 0.5 + IG/TikTok 0.5）对应 `tela-image --look`。
 - 内置提示词通用化：换人、两段精修、换装、背景默认模板都不限定性别，兼容单人、多人和男女混合；多人替换按每张照片的「位置说明」（`--hint`）一一对应，分别保留各自的脸、发型、胡须（如有）、肤色、体型与服装，不混合身份。Sentinel7/h3 目录没有通用的非成人写实图片模块（写实类只有两个 NSFW，默认隐藏；扩展模块只叠加到视频任务）。
@@ -356,7 +356,7 @@ curl -s -X POST http://127.0.0.1:8770/v1/videos \
   - 视频页：上传参考视频 + 人物照片（角色迁移/两阶段最多 4 张；换装/背景模式不需要人物照且隐藏照片区）；多张照片时每张有「位置说明」（`--hint`）
   - 视频生成方式：**角色迁移 / 换人**、**人物换装**、**背景替换**、两阶段锁脸；换装模式出现「服装参考图」上传槽并隐藏人物照片区（只换衣服保留原人物），背景模式出现「背景参考图 + 背景描述（可选）」并隐藏人物照片区（保留视频原人物）
   - 图片页：文生图 T2I / 参考图改图（角色写真·迁移、人物换装、背景替换、自由多图）；参考图槽显示 `<Picture N>` 编号；推荐模板（换装模板按遮罩重绘改写：`<Picture 1>` 仅作服装参考、保留人物脸/手/背景）、质感下拉（默认自然 / 真人实拍 / 手机随手拍）、尺寸预设 + 自定义 WxH、种子
-  - 常用选项：生成方式、画面质感（默认真人实拍 + 手机质感版）、视频时长（跟原视频 / 3 秒 / 6 秒 / 10.8 秒 / 自定义帧数）；高级选项里是自定义 Prompt、LoRA 预设、输出分辨率（默认 0.70mp）、精确帧数、种子和二采尺寸
+  - 常用选项：生成方式、画面质感（默认真人实拍 + 手机质感版）、视频时长（跟原视频 / 3 秒 / 6 秒 / 10.8 秒 / 自定义帧数）；高级选项里是自定义 Prompt、LoRA 预设、输出分辨率（默认 0.92mp）、精确帧数、种子和二采尺寸
   - **扩展模块**：搜索/分类筛选、默认隐藏成人向（勾选后显示）、单个下载（带进度条、可删除/续传）、选择后调权重（默认推荐值，0.05–1.5），随任务传给 `tela-motion --module`
   - 单任务顺序队列、实时状态/进度/日志、取消任务、成片与手机版在线预览和下载；任务记录重启后保留
   - 顶部显示 `tela serve` 状态，可一键让 `tela serve` 释放显存

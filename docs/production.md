@@ -56,10 +56,10 @@ hela3 doctor                              # 最后一行必须是 all checks pas
 
 | 功能 | 步骤（按顺序） | 额外 LoRA | 尺寸 |
 |---|---|---|---|
-| **动作迁移** `motion` | ① 按动作视频的景别裁照片（`match_framing.py`）② 语言模型描述照片里的人和场景 ③ 超过 141 帧，或没有得到场景描述时，抹掉动作视频的背景（`person_only.py`）④ 渲染：照片 `--ref …:0.92mp`、视频 `--ref`，保留原声 | Motion Transfer v2.0 `:1.0` | 0.70mp，跟照片比例 |
-| **角色替换** `swap` | ① 照片抠掉背景（`person_cutout.py`）② 语言模型描述每张照片里的人 ③ 渲染：每张照片一个 `--ref`，视频放最后，多人一次做完 | Motion Transfer v2.0 `:1.0` | 0.70mp，跟视频比例 |
+| **动作迁移** `motion` | ① 按动作视频的景别裁照片（`match_framing.py`）② 语言模型描述照片里的人和场景 ③ 超过 141 帧，或没有得到场景描述时，抹掉动作视频的背景（`person_only.py`）④ 渲染：照片 `--ref …:0.92mp`、视频 `--ref`，保留原声 | Motion Transfer v2.0 `:1.0` | 0.92mp，跟照片比例 |
+| **角色替换** `swap` | ① 照片抠掉背景（`person_cutout.py`）② 语言模型描述每张照片里的人 ③ 渲染：每张照片一个 `--ref`，视频放最后，多人一次做完 | Motion Transfer v2.0 `:1.0` | 0.92mp，跟视频比例 |
 | **换脸** `face` | ① 照片抠出头部 ② 跟踪人脸、裁 640×640 特写、判断头的朝向（`face_track.py cut`）③ 渲染特写 ④ 贴回原视频，背对镜头的帧不贴（`face_track.py paste`） | Head Swap v1.0 `:1.0` | 特写 640×640，成片同原视频 |
-| **文字 / 图片 / 参考图生成视频** | ① 语言模型把一句话写成完整描述（`prompt_expand.py`）② 渲染，`--audio generate` | 无 | 0.90mp |
+| **文字 / 图片 / 参考图生成视频** | ① 语言模型把一句话写成完整描述（`prompt_expand.py`）② 渲染，`--audio generate` | 无 | 0.92mp |
 | **单独超分** | RelayVSR，`--upscaler relayvsr:x2` | 无 | 宽高各 2 倍 |
 
 - **第 ② 步的描述不能省**：没有描述时，12 秒的角色替换会整段保留原来的人。

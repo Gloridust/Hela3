@@ -71,7 +71,7 @@ def whole_clips(card=None):
 def settings(models):
     card, models = gpu(), Path(models)
     auto = {"vram_budget": vram_budget(card), "video_dit": video_dit(card, models),
-            "motion_max_frames": str(motion_max_frames(card)), "default_size": "0.70mp"}
+            "motion_max_frames": str(motion_max_frames(card)), "default_size": "0.92mp"}
     return {k: os.environ.get(VARS[k]) or v for k, v in auto.items()}
 
 
