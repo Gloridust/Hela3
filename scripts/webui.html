@@ -293,6 +293,17 @@
           <textarea id="createPrompt"></textarea>
         </div>
         <div class="muted" id="createHelp"></div>
+        <div id="createTemplateBox" style="margin-top:8px">
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <button type="button" class="btn small" id="loadCreateTemplateBtn" title="读取当前生成模式的内置完整提示词到编辑框">高级：载入完整提示词模板</button>
+            <button type="button" class="btn small" id="resetCreateTemplateBtn">恢复自动扩写</button>
+            <span class="muted" id="createTemplateState" style="font-size:12px"></span>
+          </div>
+          <div class="field" id="createTemplateField" style="display:none;margin-top:6px">
+            <textarea id="createTemplate" placeholder="载入后可直接编辑完整提示词。修改并提交后会原样发送，不再调用语言模型自动扩写。"></textarea>
+            <div class="muted" style="font-size:12px">默认会用语言模型把你的描述扩写成完整提示词；需要精确控制（例如成人向模块、特殊风格）时可以在这里直接编辑模板，提交时不再自动扩写。</div>
+          </div>
+        </div>
         <div class="grid2" style="margin-top:10px">
           <div class="field">
             <label for="createSeconds">时长</label>
@@ -370,6 +381,7 @@
           <label for="qualityPreset">画面效果</label>
           <select id="qualityPreset">
             <option value="real_phone" selected>推荐：真人实拍 + 手机质感</option>
+            <option value="real">真人实拍（仅 MP4，不加手机滤镜和颗粒）</option>
             <option value="natural">自然（不加写实 LoRA）</option>
             <option value="tiktok_phone">TikTok 手持胶片 + 手机质感</option>
           </select>
@@ -413,6 +425,16 @@
             <label for="prompt">自定义提示词（可选，会叠加在内置模板上）</label>
             <textarea id="prompt" placeholder="留空即用内置模板。写一句修改要求（中英文均可），会叠加在内置模板上，不会覆盖模板本身：例如「看向镜头并微笑」「去掉眼镜」。动作迁移会保留原图人物、服装和场景；角色替换会保留视频场景并把角色换成参考图角色（猫等非人角色也可）。"></textarea>
           </div>
+          <div class="field">
+            <label for="promptTemplate">完整内置提示词模板（高级，可编辑；修改后替换内置模板）</label>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+              <button type="button" class="btn small" id="loadPromptTemplateBtn" title="读取当前模式/引擎的内置模板到编辑框">载入当前内置模板</button>
+              <button type="button" class="btn small" id="resetPromptTemplateBtn">恢复默认叠加</button>
+              <span class="muted" id="promptTemplateState" style="font-size:12px">未修改：使用默认模板（上方自定义提示词会叠加）</span>
+            </div>
+            <textarea id="promptTemplate" placeholder="点「载入当前内置模板」查看当前模式/引擎的完整提示词，再直接修改（例如删掉要求保留原服装的句子，或改写人物/场景描述）。修改后会替换内置模板，不再自动描述照片。"></textarea>
+            <div class="muted" style="font-size:12px">这是可选的高级用法：只要这里的内容与载入的模板不同，就会把这里的内容作为完整提示词替换内置模板（不再叠加自定义提示词，也不再自动描述照片）。</div>
+          </div>
           <div class="grid2">
             <div class="field">
               <label for="size">输出分辨率</label>
@@ -455,6 +477,7 @@
       <div id="adultBox" style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px;">
         <label class="check" title="一键启用成人向增强：首次勾选会自动下载约 0.6GB 的通用成人向模块并叠加到视频渲染；所有会生成画面的视频模式都可用，视频超分只放大现有画面。仅用于合法合规内容。"><input id="adultMode" type="checkbox"> 成人向模块（一键启用）</label>
         <div class="muted" id="adultStatus" style="margin-top:4px;font-size:12px;">勾选后自动下载并启用，不需要选择其他模块</div>
+        <div class="muted" style="margin-top:2px;font-size:12px;">提示：动作迁移/角色替换的内置模板默认尽量保留参考图人物和服装；如果提示词与模板冲突，可展开「高级设置」→ 载入当前内置模板并直接改写。</div>
       </div>
 
       <div class="submit-wrap">
@@ -575,6 +598,9 @@ const state = {
   imgPreset: 't2i',
   imgRefs: [],
   imgUploading: 0,
+  processingTemplateLoaded: '',
+  createTemplateLoaded: '',
+  templateKind: null,
 };
 
 function esc(s) {
@@ -832,6 +858,8 @@ function setMode(mode) {
     toast(`已保留前 ${maxP} 张人物照片（${MODE_DESC[mode].split('：')[0]}最多 ${maxP} 张）`);
   }
   state.mode = mode;
+  resetProcessingTemplate();
+  resetCreateTemplate();
   document.querySelectorAll('#modeSeg button').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
   $('modeDesc').textContent = MODE_DESC[mode] || '';
   const rf = $('refineSizeField'); if (rf) rf.style.display = mode === 'two-pass' ? '' : 'none';
@@ -884,6 +912,8 @@ function setMode(mode) {
 function updateReferenceVideo() {
   const create = CREATE[state.mode];
   if (!create) return;
+  const kind = usesVideo() ? 'v2v' : state.mode;
+  if (state.templateKind !== kind) { state.templateKind = kind; resetCreateTemplate(); }
   const on = usesVideo(), text = on ? WITH_VIDEO : create;
   $('createTitle').textContent = text.title || '画面里发生什么';
   $('createPrompt').placeholder = text.placeholder;
@@ -932,12 +962,81 @@ async function setModeRefFile(file) {
   finally { state.uploading--; updateSubmitHint(); }
 }
 
+function processingTemplateActive() {
+  const text = $('promptTemplate').value.trim();
+  return !!text && text !== (state.processingTemplateLoaded || '').trim();
+}
+function createTemplateActive() {
+  const text = $('createTemplate').value.trim();
+  return !!text && text !== (state.createTemplateLoaded || '').trim();
+}
+function updateTemplateStates() {
+  const pText = $('promptTemplate').value.trim();
+  $('promptTemplateState').textContent = processingTemplateActive()
+    ? '已修改：提交时会用这份完整提示词替换内置模板'
+    : (pText ? '未修改模板：仍使用默认内置模板（上方自定义提示词会叠加）' : '未修改：使用默认模板（上方自定义提示词会叠加）');
+  const cText = $('createTemplate').value.trim();
+  $('createTemplateState').textContent = createTemplateActive()
+    ? '已修改：提交时会原样发送这份完整提示词，不再自动扩写'
+    : (cText ? '未修改模板：仍会自动扩写' : '');
+}
+function resetProcessingTemplate() {
+  $('promptTemplate').value = '';
+  state.processingTemplateLoaded = '';
+  updateTemplateStates();
+}
+function resetCreateTemplate() {
+  $('createTemplate').value = '';
+  state.createTemplateLoaded = '';
+  $('createTemplateField').style.display = 'none';
+  updateTemplateStates();
+}
+async function fetchPromptTemplate(payload) {
+  const res = await fetch('/api/prompt-template', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+  return data;
+}
+async function loadProcessingTemplate() {
+  const btn = $('loadPromptTemplateBtn'); btn.disabled = true;
+  try {
+    const info = state.video && state.video.video;
+    const data = await fetchPromptTemplate({
+      kind: 'processing', mode: state.mode, engine: $('classicEngine').checked ? 'classic' : 'auto', preset: $('preset').value,
+      has_audio: info ? !!info.has_audio : true, hints: state.photos.map(p => p.hint || ''),
+      background_desc: state.mode === 'background' ? $('bgDesc').value : '',
+      sequential_swap: $('seqSwap').checked,
+    });
+    $('promptTemplate').value = data.template || '';
+    state.processingTemplateLoaded = data.template || '';
+    updateTemplateStates();
+  } catch (e) { toast('载入模板失败：' + e.message, true); }
+  finally { btn.disabled = false; updateSubmitHint(); }
+}
+async function loadCreateTemplate() {
+  const btn = $('loadCreateTemplateBtn'); btn.disabled = true;
+  try {
+    const seconds = Number($('createSeconds').value) || 5;
+    const data = await fetchPromptTemplate({
+      kind: 'create', mode: usesVideo() ? 'v2v' : state.mode, request: $('createPrompt').value.trim(),
+      photos: state.photos.length, seconds,
+      video_use: usesVideo() ? $('videoUse').value : 'auto',
+      keep_sound: usesVideo() ? $('soundMode').value !== 'none' : $('createSound').checked,
+    });
+    $('createTemplate').value = data.template || '';
+    state.createTemplateLoaded = data.template || '';
+    $('createTemplateField').style.display = '';
+    updateTemplateStates();
+  } catch (e) { toast('载入模板失败：' + e.message, true); }
+  finally { btn.disabled = false; updateSubmitHint(); }
+}
+
 function updateSubmitHint() {
   const blockers = [];
   if (isCreate()) {
     if (state.photos.length < CREATE[state.mode].need && !usesVideo()) blockers.push(CREATE[state.mode].video ? '还需上传图片或视频' : '还需上传图片');
     if (usesVideo() && state.photos.length > MAX_PHOTOS_WITH_VIDEO) blockers.push(`有参考视频时最多 ${MAX_PHOTOS_WITH_VIDEO} 张图片`);
-    if (!$('createPrompt').value.trim()) blockers.push(usesVideo() ? '还没写要怎么改或拍什么' : '还没写画面里发生什么');
+    if (!createTemplateActive() && !$('createPrompt').value.trim()) blockers.push(usesVideo() ? '还没写要怎么改或拍什么' : '还没写画面里发生什么');
   } else if (!state.video) blockers.push('还需上传视频');
   const needsPhoto = ['swap', 'motion', 'face', 'two-pass'].includes(state.mode);
   if (needsPhoto && !state.photos.length) blockers.push(state.mode === 'motion' ? '还需上传参考图片' : '还需上传人物照片');
@@ -951,6 +1050,8 @@ function updateSubmitHint() {
   }
   const notes = [];
   if (state.mode !== 'upscale' && state.selectedModules.size) notes.push('已启用成人向模块');
+  if (isCreate() && createTemplateActive()) notes.push('使用完整提示词（不自动扩写）');
+  if (!isCreate() && processingTemplateActive()) notes.push('使用编辑后的完整提示词（替换内置模板）');
   const bits = blockers.concat(notes);
   $('submitHint').textContent = bits.length ? bits.join(' · ') : '提交后由本机队列顺序执行（12GB 显卡一次跑一个任务）。';
   $('submitBtn').disabled = blockers.length > 0;
@@ -958,8 +1059,11 @@ function updateSubmitHint() {
 
 function createPayload() {
   const quality = currentQuality();
+  const useTemplate = createTemplateActive();
   return {
-    kind: 'video', mode: usesVideo() ? 'v2v' : state.mode, prompt: $('createPrompt').value.trim(),
+    kind: 'video', mode: usesVideo() ? 'v2v' : state.mode,
+    prompt: useTemplate ? $('createTemplate').value.trim() : $('createPrompt').value.trim(),
+    expand: !useTemplate,
     photos: state.photos.map(p => ({ upload_id: p.id })),
     seconds: Number($('createSeconds').value) || null, aspect: $('createAspect').value, seed: seedOr('createSeed'),
     look: quality.look === 'natural' ? 'natural' : 'auto', phone: quality.phone, silent: !usesVideo() && !$('createSound').checked,
@@ -981,6 +1085,7 @@ async function submitJob() {
   }
   if (state.uploading) { toast('还在上传，请稍候', true); return; }
   const videoPrompt = $('prompt').value;
+  const useTemplate = processingTemplateActive();
   const quality = currentQuality();
   const payload = {
     kind: 'video',
@@ -1001,7 +1106,8 @@ async function submitJob() {
     face_pick: $('facePick').value,
     engine: $('classicEngine').checked ? 'classic' : 'auto',
     sequential_swap: $('seqSwap').checked,
-    prompt: videoPrompt,
+    prompt: useTemplate ? $('promptTemplate').value.trim() : videoPrompt,
+    replace_prompt: useTemplate,
     refine_size: '',
     modules: state.mode === 'upscale' ? [] : Array.from(state.selectedModules.entries()).map(([id, v]) => ({ id, weight: Number(v.weight) })),
     accept_nsfw_modules: state.mode === 'upscale' ? false : state.nsfwAccepted,
@@ -1508,6 +1614,12 @@ $('modeRefInput').onchange = (e) => { const f = e.target.files[0]; e.target.valu
 $('removeModeRef').onclick = () => { state.modeRefs[state.mode] = null; renderModeRef(); };
 
 $('createPrompt').oninput = updateSubmitHint;
+$('loadPromptTemplateBtn').onclick = loadProcessingTemplate;
+$('resetPromptTemplateBtn').onclick = () => { resetProcessingTemplate(); updateSubmitHint(); };
+$('promptTemplate').oninput = () => { updateTemplateStates(); updateSubmitHint(); };
+$('loadCreateTemplateBtn').onclick = loadCreateTemplate;
+$('resetCreateTemplateBtn').onclick = () => { resetCreateTemplate(); updateSubmitHint(); };
+$('createTemplate').oninput = () => { updateTemplateStates(); updateSubmitHint(); };
 document.querySelectorAll('#imgPresetSeg button').forEach(b => b.onclick = () => setImagePreset(b.dataset.imgpreset));
 $('imgAddRefBtn').onclick = () => $('imgRefInput').click();
 $('imgRefInput').onchange = (e) => { const files = Array.from(e.target.files || []); e.target.value = ''; addImageRefFiles(files); };

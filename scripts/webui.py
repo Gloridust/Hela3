@@ -31,6 +31,7 @@ import prompt_expand  # noqa: E402
 import tela_engines  # noqa: E402
 import tela_image  # noqa: E402
 import tela_modules  # noqa: E402
+import tela_motion  # noqa: E402
 import tela_video  # noqa: E402
 
 HOST = os.environ.get("TELA_WEBUI_HOST", "127.0.0.1")
@@ -503,6 +504,8 @@ def build_motion_cmd(job, out_path, pose_video=None):
         cmd += ["--phone"]
     if p.get("prompt"):
         cmd += ["--prompt", p["prompt"]]
+        if p.get("replace_prompt"):
+            cmd += ["--replace-prompt"]
     modules = p.get("modules") or []
     for m in modules:
         cmd += ["--module", f"{m['id']}:{float(m.get('weight', 0.8)):g}"]
@@ -514,6 +517,80 @@ def build_motion_cmd(job, out_path, pose_video=None):
         cmd += ["--refine-size", p["refine_size"]]
     cmd += ["--vram-budget", VRAM_BUDGET, "--preview", "off", "--out", str(out_path)]
     return cmd
+
+
+def prompt_template_payload(body):
+    """Built-in prompt for the current mode and engine, shown in the WebUI so it can be edited."""
+    if not isinstance(body, dict):
+        raise BadRequest("请求体必须是对象")
+    kind = str(body.get("kind") or "processing")
+    mode = str(body.get("mode") or ("t2v" if kind == "create" else "motion"))
+    if kind == "create":
+        if mode not in CREATE_MODES:
+            raise BadRequest("mode 无效")
+        request = str(body.get("request") or "").strip() or "在这里写画面里发生什么"
+        try:
+            n_images = max(0, int(body.get("photos") or 0))
+        except (TypeError, ValueError):
+            n_images = 0
+        use = str(body.get("video_use") or "auto")
+        if use not in ("auto", "edit", "new"):
+            use = "auto"
+        text = prompt_expand.template(mode, request, n_images, use, bool(body.get("keep_sound", True)))
+        if mode == "i2v":
+            try:
+                seconds = float(body.get("seconds") or 5)
+            except (TypeError, ValueError):
+                seconds = 5.0
+            text = prompt_expand.frame_line(seconds, n_images > 1) + text
+        return {"kind": "create", "mode": mode, "template": text,
+                "note": "这是内置模板（不调用语言模型）。修改后会作为完整提示词原样提交，不再自动扩写。"}
+    if mode not in ("swap", "motion", "face", "upscale", "two-pass", "outfit", "background"):
+        raise BadRequest("mode 无效")
+    if mode == "upscale":
+        return {"kind": "processing", "mode": mode, "template": "", "note": "视频超分不使用提示词模板。"}
+    tm = tela_motion
+    has_audio = bool(body.get("has_audio", True))
+    raw_hints = body.get("hints") or []
+    if not isinstance(raw_hints, list):
+        raise BadRequest("hints 必须是数组")
+    hints = [str(h or "").strip()[:300] for h in raw_hints][:4]
+    preset = str(body.get("preset") or "")
+    if preset not in ("", "pika", "pika8", "anyflow"):
+        preset = ""
+    engine_choice = "classic" if body.get("engine") == "classic" else "auto"
+    engine = job_engine({"mode": mode, "preset": preset, "engine": engine_choice})
+    if mode == "motion":
+        if engine == "ref-v2":
+            text = tela_engines.motion_v2_prompt(has_audio, keep_scene=False)
+        elif engine == "ref":
+            text = tela_engines.motion_ref_prompt(has_audio, False)
+        elif engine == "lora":
+            text = tela_engines.motion_lora_prompt(has_audio, False)
+        else:
+            text = tm.default_motion_prompt(has_audio)
+    elif mode == "swap":
+        seq = bool(body.get("sequential_swap", len(hints) > 1))
+        if engine == "mt2":
+            if len(hints) > 1 and not seq:
+                names = [h or f"character #{i + 1}" for i, h in enumerate(hints)]
+                text = tela_engines.group_swap_prompt(has_audio, names)
+            elif len(hints) > 1:
+                text = tm.default_swap_prompt(has_audio, [hints[0]])
+            else:
+                text = tela_engines.motion_v2_prompt(has_audio, keep_scene=True, hint=(hints[0] if hints else ""))
+        else:
+            text = tm.default_swap_prompt(has_audio, hints or [""])
+    elif mode == "face":
+        text = tela_engines.head_prompt(None)
+    elif mode == "outfit":
+        text = tm.default_outfit_masked_prompt(has_audio)
+    elif mode == "background":
+        text = tm.default_background_prompt(has_audio, str(body.get("background_desc") or "").strip()[:600])
+    else:
+        text = tm.default_swap_prompt(has_audio, hints or [""])
+    return {"kind": "processing", "mode": mode, "engine": engine or "", "template": text,
+            "note": "这是当前模式/引擎的内置模板。修改后会替换内置模板（不再叠加自定义提示词，也不会自动描述照片）。"}
 
 
 CREATE_MODES = {"t2v": (0, 0), "i2v": (1, 2), "r2v": (1, tela_video.MAX_IMAGES["r2v"]), "v2v": (0, tela_video.MAX_IMAGES["v2v"])}  # number of pictures
@@ -1120,6 +1197,15 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/jobs":
                 self.handle_create_job()
                 return
+            if path == "/api/prompt-template":
+                raw = self.read_body()
+                try:
+                    body = json.loads(raw.decode("utf-8"))
+                except Exception:
+                    self.send_error_json(400, "JSON 格式错误")
+                    return
+                self.send_json(prompt_template_payload(body))
+                return
             if path == "/api/modules/download":
                 raw = self.read_body()
                 try:
@@ -1344,9 +1430,14 @@ def create_job(body, extra=None):
         seed = int(body.get("seed", 1489))
     except Exception:
         raise BadRequest("seed 必须是整数")
-    prompt = str(body.get("prompt") or "").strip()[:8000]
+    prompt = str(body.get("prompt") or "").strip()[:16000]
+    replace_prompt = bool(body.get("replace_prompt", False))
+    if replace_prompt and not prompt:
+        raise BadRequest("完整提示词不能为空")
     prompt_note = ""
-    if prompt and not (extra and extra.get("api")):
+    if prompt and replace_prompt:
+        prompt_note = f"使用编辑后的完整提示词（{len(prompt)} 字）替换内置模板，不再叠加自定义提示词。"
+    elif prompt and not (extra and extra.get("api")):
         mode_label = {"swap": "角色替换", "motion": "动作迁移", "face": "换脸", "upscale": "视频超分",
                       "two-pass": "两阶段锁脸", "outfit": "人物换装", "background": "背景替换"}.get(mode, mode)
         prompt_note = (f"自定义提示词「{prompt[:60]}」将作为附加修改叠加在{mode_label}的内置模板上（不会覆盖模板）。")
@@ -1375,7 +1466,7 @@ def create_job(body, extra=None):
     p = {
         "kind": "video",
         "photos": photos, "video": video, "mode": mode, "preset": preset, "look": look,
-        "size": size, "frames": frames, "seed": seed, "phone": phone, "prompt": prompt,
+        "size": size, "frames": frames, "seed": seed, "phone": phone, "prompt": prompt, "replace_prompt": replace_prompt,
         "prompt_note": prompt_note, "refine_size": refine_size, "modules": modules, "module_triggers": module_triggers,
         "mode_ref": mode_ref, "background_desc": background_desc, "face_fix": face_fix,
         "sequential_swap": sequential_swap, "upscale": upscale, "face_pick": face_pick, "engine": engine,
@@ -1405,7 +1496,7 @@ def common_create_fields(body, looks):
         raise BadRequest("aspect 必须是 auto 或 " + " / ".join(prompt_expand.RATIOS))
     if look not in looks:
         raise BadRequest("look 必须是 " + " / ".join(looks))
-    return {"prompt": str(body.get("prompt") or "").strip()[:8000], "aspect": aspect, "look": look, "seed": seed,
+    return {"prompt": str(body.get("prompt") or "").strip()[:16000], "aspect": aspect, "look": look, "seed": seed,
             "expand": bool(body.get("expand", True))}
 
 

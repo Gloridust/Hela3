@@ -352,6 +352,47 @@ class WebuiCommand(unittest.TestCase):
         self.assertEqual(p["prompt"], full)
         self.assertIn("叠加", p["prompt_note"])
 
+    def test_full_prompt_template_replaces_builtin(self):
+        full = "motion_transfer:\nsubject_definitions:\n<Subject 1> is the person in <Picture 1>.\nsummary: x"
+        p = self.submit({"mode": "motion", "prompt": full, "replace_prompt": True})
+        self.assertEqual((p["prompt"], p["replace_prompt"]), (full, True))
+        self.assertIn("替换内置模板", p["prompt_note"])
+        self.assertNotIn("作为附加修改叠加", p["prompt_note"])
+        cmd = self.cmd(prompt=full, replace_prompt=True)
+        self.assertIn("--replace-prompt", cmd)
+        self.assertNotIn("--replace-prompt", self.cmd(prompt="看向镜头"))
+
+    def test_prompt_template_endpoint(self):
+        webui = load("webui")
+        engines = load("tela_engines")
+        with tempfile.TemporaryDirectory() as d:
+            v2 = Path(d) / "loras" / engines.LORA_MOTION_V2
+            v2.parent.mkdir(parents=True)
+            v2.touch()
+            with mock.patch.object(webui.hw_profile, "settings", return_value={"video_dit": "int8"}), \
+                    mock.patch.object(webui, "models_dir", return_value=Path(d)):
+                motion = webui.prompt_template_payload({"kind": "processing", "mode": "motion", "has_audio": True})
+                swap = webui.prompt_template_payload({"kind": "processing", "mode": "swap", "has_audio": False, "hints": ["the man"]})
+                group = webui.prompt_template_payload({"kind": "processing", "mode": "swap", "has_audio": True,
+                                                       "hints": ["the man", "the woman"], "sequential_swap": False})
+        self.assertEqual(motion["engine"], "ref-v2")
+        self.assertIn("Face, hair, body build and clothing are those of <Picture 1>", motion["template"])
+        self.assertIn("overall_soundscape", motion["template"])
+        self.assertIn("Replace the man in <Video 1>", swap["template"])
+        self.assertIn("Replace the man in <Video 1> with <Subject 1>", group["template"])
+        self.assertIn("Replace the woman in <Video 1> with <Subject 2>", group["template"])
+        face = webui.prompt_template_payload({"kind": "processing", "mode": "face"})
+        self.assertIn("head_swap:", face["template"])
+        self.assertEqual(webui.prompt_template_payload({"kind": "processing", "mode": "upscale"})["template"], "")
+        v2v = webui.prompt_template_payload({"kind": "create", "mode": "v2v", "request": "去掉上衣", "photos": 0, "video_use": "edit"})
+        self.assertIn("去掉上衣", v2v["template"])
+        self.assertIn("[video editing]", v2v["template"])
+        i2v = webui.prompt_template_payload({"kind": "create", "mode": "i2v", "request": "她笑了", "photos": 1, "seconds": 5})
+        self.assertTrue(i2v["template"].startswith("For the target video"))
+        page = (REPO / "scripts/webui.html").read_text(encoding="utf-8")
+        for needle in ('id="promptTemplate"', 'id="createTemplate"', 'value="real"', "/api/prompt-template"):
+            self.assertIn(needle, page)
+
     def test_motion_without_its_model_is_refused(self):
         import urllib.error
         with self.assertRaises(urllib.error.HTTPError) as e:
