@@ -17,7 +17,7 @@ DO_DRY_RUN=0
 usage() {
   cat <<'EOF'
 Usage: bash install.sh [options]
-  --with-tela           install pinned Tela v0.5.26 engine if missing (official release)
+  --with-tela           install pinned Tela v0.6.3+hela3.1 engine if missing (Gloridust/tela fork release)
   --fresh-venv          create ~/.local/share/hela3/venv instead of reusing legacy venv
   --no-venv             skip mask venv setup (set TELA_MASK_PYTHON yourself for outfit/background)
   --no-services         do not install/enable systemd user services

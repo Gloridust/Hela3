@@ -16,6 +16,7 @@
 import argparse
 import atexit
 import json
+import math
 import os
 import shlex
 import shutil
@@ -55,6 +56,7 @@ PIKA_KNOTS = "1.0,0.972973,0.923077,0.8,0.571429,0.333333,0.0"
 # Chosen from the graphics card and the models on disk; HELA3_* variables pin single values.
 MACHINE = hw_profile.settings(MODELS)
 DEFAULT_VRAM_BUDGET = MACHINE["vram_budget"]
+DEFAULT_RAM_BUDGET = MACHINE["ram_budget"]
 # DiT used by swap / two-pass / outfit / background / face-fix (motion always needs INT8 for ControlNet).
 VIDEO_DIT = MACHINE["video_dit"].lower()
 if VIDEO_DIT not in ("int4", "int8"):
@@ -197,6 +199,90 @@ def effective_prompt(default_text, custom, merge=False):
     if not user:
         return default_text
     return merge_prompt(default_text, user) if merge else user
+
+
+# Tela 0.6.3+ temporal attention alignment (PR #585). Off by default so existing renders stay identical.
+TEMPORAL_ALIGN_LIMITS = {
+    "temporal_align_mass": (0.0, 4.0, "mass"),
+    "temporal_align_strength": (0.0, 1e6, "strength"),
+    "temporal_align_cap": (0.0, 100.0, "cap"),
+    "temporal_align_window": (0.0, 60.0, "window"),
+    "temporal_align_inside_mass": (0.0, 4.0, "inside-mass"),
+}
+TEMPORAL_ALIGN_PARAM_ORDER = ("mass", "strength", "cap", "window", "inside_mass")
+TEMPORAL_ALIGN_PARAM_ATTR = {name: f"temporal_align_{name}" for name in TEMPORAL_ALIGN_PARAM_ORDER}
+
+
+def _temporal_align_mask_arg(raw):
+    """Resolve path[:invert|:grow=<px>|:feather=<px>] like Tela's parse_mask_spec (modifiers follow the file name)."""
+    raw = str(raw or "")
+    if not raw.strip():
+        return None
+    sep = max(raw.rfind("/"), raw.rfind("\\"))
+    base_start = sep + 1
+    tail = raw[base_start:]
+    parts = tail.split(":")
+    if not parts[0]:
+        sys.exit("--temporal-align-mask needs path[:invert|:grow=<px>|:feather=<px>]")
+    path = Path(raw[:base_start + len(parts[0])]).expanduser()
+    if not path.exists():
+        sys.exit(f"temporal-align mask not found: {path}")
+    suffix = []
+    for mod in parts[1:]:
+        if not mod:
+            continue
+        low = mod.lower()
+        if low in ("invert", "inv"):
+            suffix.append(mod)
+        elif low.startswith(("grow=", "feather=")):
+            try:
+                px = int(mod.split("=", 1)[1])
+            except ValueError:
+                px = -1
+            if px < 0:
+                sys.exit(f"--temporal-align-mask modifier must be a non-negative integer: {mod}")
+            suffix.append(mod)
+        else:
+            sys.exit(f"--temporal-align-mask unknown modifier {mod!r} (wanted invert, grow=<px> or feather=<px>)")
+    return str(path.resolve()) + "".join(":" + m for m in suffix)
+
+
+def temporal_align_spec(args):
+    """Return (--temporal-align value or None, --temporal-align-mask value or None); validate combos early."""
+    mode = str(getattr(args, "temporal_align", "off") or "off").lower()
+    mask = getattr(args, "temporal_align_mask", None)
+    vals = {}
+    for attr, (lo, hi, label) in TEMPORAL_ALIGN_LIMITS.items():
+        raw = getattr(args, attr, None)
+        if raw is None or raw == "":
+            vals[attr] = None
+            continue
+        try:
+            v = float(raw)
+        except (TypeError, ValueError):
+            sys.exit(f"--{attr.replace('_', '-')} must be a number")
+        if not math.isfinite(v) or not lo <= v <= hi:
+            sys.exit(f"--{attr.replace('_', '-')} must be between {lo:g} and {hi:g} (got {raw})")
+        vals[attr] = v
+    if mode == "off":
+        if mask or any(v is not None for v in vals.values()):
+            sys.exit("--temporal-align-mask and redistribution parameters require --temporal-align redistribute")
+        return None, None
+    if mode == "clock":
+        if mask or any(v is not None for v in vals.values()):
+            sys.exit("--temporal-align clock takes no mask or redistribution parameters")
+        return "clock", None
+    if mode != "redistribute":
+        sys.exit("--temporal-align must be off, clock or redistribute")
+    mask_arg = _temporal_align_mask_arg(mask) if mask else None
+    if vals["temporal_align_inside_mass"] is not None and not mask_arg:
+        sys.exit("--temporal-align-inside-mass requires --temporal-align-mask")
+    spec = "redistribute"
+    for name in TEMPORAL_ALIGN_PARAM_ORDER:
+        v = vals[TEMPORAL_ALIGN_PARAM_ATTR[name]]
+        if v is not None:
+            spec += f":{name.replace('_', '-')}={v:g}"
+    return spec, mask_arg
 
 
 def default_swap_prompt(has_audio, hints=None):
@@ -544,6 +630,23 @@ def main():
                     help="allow catalog modules marked adult (NSFW)")
     ap.add_argument("--no-module-triggers", action="store_true",
                     help="do not auto-prepend short trigger words of selected --module entries")
+    # Tela 0.6.3+ temporal attention alignment
+    ap.add_argument("--temporal-align", choices=["off", "clock", "redistribute"], default="off",
+                    help="temporal attention alignment for <Video 1>: redistribute = penalize off-time guide attention "
+                         "(recommended for Ref2VA/LoRAs, slower); clock = shift guide RoPE (diagnostic / native-RoPE models only); "
+                         "off = disabled (default)")
+    ap.add_argument("--temporal-align-mask", default=None, metavar="PATH[:mods]",
+                    help="optional subject mask for --temporal-align redistribute: image/video path[:invert|:grow=<px>|:feather=<px>]")
+    ap.add_argument("--temporal-align-mass", type=float, default=None, metavar="F",
+                    help="redistribute attention mass outside the mask (0-4, Tela default 0.8)")
+    ap.add_argument("--temporal-align-strength", type=float, default=None, metavar="F",
+                    help="redistribute penalty strength (0-1e6, Tela default 2)")
+    ap.add_argument("--temporal-align-cap", type=float, default=None, metavar="F",
+                    help="redistribute penalty cap (0-100, Tela default 10)")
+    ap.add_argument("--temporal-align-window", type=float, default=None, metavar="F",
+                    help="redistribute temporal window in seconds (0-60, Tela default 0.2)")
+    ap.add_argument("--temporal-align-inside-mass", type=float, default=None, metavar="F",
+                    help="redistribute attention mass inside the mask (0-4, Tela default 0.35; requires --temporal-align-mask)")
     # motion mode (pose skeleton + ControlNet)
     ap.add_argument("--pose-video", default=None, help="pre-extracted pose skeleton video (skips extract_pose.py)")
     ap.add_argument("--pose-script", default=None, help="path to extract_pose.py")
@@ -554,7 +657,8 @@ def main():
                     help="motion --face-fix denoise strength (default 0.80)")
     ap.add_argument("--vram-budget", default=DEFAULT_VRAM_BUDGET,
                     help="Tela --vram-budget (default: $HELA3_VRAM_BUDGET, else chosen from the card)")
-    ap.add_argument("--ram-budget", default=None)
+    ap.add_argument("--ram-budget", default=DEFAULT_RAM_BUDGET,
+                    help="Tela --ram-budget (default: $HELA3_RAM_BUDGET, else chosen from host RAM; empty = auto)")
     ap.add_argument("--ref-cache", choices=["auto", "off", "dna"], default=None)
     ap.add_argument("--preview", default="off", help="Tela --preview (default off for scripts; auto/on for live HUD)")
     ap.add_argument("--upscale", choices=["auto", "none", "relayvsr", "seedvr2", "refvsr"], default=None,
@@ -588,6 +692,7 @@ def main():
     ap.add_argument("--keep-stage1", action="store_true", help="keep intermediate pass1 mp4")
     ap.add_argument("--dry-run", action="store_true", help="print planned commands without running")
     args = ap.parse_args()
+    temporal_align_spec_value, temporal_align_mask_value = temporal_align_spec(args)
 
     photos = []
     for p in args.photo:
@@ -638,6 +743,18 @@ def main():
     if auto_swap and args.swap_engine == "mt2":
         args.photo_cutout = True  # otherwise the photo's room replaces the scene of the video
     engine = tela_engines.validate(args, n_photos)
+    if temporal_align_spec_value:
+        supported = False
+        if args.mode == "swap" and not args.two_pass:
+            if args.swap_engine == "mt2":
+                supported = engine == "mt2"
+            elif args.swap_engine == "ref2va" and engine is None:
+                supported = True
+        elif args.mode == "motion":
+            supported = engine in ("ref", "ref-v2")
+        if not supported:
+            sys.exit("--temporal-align only supports motion with --motion-engine ref/ref-v2 and swap with "
+                     "--swap-engine ref2va/mt2 (it needs a guide <Video 1> and no canvas/mask/facefix)")
     if args.lora_mode == "auto":
         newer = (engine and engine != "viggle") or args.mode == "face"
         packed = "nvfp4" in (args.base_model or "").lower()  # LoRAs cannot be merged into weights that are already NVFP4
@@ -824,6 +941,13 @@ def main():
 
     def get_prompt(custom, custom_file, default_text, suffix, look=True):
         return write_prompt(format_prompt(default_text, custom, custom_file, look), suffix)
+
+    def add_temporal_align(cmd):
+        if temporal_align_spec_value:
+            cmd += ["--temporal-align", temporal_align_spec_value]
+            if temporal_align_mask_value:
+                cmd += ["--temporal-align-mask", temporal_align_mask_value]
+        return cmd
 
     def base_env():
         env = os.environ.copy()
@@ -1034,6 +1158,7 @@ def main():
                 hint=hints if group else hints[-1], base_loras=base,
                 style=style_loras(), char_swap_lora=LORA_CHAR_SWAP, ckpt=CKPT_VIDEO, ckpt_quant=QUANT_VIDEO)
             identity_boost(cmd)
+            add_temporal_align(cmd)
             if args.audio == "auto":
                 # "forced" copies <Video 1>'s soundtrack; guide-latent engines have no <Video 1>
                 src = str(video) if engine in ("lora", "bfs", "figure") or source != video else "forced"
@@ -1466,6 +1591,7 @@ def main():
                 cmd += ["--size", args.size or "0.92mp", "--seed", str(args.seed)]
                 if args.frames:
                     cmd += ["--frames", str(args.frames)]
+                add_temporal_align(cmd)
                 cmd += ["--prompt", "@" + str(pfile), "-o", str(pass_out)]
                 if args.crf is not None:
                     cmd += ["--crf", str(args.crf)]
@@ -1625,6 +1751,7 @@ def main():
         else:
             default_prompt = default_swap_prompt(has_audio, hints)
         prompt_file = get_prompt(args.prompt, args.prompt_file, default_prompt, ".prompt.txt")
+        add_temporal_align(cmd)
         cmd += ["--prompt", "@" + str(prompt_file), "-o", str(out)]
         if args.crf is not None:
             cmd += ["--crf", str(args.crf)]
@@ -1638,6 +1765,8 @@ def main():
     if args.upscale != "none":
         big = out.with_name("." + out.stem + ".2x.mp4")
         cmd = [TELA, "render", "--vram-budget", args.vram_budget]
+        if args.ram_budget:
+            cmd += ["--ram-budget", args.ram_budget]
         if args.upscale == "refvsr":
             text = (default_refine_prompt(hints) if args.mode != "upscale" else
                     "Restore the clip in high resolution. The person is the one in <Picture 1>: keep exactly the same face, "

@@ -6,6 +6,7 @@ before each job it asks the persistent `tela serve` (127.0.0.1:8770) to unload V
 Listens on 127.0.0.1:8771 by default.
 """
 import json
+import math
 import mimetypes
 import os
 import re
@@ -54,6 +55,7 @@ MAX_LOG_CHARS = 24000
 # Chosen from the graphics card; HELA3_* variables pin single values.
 MODELS_DIR = Path(os.environ.get("TELA_MODELS") or "~/.tela/models").expanduser()
 VRAM_BUDGET = hw_profile.settings(MODELS_DIR)["vram_budget"]
+RAM_BUDGET = hw_profile.settings(MODELS_DIR)["ram_budget"]
 DEFAULT_SIZE = hw_profile.settings(MODELS_DIR)["default_size"]
 SERVE_ENABLED = os.environ.get("HELA3_SERVE", "1") != "0" and (
     Path(os.environ.get("TELA_MODELS") or "~/.tela/models").expanduser() / "diffusion_models/minimax-h3-ref2va-int4.safetensors").exists()
@@ -445,6 +447,86 @@ def job_engine(p):
     return motion if p["mode"] == "motion" else swap
 
 
+TEMPORAL_ALIGN_PARAMS = ("mass", "strength", "cap", "window", "inside_mass")
+
+
+def parse_temporal_align(body, mode, engine, preset):
+    """Validate WebUI temporal-align options and return the param fields stored with the job."""
+    ta = str(body.get("temporal_align") or "off").strip().lower()
+    if ta not in ("off", "clock", "redistribute"):
+        raise BadRequest("temporal_align 必须是 off / clock / redistribute")
+    values = {}
+    for name in TEMPORAL_ALIGN_PARAMS:
+        key = f"temporal_align_{name}"
+        raw = body.get(key)
+        if raw in (None, ""):
+            values[key] = None
+            continue
+        try:
+            val = float(raw)
+        except (TypeError, ValueError):
+            raise BadRequest(f"{key} 必须是数字")
+        lo, hi, label = tela_motion.TEMPORAL_ALIGN_LIMITS[key]
+        if not math.isfinite(val) or not lo <= val <= hi:
+            raise BadRequest(f"{key} 需在 {lo:g}–{hi:g} 之间")
+        values[key] = val
+    mask_id = body.get("temporal_align_mask_upload_id")
+    mask = None
+    if mask_id:
+        meta = upload_meta(mask_id)
+        if not meta or meta.get("kind") not in ("photo", "video"):
+            raise BadRequest("时间对齐遮罩上传无效（需要图片或视频）")
+        mask = {"upload_id": meta["id"], "name": meta["name"], "path": meta["path"], "kind": meta["kind"]}
+    mask_invert = bool(body.get("temporal_align_mask_invert", False))
+    mask_grow = body.get("temporal_align_mask_grow")
+    mask_feather = body.get("temporal_align_mask_feather")
+    for key, raw in (("temporal_align_mask_grow", mask_grow), ("temporal_align_mask_feather", mask_feather)):
+        if raw in (None, ""):
+            continue
+        try:
+            val = float(raw)
+        except (TypeError, ValueError):
+            raise BadRequest(f"{key} 必须是非负整数")
+        if not math.isfinite(val) or val < 0 or val != int(val):
+            raise BadRequest(f"{key} 必须是非负整数")
+    if mask_grow in (None, ""):
+        mask_grow = None
+    else:
+        mask_grow = int(float(mask_grow))
+    if mask_feather in (None, ""):
+        mask_feather = None
+    else:
+        mask_feather = int(float(mask_feather))
+    has_params = mask is not None or any(v is not None for v in values.values()) or mask_grow is not None or mask_feather is not None
+    if ta == "off":
+        if has_params:
+            raise BadRequest("时间对齐参数和遮罩需要 temporal_align=redistribute")
+    else:
+        if ta == "clock" and has_params:
+            raise BadRequest("clock 时间对齐不支持遮罩或重分配参数")
+        if mode not in ("motion", "swap"):
+            raise BadRequest("时间对齐只支持动作迁移和角色替换")
+        resolved = job_engine({"mode": mode, "preset": preset, "engine": engine})
+        if mode == "motion" and resolved not in ("ref-v2", "ref"):
+            raise BadRequest("时间对齐不支持旧的骨架动作迁移方案（请取消「使用旧方案」）")
+        if mode == "swap" and resolved not in ("mt2", "ref2va"):
+            raise BadRequest("时间对齐不支持当前角色替换方案")
+        if ta == "redistribute":
+            if mask_grow is not None or mask_feather is not None or mask_invert:
+                if mask is None:
+                    raise BadRequest("时间对齐遮罩修饰需要先上传遮罩")
+            if values["temporal_align_inside_mass"] is not None and mask is None:
+                raise BadRequest("temporal_align_inside_mass 需要先上传时间对齐遮罩")
+    return {
+        "temporal_align": ta,
+        **values,
+        "temporal_align_mask": mask,
+        "temporal_align_mask_invert": mask_invert if mask else False,
+        "temporal_align_mask_grow": mask_grow if mask else None,
+        "temporal_align_mask_feather": mask_feather if mask else None,
+    }
+
+
 def build_motion_cmd(job, out_path, pose_video=None):
     p = job["params"]
     photos = p["photos"]
@@ -515,7 +597,28 @@ def build_motion_cmd(job, out_path, pose_video=None):
         cmd += ["--no-module-triggers"]
     if mode == "two-pass" and p.get("refine_size"):
         cmd += ["--refine-size", p["refine_size"]]
-    cmd += ["--vram-budget", VRAM_BUDGET, "--preview", "off", "--out", str(out_path)]
+    ta = str(p.get("temporal_align") or "off")
+    if ta in ("clock", "redistribute"):
+        cmd += ["--temporal-align", ta]
+        if ta == "redistribute":
+            for name in TEMPORAL_ALIGN_PARAMS:
+                key = f"temporal_align_{name}"
+                if p.get(key) is not None:
+                    cmd += [f"--{key.replace('_', '-')}", f"{float(p[key]):g}"]
+            mask = p.get("temporal_align_mask")
+            if mask and mask.get("path"):
+                spec = mask["path"]
+                if p.get("temporal_align_mask_invert"):
+                    spec += ":invert"
+                if p.get("temporal_align_mask_grow") is not None:
+                    spec += f":grow={int(p['temporal_align_mask_grow'])}"
+                if p.get("temporal_align_mask_feather") is not None:
+                    spec += f":feather={int(p['temporal_align_mask_feather'])}"
+                cmd += ["--temporal-align-mask", spec]
+    cmd += ["--vram-budget", VRAM_BUDGET, "--preview", "off"]
+    if RAM_BUDGET:
+        cmd += ["--ram-budget", RAM_BUDGET]
+    cmd += ["--out", str(out_path)]
     return cmd
 
 
@@ -618,7 +721,10 @@ def build_create_cmd(job, out_path):
         cmd += ["--no-module-triggers"]
     cmd += ["--silent"] if p.get("silent") else []
     cmd += ["--phone"] if p.get("phone") else []
-    return cmd + ["--vram-budget", VRAM_BUDGET, "--out", str(out_path)]
+    cmd += ["--vram-budget", VRAM_BUDGET]
+    if RAM_BUDGET:
+        cmd += ["--ram-budget", RAM_BUDGET]
+    return cmd + ["--out", str(out_path)]
 
 
 def build_image_cmd(job, out_path):
@@ -626,6 +732,8 @@ def build_image_cmd(job, out_path):
     cmd = [TELA_IMAGE, "--recipe", p.get("preset") or "auto", "--look", p.get("look") or "auto", "--aspect", p.get("aspect") or "auto",
            "--quality", p.get("quality") or "hd", "--expand", "auto" if p.get("expand", True) else "off",
            "--seed", str(int(p.get("seed", 1489))), "--vram-budget", VRAM_BUDGET, "--out", str(out_path)]
+    if RAM_BUDGET:
+        cmd += ["--ram-budget", RAM_BUDGET]
     if p.get("size"):
         cmd += ["--size", p["size"]]
     if p.get("prompt"):
@@ -1466,6 +1574,7 @@ def create_job(body, extra=None):
         # Without the Motion Transfer LoRA the result may not follow the video at all; never pick that silently.
         raise BadRequest("动作迁移模型还没下载：python3 download_models.py best --yes（旧的骨架方案经常不跟动作，"
                                   "确实要用就在高级设置里勾选「使用旧方案」）")
+    temporal = parse_temporal_align(body, mode, engine, preset)
     sequential_swap = bool(body.get("sequential_swap", len(photos) > 1))
     modules, module_triggers = parse_modules(body)
     p = {
@@ -1476,6 +1585,7 @@ def create_job(body, extra=None):
         "module_triggers": module_triggers,
         "mode_ref": mode_ref, "background_desc": background_desc, "face_fix": face_fix,
         "sequential_swap": sequential_swap, "upscale": upscale, "face_pick": face_pick, "engine": engine,
+        **temporal,
     }
     return enqueue_job({**p, **(extra or {})})
 
@@ -1625,6 +1735,9 @@ def job_summary(job):
         bits.append(f"尺寸: {p['size']}")
     if p.get("frames"):
         bits.append(f"帧数: {p['frames']}")
+    if p.get("temporal_align") in ("clock", "redistribute"):
+        ta_label = {"redistribute": "注意力重分配", "clock": "时钟对齐"}[p["temporal_align"]]
+        bits.append(f"时间对齐: {ta_label}" + ("（带遮罩）" if p.get("temporal_align_mask") else ""))
     if p.get("mode") == "motion" and p.get("face_fix", True) and job_engine(p) == "pose":
         bits.append("人脸精修")
     if p.get("mode") == "swap" and len(p.get("photos", [])) > 1 and p.get("sequential_swap", True) and job_engine(p) == "ref2va":

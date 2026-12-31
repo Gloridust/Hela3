@@ -4,7 +4,7 @@ Hela3 仓库本身（脚本、WebUI 封装、模型清单、安装/下载器）�
 
 | 组件 | 来源 | 许可证 / 备注 |
 |---|---|---|
-| Tela 引擎 v0.5.26 | https://github.com/sfumato-ai/tela | BUSL-1.1：年收入、累计融资、年度预算任一达到 100 万美元要买商业授权；安装时从官方 GitHub Release 下载 |
+| Tela 引擎 v0.6.3+hela3.1（本仓库 fork，上游 [sfumato-ai/tela](https://github.com/sfumato-ai/tela) v0.6.3 + PR #585 temporal-align） | https://github.com/Gloridust/tela | BUSL-1.1：年收入、累计融资、年度预算任一达到 100 万美元要买商业授权；安装时从 fork 的 GitHub Release 下载；上游其他版本仍从官方 Release 下载 |
 | MiniMax-H3 / MiniMax-H3-Image | https://huggingface.co/sfumato-ai/MiniMax-H3-INT4 、https://huggingface.co/Comfy-Org/MiniMax-H3 | MiniMax-H3 Community License + MiniMax-H3-Image License；Qwen3-VL 部分 Apache-2.0 |
 | Qwen3-VL 32B 文本编码器 | `sfumato-ai/MiniMax-H3-INT4` / `Comfy-Org/MiniMax-H3` | Qwen3-VL Apache-2.0 + MiniMax-H3 条款 |
 | Ostris H3 Image VAE | https://huggingface.co/ostris/ostris_h3_image_vae | license=other，见仓库 README |

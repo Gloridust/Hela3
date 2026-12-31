@@ -21,8 +21,8 @@ ComfyUI 工作流、自写节点、预设、服务模板也都在仓库里，见
 
 | 组件 | 大小 | 链接 |
 |---|---:|---|
-| Tela v0.5.26（cu128） | 638 MB | [tela-linux-x86_64-cu128.tar.gz](https://github.com/sfumato-ai/tela/releases/download/v0.5.26/tela-linux-x86_64-cu128.tar.gz) |
-| Tela v0.5.26（cu134） | 504 MB | [tela-linux-x86_64-cu134.tar.gz](https://github.com/sfumato-ai/tela/releases/download/v0.5.26/tela-linux-x86_64-cu134.tar.gz) |
+| Tela v0.6.3+hela3.1（cu128） | 641 MB | [tela-linux-x86_64-cu128.tar.gz](https://github.com/Gloridust/tela/releases/download/v0.6.3%2Bhela3.1/tela-linux-x86_64-cu128.tar.gz) |
+| Tela v0.6.3+hela3.1（cu134） | 506 MB | [tela-linux-x86_64-cu134.tar.gz](https://github.com/Gloridust/tela/releases/download/v0.6.3%2Bhela3.1/tela-linux-x86_64-cu134.tar.gz) |
 | 扩写提示词的语言模型 `ornith-1.5:9b` | 6.6 GB | [Ollama](https://ollama.com/library/ornith-1.5)，`ollama pull ornith-1.5:9b` |
 | ComfyUI（只有 ComfyUI 工作流需要） | – | [426f5eea52](https://github.com/comfyanonymous/ComfyUI/tree/426f5eea52a7ece1dd599fff4cb6cd1f352ddd24) |
 | ComfyUI 节点 ComfyUI-VideoHelperSuite | – | [4d907bee61](https://github.com/Kosinkadink/ComfyUI-VideoHelperSuite/tree/4d907bee61e92c2e65af3bd6383a4e4d356126d1) |

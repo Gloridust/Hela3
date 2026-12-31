@@ -103,13 +103,14 @@ autodl/hela3-autodl rollback 1a2b3c4d
 
 ## 4. 5090 配置档
 
-Tela v0.5.26 的发布包自带 `sm_120`（5090）内核。它有两个版本，`setup` 按驱动自动选：驱动支持 CUDA 13.0 以上（R580+）用 `cu134`，12.8 以上（R570+）用 `cu128`。无卡模式下 `nvidia-smi` 不能运行，改看内核驱动的版本号。
+Tela v0.6.3+hela3.1 的发布包自带 `sm_86;sm_89;sm_120` 内核（含 5090 的 `sm_120`）。它有两个版本，`setup` 按驱动自动选：驱动支持 CUDA 13.0 以上（R580+）用 `cu134`，12.8 以上（R570+）用 `cu128`。无卡模式下 `nvidia-smi` 不能运行，改看内核驱动的版本号。
 
 显存预算、底模精度、默认尺寸和旧方案的单段长度由 `scripts/hw_profile.py` 按显卡自动选（README 5.1），换成别的卡不用改配置；`status` 会显示选了什么。配置档只剩模型清单和不启动 `tela serve`。
 
 | 项目 | 3060 | 5090 | 依据 |
 |---|---|---|---|
 | 显存预算 | `6gb` | `auto` | 32 GB 不用边算边换 |
+| 主机内存预算 | `16gb` | 自动 | 30 GB 主机把 `--ram-budget` 限到 16 GB，解码检查少留系统余量；48 GB 以上保持自动 |
 | 视频主模型 | INT8（下载 `best` 组后） | INT8 | 画质基准，在 Blackwell 上也比 W4A8 快；少下 23.5 GB |
 | 文本编码器 | INT4 | INT4 | 官方测得和 INT8 的余弦相似度 0.9999 |
 | 默认分辨率 | 0.92mp | 0.92mp | 默认对齐；想更快可设 `HELA3_DEFAULT_SIZE=0.70mp`（或选 0.50mp + 2 倍超分） |
@@ -117,7 +118,7 @@ Tela v0.5.26 的发布包自带 `sm_120`（5090）内核。它有两个版本，
 | 旧动作迁移的单段长度 | 39 帧 | 73 帧 | 只影响旧的骨架方案 |
 | `tela serve` | 常驻 | 不启动 | WebUI 任务各自启动引擎，常驻只会占显存 |
 
-依据来自 Tela 的 [README](https://github.com/sfumato-ai/tela) 和 [v0.5.26 发布说明](https://github.com/sfumato-ai/tela/releases/tag/v0.5.26)。官方给的 5090 成绩是 73 帧、736×416、8 步：INT8 16.1 秒，NVFP4 13.0 秒。
+依据来自 Tela 的 [README](https://github.com/sfumato-ai/tela) 和本仓库 fork 的 [v0.6.3+hela3.1 发布说明](https://github.com/Gloridust/tela/releases/tag/v0.6.3%2Bhela3.1)。官方给的 5090 成绩是 73 帧、736×416、8 步：INT8 16.1 秒，NVFP4 13.0 秒。
 
 改单项设置：在服务器的 `config/local.env` 里写，例如 `export HELA3_MOTION_MAX_FRAMES=141`，再执行 `restart`。这个值必须是 5+17k（39、73、124、141……）。
 
@@ -148,7 +149,7 @@ Tela v0.5.26 的发布包自带 `sm_120`（5090）内核。它有两个版本，
   想要快一些、能接受画质下降，用 INT8 加 `--tela-arg=--quant --tela-arg=attn=fp4`。换底模用 `--base-model 文件名`，文件名里有 `bf16` 或 `nvfp4` 会自动用对应的精度。
 - 这台机器入网上限约 8 MB/s，61 GB 模型至少要 2 小时多；带宽占满时 SSH 会超时，下载时留一点余量。
 
-**实测数据**（2026-12-28，这台 RTX 5090 32 GB，驱动 595.71.05，Tela 0.5.26 cu134，INT8 主模型）。耗时是整条命令从开始到出文件的时间，含加载模型；显存是 `nvidia-smi` 看到的整卡峰值，总量 31.8 GiB。除特别注明外都是 124 帧（5.2 秒）、默认 0.70mp 再用 RelayVSR 放大 2 倍，每组素材跑一次：
+**实测数据**（2026-12-28，这台 RTX 5090 32 GB，驱动 595.71.05，当时用的 Tela 0.5.26 cu134，INT8 主模型）。耗时是整条命令从开始到出文件的时间，含加载模型；显存是 `nvidia-smi` 看到的整卡峰值，总量 31.8 GiB。除特别注明外都是 124 帧（5.2 秒）、默认 0.70mp 再用 RelayVSR 放大 2 倍，每组素材跑一次：
 
 | 任务 | 成片 | 耗时 | 峰值显存 |
 |---|---|---:|---:|
@@ -180,7 +181,7 @@ Tela v0.5.26 的发布包自带 `sm_120`（5090）内核。它有两个版本，
 
 **没有采用的**：BF16 和 NVFP4，原因见上面的精度对比。它们不在 `manifest.json` 里。
 
-**试用新版 Tela**：默认用仓库固定的 v0.5.26。v0.6.0 改了 ControlNet 的显存管理，想只在服务器上试，在 `config/local.env` 里加 `export HELA3_TELA_VERSION=0.6.0`，再执行 `setup`；删掉这行再执行一次就退回。本机不受影响。
+**换 Tela 版本**：默认用仓库固定的 v0.6.3+hela3.1（`Gloridust/tela` fork，合并了 temporal-align）。想只在服务器上试上游别的版本，在 `config/local.env` 里加 `export HELA3_TELA_VERSION=0.6.0`，再执行 `setup`；非 `+hela3` 的版本会从上游 `sfumato-ai/tela` 下载；删掉这行再执行一次就退回。本机不受影响。
 
 ## 5. 计费规则
 

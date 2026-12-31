@@ -2,7 +2,7 @@
 
 > **这是早期的实验笔记，里面的参数大多不是现在的默认值。** 最终流程和参数看 [production.md](production.md)。
 
-Tela（`sfumato-ai/tela`）v0.5.26，已装到 `~/.local/bin/tela`。它用 W4A8/INT4 权重 + NVMe 流式换页，把 H3 压到 12 GB 显卡上跑。
+Tela（上游 `sfumato-ai/tela`，Hela3 使用 fork `Gloridust/tela` **v0.6.3+hela3.1**，含 temporal-align）已装到 `~/.local/bin/tela`。它用 W4A8/INT4 权重 + NVMe 流式换页，把 H3 压到 12 GB 显卡上跑。
 
 - **常驻 HTTP 服务**：`tela serve`，`systemd --user` 单元 `tela-serve.service`，监听 `127.0.0.1:8770`（`--start-free`，空闲 300 秒自动卸载显存）。
 - **图形化面板**：本地 WebUI `http://127.0.0.1:8771`，`systemd --user` 单元 `tela-webui.service`；应用菜单里搜「Tela H3 视频工作台」。两个 Tab：**视频生成**（角色迁移/换人、人物换装、背景替换、两阶段锁脸、手机质感、Sentinel7/h3 扩展 LoRA 按需下载）与 **图片生成 · MiniMax-H3-Image**（文生图、角色写真/迁移、人物换装、背景替换、自由多图）。共享任务队列/进度/预览下载。
@@ -12,7 +12,7 @@ Tela（`sfumato-ai/tela`）v0.5.26，已装到 `~/.local/bin/tela`。它用 W4A8
 ## 1. 目录与已装模型
 
 ```
-~/.local/bin/tela                           # 引擎二进制（版本 0.5.26）
+~/.local/bin/tela                           # 引擎二进制（版本 0.6.3+hela3.1）
 ~/.local/presets/{default,anyflow2-ref2va,anyflow2-t2va,viggle-remake}.txt, recipes.json
 ~/.tela/models/
   diffusion_models/
@@ -46,7 +46,7 @@ Tela（`sfumato-ai/tela`）v0.5.26，已装到 `~/.local/bin/tela`。它用 W4A8
 export TELA_OUTPUT_DIR="$HOME/tela-output"
 ```
 
-加 `--vram-budget 6gb` 给别的桌面程序（浏览器、SenseVoice 等常占 4 GB 左右显存）留余量；想更保守可用 `4gb`。`--ram-budget` 不设时自动用空闲内存；`~/.cache/tela` 是缓存和 spill 目录，可随时删。
+加 `--vram-budget 6gb` 给别的桌面程序（浏览器、SenseVoice 等常占 4 GB 左右显存）留余量；想更保守可用 `4gb`。`--ram-budget` 未设时按主机内存自动选（30 GB 主机给 `16gb`，16 GB 给 `12gb`，48 GB 及以上交给 Tela 自动），可用 `HELA3_RAM_BUDGET` 覆盖；`~/.cache/tela` 是缓存和 spill 目录，可随时删。
 
 本仓库配套脚本（都在 `~/.local/bin/` 有软链）：
 

@@ -14,15 +14,15 @@ from unittest import mock
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(REPO / "scripts"), str(REPO / "autodl/remote")]
-PROFILE_KEYS = ("HELA3_VRAM_BUDGET", "HELA3_VIDEO_DIT", "HELA3_MOTION_MAX_FRAMES", "HELA3_DEFAULT_SIZE", "HELA3_SERVE")
+PROFILE_KEYS = ("HELA3_VRAM_BUDGET", "HELA3_RAM_BUDGET", "HELA3_VIDEO_DIT", "HELA3_MOTION_MAX_FRAMES", "HELA3_DEFAULT_SIZE", "HELA3_SERVE")
 
 
 def load(name, **env):
     """Import a script as if on an RTX 3060 without models, unless the test says otherwise."""
     clean = {k: v for k, v in os.environ.items() if k not in PROFILE_KEYS}
-    with mock.patch.dict(os.environ, {**clean, "TELA_MODELS": "/nonexistent", **env}, clear=True):
+    with mock.patch.dict(os.environ, {**clean, "TELA_MODELS": "/nonexistent", "HELA3_RAM_BUDGET": "16gb", **env}, clear=True):
         hw = importlib.import_module("hw_profile")
-        with mock.patch.object(hw, "gpu", lambda: card(12, True)):
+        with mock.patch.object(hw, "gpu", lambda: card(12, True)), mock.patch.object(hw, "host_ram_gib", lambda: 30.6875):
             sys.modules.pop(name, None)
             return importlib.import_module(name)
 
@@ -36,6 +36,7 @@ class MotionProfile(unittest.TestCase):
         m = load("tela_motion", HELA3_VIDEO_DIT="int4")
         self.assertEqual((m.DEFAULT_VRAM_BUDGET, m.CKPT_VIDEO, m.QUANT_VIDEO, m.MOTION_MAX_FRAMES),
                          ("6gb", m.CKPT_INT4, "dit=w4a8", 39))
+        self.assertEqual(m.DEFAULT_RAM_BUDGET, "16gb")
         self.assertEqual(m.motion_chunk_spans(39), [(0, 39)])
         self.assertEqual(m.motion_chunk_spans(56), [(0, 39), (34, 22)])
         self.assertEqual(m.motion_chunk_spans(73), [(0, 39), (34, 39)])
@@ -86,6 +87,19 @@ class HardwareProfile(unittest.TestCase):
             self.assertEqual((hw.vram_budget(c), hw.motion_max_frames(c)), (budget, frames), c)
         self.assertEqual((hw.vram_budget(None), hw.motion_max_frames(None)), ("6gb", 39))
         self.assertEqual(hw.settings("/nonexistent")["default_size"], "0.92mp")
+        self.assertEqual(hw.ram_budget(8), "8gb")
+        self.assertEqual(hw.ram_budget(16), "12gb")
+        self.assertEqual(hw.ram_budget(30.6875), "16gb")
+        self.assertEqual(hw.ram_budget(48), "")
+        with mock.patch.object(hw, "host_ram_gib", lambda: 30.6875):
+            with mock.patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("HELA3_RAM_BUDGET", None)
+                self.assertEqual(hw.settings("/nonexistent")["ram_budget"], "16gb")
+        with mock.patch.dict(os.environ, {"HELA3_RAM_BUDGET": "auto"}):
+            self.assertEqual(hw.settings("/nonexistent")["ram_budget"], "auto")
+            self.assertEqual(hw.describe("/nonexistent").count("内存预算"), 0)
+        with mock.patch.dict(os.environ, {"HELA3_RAM_BUDGET": "16gb"}):
+            self.assertIn("内存预算 16gb", hw.describe("/nonexistent"))
 
     def test_precision_follows_the_files(self):
         hw = importlib.import_module("hw_profile")
@@ -327,6 +341,9 @@ class WebuiCommand(unittest.TestCase):
                     photo = post("/api/upload?kind=photo&name=me.png", b"x")
                     video = post("/api/upload?kind=video", b"x")
                     body = {"photos": [{"upload_id": photo["id"]}], "video_upload_id": video["id"], **body}
+                    if body.pop("_mask", False):
+                        ta_mask = post("/api/upload?kind=photo&name=mask.png", b"x")
+                        body["temporal_align_mask_upload_id"] = ta_mask["id"]
                     body["refs"] = [photo["id"]] * body.pop("n_refs", 0)
                     post("/api/jobs", json.dumps(body).encode())
                 finally:
@@ -416,6 +433,113 @@ class WebuiCommand(unittest.TestCase):
         cmd = self.cmd(engine="classic")
         self.assertEqual(cmd[cmd.index("--swap-engine") + 1], "ref2va")
 
+    def test_temporal_align_command(self):
+        self.assertNotIn("--temporal-align", self.cmd())
+        cmd = self.cmd(temporal_align="redistribute", temporal_align_mass=0.7, temporal_align_window=0.3,
+                       temporal_align_mask={"path": "m.png"}, temporal_align_mask_feather=4,
+                       temporal_align_mask_invert=True)
+        self.assertEqual(cmd[cmd.index("--temporal-align") + 1], "redistribute")
+        self.assertEqual(cmd[cmd.index("--temporal-align-mass") + 1], "0.7")
+        self.assertEqual(cmd[cmd.index("--temporal-align-window") + 1], "0.3")
+        self.assertEqual(cmd[cmd.index("--temporal-align-mask") + 1], "m.png:invert:feather=4")
+        clock = self.cmd(temporal_align="clock")
+        self.assertEqual(clock[clock.index("--temporal-align") + 1], "clock")
+        self.assertNotIn("--temporal-align-mask", clock)
+
+    def test_temporal_align_api(self):
+        import urllib.error
+        p = self.submit({"mode": "motion", "temporal_align": "redistribute", "temporal_align_mass": 0.7,
+                         "temporal_align_strength": 2, "temporal_align_window": 0.3})
+        self.assertEqual((p["temporal_align"], p["temporal_align_mass"], p["temporal_align_strength"],
+                          p["temporal_align_window"], p["temporal_align_mask"]),
+                         ("redistribute", 0.7, 2.0, 0.3, None))
+        self.assertIn("时间对齐", load("webui").job_summary({"params": p}))
+        masked = self.submit({"mode": "swap", "temporal_align": "redistribute", "temporal_align_inside_mass": 0.3,
+                              "temporal_align_mask_upload_id": None, "_mask": True, "temporal_align_mask_grow": 6})
+        self.assertTrue(masked["temporal_align_mask"]["path"].endswith("mask.png"))
+        self.assertEqual((masked["temporal_align_mask_grow"], masked["temporal_align_mask_feather"]), (6, None))
+        clock = self.submit({"mode": "swap", "temporal_align": "clock"})
+        self.assertEqual(clock["temporal_align"], "clock")
+        for bad in ({"mode": "motion", "temporal_align": "redistribute", "temporal_align_inside_mass": 0.3},
+                    {"mode": "motion", "temporal_align": "clock", "temporal_align_mass": 0.5},
+                    {"mode": "motion", "temporal_align": "redistribute", "temporal_align_mass": 5},
+                    {"mode": "face", "temporal_align": "redistribute"},
+                    {"mode": "face", "temporal_align": "clock"},
+                    {"mode": "motion", "engine": "classic", "temporal_align": "redistribute"}):
+            with self.assertRaises(urllib.error.HTTPError, msg=bad) as e:
+                self.submit(bad)
+            self.assertEqual(e.exception.code, 400)
+            e.exception.close()
+        page = (REPO / "scripts/webui.html").read_text(encoding="utf-8")
+        for needle in ('id="temporalAlign"', 'id="taMass"', 'id="taMaskInput"', 'temporal_align_inside_mass',
+                       'function temporalPayload()', '...temporalPayload()'):
+            self.assertIn(needle, page)
+
+
+class TemporalAlign(unittest.TestCase):
+    def test_spec_validation(self):
+        m = load("tela_motion")
+        ns = types.SimpleNamespace
+        base = ns(temporal_align="off", temporal_align_mask=None, temporal_align_mass=None,
+                  temporal_align_strength=None, temporal_align_cap=None, temporal_align_window=None,
+                  temporal_align_inside_mass=None)
+        self.assertEqual(m.temporal_align_spec(base), (None, None))
+        clock = ns(**{**vars(base), "temporal_align": "clock"})
+        self.assertEqual(m.temporal_align_spec(clock), ("clock", None))
+        for bad in (ns(**{**vars(base), "temporal_align": "off", "temporal_align_mass": 0.5}),
+                    ns(**{**vars(base), "temporal_align": "clock", "temporal_align_mass": 0.5}),
+                    ns(**{**vars(base), "temporal_align": "redistribute", "temporal_align_inside_mass": 0.3}),
+                    ns(**{**vars(base), "temporal_align": "redistribute", "temporal_align_mass": 4.5}),
+                    ns(**{**vars(base), "temporal_align": "redistribute", "temporal_align_strength": float("nan")})):
+            with self.assertRaises(SystemExit, msg=str(vars(bad))):
+                m.temporal_align_spec(bad)
+        with tempfile.TemporaryDirectory() as d:
+            mask = Path(d) / "mask.png"
+            mask.write_bytes(b"x")
+            full = ns(temporal_align="redistribute", temporal_align_mask=f"{mask}:invert:grow=4:feather=8",
+                      temporal_align_mass=0.8, temporal_align_strength=2, temporal_align_cap=10,
+                      temporal_align_window=0.2, temporal_align_inside_mass=0.35)
+            spec, mask_arg = m.temporal_align_spec(full)
+            self.assertEqual(spec, "redistribute:mass=0.8:strength=2:cap=10:window=0.2:inside-mass=0.35")
+            self.assertEqual(mask_arg, f"{mask.resolve()}:invert:grow=4:feather=8")
+            with self.assertRaises(SystemExit):
+                m.temporal_align_spec(ns(**{**vars(base), "temporal_align": "redistribute",
+                                             "temporal_align_mask": f"{Path(d) / 'nope.png'}"}))
+            with self.assertRaises(SystemExit):
+                m.temporal_align_spec(ns(**{**vars(base), "temporal_align": "redistribute",
+                                             "temporal_align_mask": f"{mask}:bad=1"}))
+
+    def test_cli_dry_run_passes_flags(self):
+        with tempfile.TemporaryDirectory() as d:
+            clip, photo, mask = f"{d}/v.mp4", f"{d}/p.png", f"{d}/m.png"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=128x224:r=24:d=0.4",
+                            "-pix_fmt", "yuv420p", "-frames:v", "9", clip], check=True)
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=red:s=64x64",
+                            "-frames:v", "1", photo], check=True)
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=white:s=64x64",
+                            "-frames:v", "1", mask], check=True)
+            env = {**os.environ, "TELA_MODELS": "/nonexistent"}
+            base = [sys.executable, str(REPO / "scripts/tela_motion.py"), "--mode", "swap", "--swap-engine", "ref2va",
+                    "--photo", photo, "--video", clip, "--frames", "5", "--size", "0.5mp", "--dry-run", "--out", f"{d}/o.mp4"]
+            done = subprocess.run([*base, "--temporal-align", "redistribute", "--temporal-align-mass", "0.7",
+                                   "--temporal-align-inside-mass", "0.35", "--temporal-align-mask", f"{mask}:feather=4"],
+                                  capture_output=True, text=True, env=env)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertIn("--temporal-align redistribute:mass=0.7:inside-mass=0.35", done.stdout)
+            self.assertIn(f"--temporal-align-mask {Path(mask).resolve()}:feather=4", done.stdout)
+            refused = subprocess.run([sys.executable, str(REPO / "scripts/tela_motion.py"), "--mode", "motion",
+                                      "--motion-engine", "pose", "--photo", photo, "--video", clip, "--frames", "5",
+                                      "--temporal-align", "redistribute", "--dry-run", "--out", f"{d}/o.mp4"],
+                                     capture_output=True, text=True, env=env)
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn("--temporal-align only supports", refused.stderr)
+            viggle = subprocess.run([sys.executable, str(REPO / "scripts/tela_motion.py"), "--mode", "swap",
+                                     "--swap-engine", "viggle", "--photo", photo, "--video", clip, "--frames", "5",
+                                     "--temporal-align", "redistribute", "--dry-run", "--out", f"{d}/o.mp4"],
+                                    capture_output=True, text=True, env=env)
+            self.assertNotEqual(viggle.returncode, 0)
+            self.assertIn("--temporal-align only supports", viggle.stderr)
+
 
 class Create(unittest.TestCase):
     """Pictures and videos made from a sentence and reference pictures."""
@@ -443,8 +567,13 @@ class Create(unittest.TestCase):
         base = {"prompt": "-x y", "aspect": "3:4", "look": "auto", "seed": 1, "expand": True}
         cmd = webui.build_create_cmd({"params": {**base, "mode": "r2v", "photos": [{"path": "a.png"}] * 2, "seconds": 5.0, "upscale": ""}}, "o.mp4")
         self.assertEqual((cmd.count("--image"), cmd[cmd.index("--upscale") + 1], cmd[cmd.index("--seconds") + 1]), (2, "none", "5"))
+        self.assertEqual(cmd[cmd.index("--ram-budget") + 1], "16gb")
         cmd = webui.build_image_cmd({"params": {**base, "preset": "outfit", "refs": [{"path": "a.png"}] * 2}}, "o.png")
         self.assertEqual((cmd.count("--ref"), cmd[cmd.index("--quality") + 1]), (2, "hd"))
+        self.assertEqual(cmd[cmd.index("--ram-budget") + 1], "16gb")
+        auto = load("webui", HELA3_RAM_BUDGET="auto").build_motion_cmd(
+            {"params": {"mode": "motion", "photos": [{"path": "p.png"}], "video": {"path": "v.mp4"}}}, "o.mp4")
+        self.assertEqual(auto[auto.index("--ram-budget") + 1], "auto")
 
     def test_create_modes_take_modules_and_show_them(self):
         webui = load("webui")

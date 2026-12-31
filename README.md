@@ -1,10 +1,11 @@
 # Hela3 — Tela MiniMax-H3 本地视频 / 图片工作台整合包
 
-Hela3 把本机跑 **Tela MiniMax-H3**（`sfumato-ai/tela` v0.5.26）所需的自研脚本、WebUI、遮罩工具、预设、systemd 服务模板和**模型清单 / 一键下载器**收拢到一个仓库里；以后都维护这个仓库。
+Hela3 把本机跑 **Tela MiniMax-H3**（本仓库维护的 fork `Gloridust/tela` **v0.6.3+hela3.1**，已合并上游 PR #585 的 temporal-align 时间对齐）所需的自研脚本、WebUI、遮罩工具、预设、systemd 服务模板和**模型清单 / 一键下载器**收拢到一个仓库里；以后都维护这个仓库。
 
 - **从零生成**：写一句中文，或者再给几张参考图（人物、服装、物品、场景），生成图片或带声音的视频。提示词会自动扩写。
 - **基于视频的三条线路**：**动作迁移**（保留照片的人物、服装和场景，只借用视频的动作与原声）、**角色替换**（保留视频的场景、构图、动作和原声，把人物换成照片里的人，支持多人）、**换脸**（只改面部，头发、身体、衣服和背景都取自原视频）。三条线路都可以再做 2 倍超分，也可以单独放大一段视频。
 - 图片：文字生图 / 参考图生图 / 换装 / 换背景 / 人物写真，默认约 1600 万像素。做好的图可以直接拿去「图片生成」视频或动作迁移。
+- **时间对齐（新，默认关）**：动作迁移和角色替换可在高级设置里开启 Tela 0.6.3+ 的 `--temporal-align`（`redistribute` 或 `clock`，`redistribute` 支持 `mass/strength/cap/window/inside-mass` 调参和图片/视频主体遮罩的 `invert/grow/feather`），让参考视频的动作、口型和生成画面在时间上更对齐。默认 `off`，不改现有默认参数和速度。
 - 进阶/旧版：视频两段锁脸、人物换装、背景替换仍保留在 `tela-motion` CLI 里；WebUI 展示从零生成、三条主线路和视频超分。WebUI 不展示 Sentinel7/h3 扩展包列表，只提供一个「成人向模块（一键启用）」开关；除只放大现有画面的视频超分外，所有视频模式（从零生成、换脸、动作迁移、角色替换）都支持叠加。
 - 目标机器：Linux x86_64 + NVIDIA GPU，按显卡自动选参数（见 5.1），同一时间只跑一个 GPU 任务。
 - **大模型不进 git**：仓库只带小脚本与 ~34 MB 的 MediaPipe 小模型；视频/图片大模型通过 `download_models.py` 一键下载，支持断点续传、SHA-256 校验、`HF_ENDPOINT` 镜像、分组下载。
@@ -72,7 +73,7 @@ python3 download_models.py --list                 # 查看分组、模型 id、�
 | `v2` | 新方案的 LoRA：Motion Transfer v2.0 + Head Swap（需要 INT8 底模，不在 `all` 里） | 0.7 GB |
 | `upscale` | 2 倍超分：RelayVSR + SeedVR2 3B（不在 `all` 里） | 9.3 GB |
 | `all` | 以上全部（含动作迁移）+ Tela 引擎（已装则跳过） | ~99 GB |
-| `engine` | Tela v0.5.26 可执行文件（官方 GitHub release；按驱动自动选 cu134/cu128，SHA-256 校验） | ~0.5–0.6 GB |
+| `engine` | Tela v0.6.3+hela3.1 可执行文件（`Gloridust/tela` fork release，含 temporal-align；按驱动自动选 cu134/cu128，SHA-256 校验） | ~0.5–0.7 GB |
 
 常用命令：
 
@@ -195,6 +196,7 @@ tela-motion --mode swap --photo person.png --video dance.mp4 --two-pass --out ~/
 - `--preset pika|pika8|anyflow`、`--sampler/--steps/--knots`、`--size 0.92mp`、`--frames N`、`--seed`、`--prompt/--prompt-file`（默认作为完整提示词**整段替换**内置模板；要作为附加修改叠加到模板上写 `--merge-prompt`；旧的 `--replace-prompt` 仍兼容且等同于默认行为）。
 - `--phone`：额外输出 1080p 手机感版本。
 - `--face-fix`（仅 `motion`）：动作迁移成片后再跑一遍 Tela `--facefix` 裁剪重绘（OpenCV 自动生成逐帧人脸遮罩，跳过首帧保留原图；INT4 Ref2VA + `--denoise 0.80`，强调保留参考图身份/眼镜并保持成片表情口型），明显改善默认分辨率下全身小脸的五官糊/嘴部变形，约多花 1–2 分钟（73 帧实测约 2 分钟）；`--face-fix-denoise` 可调（默认 0.80）。
+- `--temporal-align off|clock|redistribute`（默认 `off`）：Tela temporal attention alignment。`redistribute` 对动作迁移 `ref/ref-v2` 和角色替换 `ref2va/mt2` 有效，通常更贴参考视频的动作/口型，也会更慢（关闭部分加速缓存）；可用 `--temporal-align-mass/--temporal-align-strength/--temporal-align-cap/--temporal-align-window/--temporal-align-inside-mass` 调参（留空用 Tela 默认 0.8 / 2 / 10 / 0.2 / 0.35），用 `--temporal-align-mask path[:invert|:grow=N|:feather=N]` 传主体遮罩（图片或视频，`inside-mass` 需要遮罩）。`clock` 只改参考视频时间轴，适合原生模型或按 clock 训练的 LoRA，不建议配普通 Pika / Motion Transfer LoRA。旧骨架方案、换脸、两段锁脸、换装/背景替换、超分、从零生成都不支持。
 - `--module <id[:权重[:scope]]>`：叠 Sentinel7 模块（见 §7）。
 - 精度说明：普通视频速度优先用 INT4 Ref2VA（w4a8）；`--two-pass --refine-mode latent` 需要 `optional` 里的 3D latent upscaler，默认的 canvas refine 不需要。
 - `--two-pass` 只支持 `swap`；`outfit/background` 不接受 `--photo`。
@@ -202,7 +204,7 @@ tela-motion --mode swap --photo person.png --video dance.mp4 --two-pass --out ~/
 - **动作迁移的参考图要选全身/半身、景别与动作视频接近的图**（实测 `colgirl.png` 全身图 + 全身舞：房间/床/窗帘、人物、衣服全程保持不变，动作跟随视频）；如果拿大头自拍特写配全身舞，图片里本来就没有完整身体和场景，模型只能自己补画看不到的部分，无法保证原背景原服装完全不变。
 - 角色替换支持人类、猫/动物、动画/装扮角色：内置提示词不再限定「人」，而是按 `--hint` 找到要替换的角色并完整换成参考图角色；`--hint` 单人也可使用（例如 `the cat on the left wearing a straw hat`），背景保持视频原场景，不会复制参考图的房间。实测 `twocats.mp4` 两只猫可分别换成两个人物。
 - 多人替换默认**所有照片一次生成**，用 `--hint` 说明每张照片替换谁；15 秒双人实测 176 秒，两个人都换对。未写 `--hint` 时 2 人默认左/右，3 人左/中/右，4 人按 #1–#4。旧方案才逐个替换（`--sequential-swap`）。
-- **WebUI 视频页**除了从零生成的三个按钮（文字生成、图片生成、参考生成；参考生成里可以再上传一段视频，按提示词改它或参考它拍新的），还有四个处理视频的按钮：**换脸**（1 张人脸照片 + 1 段视频）、**视频超分**（1 段视频）、**动作迁移**（1 张参考图 + 1 段动作视频）和**角色替换**（1–4 张角色照片 + 1 段参考视频，支持猫等非人角色；单人也可填位置/替换对象）；默认「真人实拍 · 手机质感」（`--look real` + `--phone` 1080×1920），输出 `0.92mp`（可选 `0.70mp` / `0.50mp`）；时长默认值见 3.2 开头；预设、精确帧数和种子在高级设置里；「成人向模块（一键启用）」在提交按钮上方，从零生成、换脸、动作迁移、角色替换都能勾选（视频超分只放大现有画面，不能叠加）。
+- **WebUI 视频页**除了从零生成的三个按钮（文字生成、图片生成、参考生成；参考生成里可以再上传一段视频，按提示词改它或参考它拍新的），还有四个处理视频的按钮：**换脸**（1 张人脸照片 + 1 段视频）、**视频超分**（1 段视频）、**动作迁移**（1 张参考图 + 1 段动作视频）和**角色替换**（1–4 张角色照片 + 1 段参考视频，支持猫等非人角色；单人也可填位置/替换对象）；默认「真人实拍 · 手机质感」（`--look real` + `--phone` 1080×1920），输出 `0.92mp`（可选 `0.70mp` / `0.50mp`）；时长默认值见 3.2 开头；预设、精确帧数和种子在高级设置里；动作迁移（非旧方案）和角色替换的高级设置里还有「时间对齐」：默认关闭，可选 `redistribute`（可调 5 个参数、上传主体遮罩并设 invert/grow/feather）或 `clock`，旧方案/换脸/超分/从零生成会自动隐藏；「成人向模块（一键启用）」在提交按钮上方，从零生成、换脸、动作迁移、角色替换都能勾选（视频超分只放大现有画面，不能叠加）。
 - **WebUI 完整提示词模板**：处理视频和从零生成的高级设置里都可以「载入当前内置模板」直接修改；修改后提交会作为完整提示词**替换**内置模板（动作迁移/替换类也不再自动描述照片，从零生成不再自动扩写）。不修改模板时，处理视频上方「自定义提示词」框仍按附加修改叠加（提交时带 `merge_prompt: true`）。
 
 ### 3.2.1 外部接口
@@ -241,7 +243,7 @@ curl -s "$B/api/jobs" -d "{\"kind\":\"image\",\"preset\":\"outfit\",\"refs\":[\"
 ```
 
 - 从零生成的可选字段：`aspect`、`look`、`seed`（不写固定是 1489，想每次不同就自己传）、`expand:false`（不扩写）；视频还有 `seconds`、`silent`、`phone`、`upscale`、`size`，图片还有 `quality`（`hd` / `fast`）、`size`。
-- 处理视频的可选字段：`frames`（24 帧/秒，73 约 3 秒）、`size`（`0.50mp` 更快）、`seed`、`phone`（默认多出一份手机质感版）、`face_pick`、`prompt`（默认整段替换内置模板；要叠加在模板上写 `merge_prompt: true`）；多人替换给 `photos` 每项加 `hint`。
+- 处理视频的可选字段：`frames`（24 帧/秒，73 约 3 秒）、`size`（`0.50mp` 更快）、`seed`、`phone`（默认多出一份手机质感版）、`face_pick`、`prompt`（默认整段替换内置模板；要叠加在模板上写 `merge_prompt: true`）；多人替换给 `photos` 每项加 `hint`。时间对齐默认关：`temporal_align` 写 `off` / `clock` / `redistribute`，`redistribute` 可加 `temporal_align_mass/strength/cap/window/inside_mass`；遮罩先 `POST /api/upload?kind=photo` 或 `kind=video` 上传，再传 `temporal_align_mask_upload_id` 及 `temporal_align_mask_invert/grow/feather`（`inside_mass` 需要遮罩）。
 - 要关掉默认项：`"look":"natural"`、`"phone":false`；要超分写 `"upscale":"relayvsr"`。
 - 接口没有鉴权，只监听本机；远程用 SSH 隧道（`autodl/hela3-autodl up`），不要直接暴露到公网。
 - `tela serve`（8770）是引擎原始接口，不带上面这些默认组合，外部调用请用 8771。
@@ -377,6 +379,7 @@ Hela3/
 | `HF_ENDPOINT` | `https://huggingface.co` | Hugging Face 镜像，如 `https://hf-mirror.com` |
 | `TELA_MODULE_DIR` | `~/.tela/models/loras/sentinel7` | Sentinel7 模块缓存目录 |
 | `HELA3_VRAM_BUDGET` | 自动，见 5.1 | `tela-motion` / `tela-image` / WebUI 任务的显存预算 |
+| `HELA3_RAM_BUDGET` | 自动，见 5.1 | Tela 主机内存预算（`--ram-budget`）：30 GB 主机默认 `16gb`，16 GB 默认 `12gb`，48 GB 及以上自动 |
 | `HELA3_VIDEO_DIT` | 自动，见 5.1 | 换人、换装、背景、人脸精修用的主模型精度：`int4` 或 `int8` |
 | `HELA3_MOTION_MAX_FRAMES` | 自动，见 5.1 | 旧的骨架方案单段最多帧数（5+17k），超过就分段拼接 |
 | `HELA3_LLM_URL` / `HELA3_LLM_MODEL` / `HELA3_LLM_KEY` | 空（用本机 Ollama） | 扩写提示词的语言模型，见 3.1；`HELA3_LLM=off` 关掉 |
@@ -405,7 +408,7 @@ Hela3/
 - 所有显卡默认用同一个模型、同样的步数和尺寸，成片尺寸也一样；显存小只是慢一些。73 帧动作迁移在 5090 上：6 GB 预算 56 秒，9 GB 39 秒，自动 33 秒。
 - 新方案要先下载 `best` 组。
 - 长片：引擎在小显存预算下会自己把长片分段，接缝处房间会变样，所以 362 帧（15 秒）以内总是一次做完。6 GB 预算在 5090 上实测动作迁移 10 秒 111 秒、14 秒 186 秒，显存峰值不到 5.8 GB，动作和房间全程一致；换人 14 秒 188 秒。再长的片子一次做完动作会跑偏，所以按每段最多 362 帧分段，后一段接着前一段的末尾 22 帧做：动作迁移 20 秒用 334 秒，动作和房间一致。换人超过 14 秒、任何线路超过 20 秒的分段没测过。
-- 内存：把引擎内存预算限制到 12 GB 时，6 GB 显存预算仍能跑通。
+- 内存：30 GB 主机默认给引擎 `--ram-budget 16gb`（16 GB 主机 `12gb`，48 GB 及以上自动）。Tela 按这个上限只留 1/8（30 GB 主机默认会留 3.8 GB），给系统留约 2 GB 即可让 1080p 长片的解码内存检查通过；6 GB 显存预算下 16 GB 内存上限是 Tela 官方验证过的组合。要改设 `HELA3_RAM_BUDGET`（如 `12gb`、`auto`）。
 - 旧的骨架方案一次最多跑的帧数也按显存选：39（30 GB 以下）、73（30 GB 以上）、141（44 GB 以上，没测）。
 
 ---
@@ -414,6 +417,7 @@ Hela3/
 
 - **GPU**：8 GB 以上的 NVIDIA 显卡，显存预算自动选（见 5.1）。**不要同时跑两个 GPU 任务**（CLI 或两个 WebUI 标签页也不行），会 OOM。WebUI 队列本身串行。
 - **内存**：30 GB 内存可跑；首次加载 32B 文本编码器较慢；常驻服务空闲 300 秒会卸载模型。
+- **报 `needs ... GiB host RAM, but only ... GiB headroom is available`**：Tela 在解码前检查主机内存。Hela3 已按主机内存给 `--ram-budget`（30 GB 主机 `16gb`）；仍失败可设 `HELA3_RAM_BUDGET=12gb`（或 `auto` 恢复 Tela 自动）、缩短片段、降低 `size`，或关掉浏览器等占内存的程序。
 - **磁盘**：默认组合约 70 GB（模型 61 GB、语言模型 6.6 GB、引擎和 Python 环境约 2 GB）；下载前用 `--dry-run` / `--check` 看剩余空间。`~/.tela/models` 里旧模型若与别处共享硬链接，不要随意删除原文件。
 - **动作迁移报 ComfyUI/姿态提取器不可用**：需要本机有 ComfyUI，先跑 `bash scripts/setup_comfyui_motion.sh --yes` 准备 `h3_tools` / `user/h3` / VideoHelperSuite 与 `motion` 模型；再确认 `~/bin/comfyui-h3.sh start` 或 `COMFYUI_CTL` 可用、`~/Documents/Github/ComfyUI/models/checkpoints/sdpose_wholebody_fp16.safetensors` 与 `diffusion_models/rt_detr_v4-x-hgnet_fp16.safetensors` 存在。
 - **命令找不到**：确认 `~/.local/bin` 在 `PATH`；或重新运行 `bash install.sh`。`tela` 版本用 `tela --version`。
@@ -457,4 +461,4 @@ tela-video --module <id>:0.8 ...         # 叠加到从零生成视频（t2v/i2v
 ## 9. 许可
 
 - Hela3 自研整合脚本与服务配置：MIT（见 `LICENSE`）。
-- Tela 引擎（`sfumato-ai/tela`）及 MiniMax-H3 / MiniMax-H3-Image / Qwen3-VL / 各 LoRA 权重各自遵循上游许可证，详见 `NOTICE.md` 与各 Hugging Face / GitHub 仓库页面。模型权重不随本仓库分发。
+- Tela 引擎（上游 `sfumato-ai/tela`；本仓库 fork 为 `Gloridust/tela`，仅合入 temporal-align 并由 fork Release 构建）及 MiniMax-H3 / MiniMax-H3-Image / Qwen3-VL / 各 LoRA 权重各自遵循上游许可证，详见 `NOTICE.md` 与各 Hugging Face / GitHub 仓库页面。模型权重不随本仓库分发。

@@ -223,7 +223,7 @@ def download_file(entry, dest, endpoint, token, verify_existing=False):
     return False
 
 
-def engine_installed(version="v0.5.26"):
+def engine_installed(version="v0.6.3+hela3.1"):
     tela_bin = os.environ.get("TELA_BIN")
     candidates = [Path(tela_bin)] if tela_bin else []
     candidates += [TELA_BIN_DEFAULT, Path("/usr/local/bin/tela")]

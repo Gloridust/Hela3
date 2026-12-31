@@ -144,4 +144,4 @@ curl http://127.0.0.1:8771/v1/videos -F model=hela3-swap -F prompt= -F seconds=5
 
 ## 网页自己的接口
 
-`POST /api/upload`、`POST /api/jobs`、`GET /api/jobs/{id}` 仍然可用，字段见 README 3.2.1。
+`POST /api/upload`、`POST /api/jobs`、`GET /api/jobs/{id}` 仍然可用，字段见 README 3.2.1。动作迁移 / 角色替换的时间对齐也走这里：`temporal_align`（`off`/`clock`/`redistribute`）、`temporal_align_mass/strength/cap/window/inside_mass`、遮罩上传后传 `temporal_align_mask_upload_id` 及 `temporal_align_mask_invert/grow/feather`。

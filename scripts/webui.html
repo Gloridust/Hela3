@@ -468,6 +468,62 @@
               </select>
             </div>
           </div>
+          <div id="temporalBox" style="display:none;border-top:1px dashed var(--line);margin-top:12px;padding-top:10px">
+            <div class="field">
+              <label for="temporalAlign">时间对齐（Tela temporal-align）</label>
+              <select id="temporalAlign">
+                <option value="off" selected>关闭（默认，保持现有行为）</option>
+                <option value="redistribute">注意力重分配 redistribute（推荐，动作/口型更贴参考视频）</option>
+                <option value="clock">时间时钟 clock（诊断用，不建议配 LoRA）</option>
+              </select>
+            </div>
+            <div class="muted" id="temporalHelp" style="margin-top:4px;font-size:12px"></div>
+            <div id="temporalParams" style="display:none;margin-top:8px">
+              <div class="grid2">
+                <div class="field">
+                  <label for="taMass">主体外注意力 mass（0–4）</label>
+                  <input id="taMass" type="number" min="0" max="4" step="0.05" placeholder="默认 0.8">
+                </div>
+                <div class="field">
+                  <label for="taStrength">惩罚强度 strength（0–1e6）</label>
+                  <input id="taStrength" type="number" min="0" max="1000000" step="0.1" placeholder="默认 2">
+                </div>
+                <div class="field">
+                  <label for="taCap">惩罚上限 cap（0–100）</label>
+                  <input id="taCap" type="number" min="0" max="100" step="0.5" placeholder="默认 10">
+                </div>
+                <div class="field">
+                  <label for="taWindow">时间窗口 window（秒，0–60）</label>
+                  <input id="taWindow" type="number" min="0" max="60" step="0.05" placeholder="默认 0.2">
+                </div>
+                <div class="field">
+                  <label for="taInside">遮罩内注意力 inside-mass（0–4）</label>
+                  <input id="taInsideMass" type="number" min="0" max="4" step="0.05" placeholder="默认 0.35（需遮罩）">
+                </div>
+              </div>
+              <div class="field">
+                <label>主体遮罩（可选，PNG/JPG/WebP 或 MP4 视频）</label>
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                  <button type="button" class="btn small" id="taMaskBtn">＋ 上传遮罩</button>
+                  <input id="taMaskInput" type="file" accept="image/*,video/*" hidden>
+                  <span class="muted" id="taMaskName" style="font-size:12px">未上传（白色=主体区域）</span>
+                  <button type="button" class="btn small" id="removeTaMask" style="display:none">移除</button>
+                </div>
+                <div class="grid2" style="margin-top:6px">
+                  <label class="check"><input id="taMaskInvert" type="checkbox"> 反转遮罩（invert）</label>
+                  <div class="field">
+                    <label for="taMaskGrow">遮罩外扩像素 grow</label>
+                    <input id="taMaskGrow" type="number" min="0" step="1" placeholder="留空=不扩">
+                  </div>
+                  <div class="field">
+                    <label for="taMaskFeather">遮罩羽化像素 feather</label>
+                    <input id="taMaskFeather" type="number" min="0" step="1" placeholder="留空=不羽化">
+                  </div>
+                </div>
+                <div class="muted" style="font-size:12px">inside-mass 只有上传遮罩后才生效；数值留空即使用 Tela 默认值。白色区域按 inside-mass 保留注意力，黑色区域按 mass 处理。</div>
+              </div>
+            </div>
+          </div>
           <label class="check" id="classicField" title="新方案不提取骨架，动作更准、换人更稳；旧方案仅在新方案效果不理想时备用。没有 INT8 模型的机器始终使用旧方案。"><input id="classicEngine" type="checkbox"> 使用旧方案（动作迁移走骨架，角色替换走参考视频）</label>
           <label class="check" id="seqSwapField" title="多人角色替换时按照片顺序逐个单独生成（每次只替换一个人，上一轮结果作为下一轮视频），角色与参考图的对应关系更准，也能替换猫/动物等非人角色；耗时按人数线性增加。取消勾选则所有照片一次生成（更快，但多人/非人角色容易只换到一个或混脸）。"><input id="seqSwap" type="checkbox" checked> 旧方案：多人逐个替换，耗时按人数增加</label>
           <label class="check" id="faceFixField" title="动作迁移渲染完成后再对脸部做一次高细节裁剪重绘（Tela --facefix）；约多花 1–2 分钟，可明显改善小脸/五官糊。"><input id="faceFix" type="checkbox" checked> 旧方案：人脸精修，约多 1–2 分钟</label>
@@ -601,6 +657,7 @@ const state = {
   processingTemplateLoaded: '',
   createTemplateLoaded: '',
   templateKind: null,
+  taMask: null,
 };
 
 function esc(s) {
@@ -864,6 +921,7 @@ function setMode(mode) {
   $('modeDesc').textContent = MODE_DESC[mode] || '';
   const rf = $('refineSizeField'); if (rf) rf.style.display = mode === 'two-pass' ? '' : 'none';
   showClassicOptions();
+  updateTemporalUI();
   $('classicField').style.display = mode === 'motion' || mode === 'swap' ? '' : 'none';
   $('facePickField').style.display = mode === 'face' ? '' : 'none';
   const up = $('upscale');
@@ -1045,6 +1103,10 @@ function updateSubmitHint() {
   }
   if (state.mode === 'upscale' && !$('upscale').value) blockers.push('超分模型还没下载');
   if (state.uploading) blockers.push('正在上传…');
+  if (!isCreate() && temporalSupported() && $('temporalAlign').value === 'redistribute'
+      && $('taInsideMass').value.trim() && !state.taMask) {
+    blockers.push('时间对齐 inside-mass 需要先上传主体遮罩');
+  }
   if (state.mode !== 'upscale' && state.adultChecked && state.adultModuleId && !state.selectedModules.has(state.adultModuleId)) {
     blockers.push('成人向模块下载中…');
   }
@@ -1055,6 +1117,65 @@ function updateSubmitHint() {
   const bits = blockers.concat(notes);
   $('submitHint').textContent = bits.length ? bits.join(' · ') : '提交后由本机队列顺序执行（12GB 显卡一次跑一个任务）。';
   $('submitBtn').disabled = blockers.length > 0;
+}
+
+function temporalSupported() {
+  if (isCreate()) return false;
+  if (state.mode === 'swap') return true;
+  return state.mode === 'motion' && !$('classicEngine').checked;
+}
+function renderTaMask() {
+  const m = state.taMask;
+  $('taMaskName').textContent = m ? `${m.name} · ${fmtSize(m.size || 0)}` : '未上传（白色=主体区域）';
+  $('removeTaMask').style.display = m ? '' : 'none';
+  $('taMaskBtn').textContent = m ? '更换遮罩' : '＋ 上传遮罩';
+}
+function updateTemporalUI() {
+  const supported = temporalSupported();
+  $('temporalBox').style.display = supported ? '' : 'none';
+  const ta = $('temporalAlign').value || 'off';
+  $('temporalParams').style.display = supported && ta === 'redistribute' ? '' : 'none';
+  const help = {
+    off: '默认关闭。开启后会让参考视频与生成画面的时间更对齐，可能改善动作/口型同步；默认关闭以保持现有速度和效果。',
+    redistribute: '推荐：注意力重分配 redistribute。对 Ref2VA / Motion Transfer LoRA 更稳，动作和口型更贴参考视频；会变慢（关闭部分加速缓存），长视频仍会自动分段。数值留空使用 Tela 默认值（mass 0.8 / strength 2 / cap 10 / window 0.2 / inside-mass 0.35）。',
+    clock: 'clock 只调整参考视频的时间轴，几乎不增加耗时；仅适合原生模型或按 clock 对齐训练的 LoRA，普通 Pika / Motion Transfer LoRA 不建议开启。',
+  };
+  $('temporalHelp').textContent = help[ta] || help.off;
+  renderTaMask();
+}
+async function setTaMaskFile(file) {
+  if (!file) return;
+  const isVideo = file.type.startsWith('video/') || /\.(mp4|mov|webm|m4v|mkv)$/i.test(file.name);
+  const isImage = file.type.startsWith('image/') || /\.(jpe?g|png|webp|bmp)$/i.test(file.name);
+  if (!isVideo && !isImage) { toast('遮罩请选择图片（PNG/JPG/WebP）或视频（MP4）', true); return; }
+  state.uploading++;
+  updateSubmitHint();
+  try {
+    const up = await uploadFile(file, isVideo ? 'video' : 'photo');
+    state.taMask = { id: up.id, name: up.name, size: up.size, url: up.url };
+    renderTaMask();
+    toast('遮罩已上传');
+  } catch (e) { toast(e.message, true); }
+  finally { state.uploading--; updateSubmitHint(); }
+}
+function temporalPayload() {
+  if (!temporalSupported()) return { temporal_align: 'off' };
+  const ta = $('temporalAlign').value || 'off';
+  const out = { temporal_align: ta };
+  if (ta !== 'redistribute') return out;
+  const num = (id) => { const raw = $(id).value.trim(); return raw === '' ? null : Number(raw); };
+  out.temporal_align_mass = num('taMass');
+  out.temporal_align_strength = num('taStrength');
+  out.temporal_align_cap = num('taCap');
+  out.temporal_align_window = num('taWindow');
+  out.temporal_align_inside_mass = num('taInsideMass');
+  if (state.taMask) {
+    out.temporal_align_mask_upload_id = state.taMask.id;
+    out.temporal_align_mask_invert = $('taMaskInvert').checked;
+    out.temporal_align_mask_grow = num('taMaskGrow');
+    out.temporal_align_mask_feather = num('taMaskFeather');
+  }
+  return out;
 }
 
 function createPayload() {
@@ -1106,6 +1227,7 @@ async function submitJob() {
     face_pick: $('facePick').value,
     engine: $('classicEngine').checked ? 'classic' : 'auto',
     sequential_swap: $('seqSwap').checked,
+    ...temporalPayload(),
     prompt: useTemplate ? $('promptTemplate').value.trim() : videoPrompt,
     replace_prompt: useTemplate,
     merge_prompt: !useTemplate && !!videoPrompt.trim(),
@@ -1581,7 +1703,11 @@ function showClassicOptions() {
   $('seqSwapField').style.display = old && state.mode === 'swap' ? '' : 'none';
   $('faceFixField').style.display = old && state.mode === 'motion' ? '' : 'none';
 }
-$('classicEngine').onchange = showClassicOptions;
+$('classicEngine').onchange = () => { showClassicOptions(); updateTemporalUI(); };
+$('temporalAlign').onchange = updateTemporalUI;
+$('taMaskBtn').onclick = () => $('taMaskInput').click();
+$('taMaskInput').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) setTaMaskFile(f); };
+$('removeTaMask').onclick = () => { state.taMask = null; renderTaMask(); updateSubmitHint(); };
 $('durationPreset').onchange = () => {
   const v = $('durationPreset').value;
   if (v === 'custom') {
@@ -1599,6 +1725,7 @@ $('frames').oninput = () => {
   $('advBox').open = true;
 };
 $('qualityDesc').textContent = (QUALITY_DESC[$('qualityPreset').value] || QUALITY_DESC.real_phone);
+updateTemporalUI();
 $('submitBtn').onclick = submitJob;
 $('refreshBtn').onclick = refreshJobs;
 $('freeBtn').onclick = async () => {

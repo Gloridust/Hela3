@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Install the pinned Tela engine release (sfumato-ai/tela) for Hela3.
-# Default: v0.5.26, auto CUDA variant (cu134/cu128), SHA-256 verified.
+# Install the pinned Tela engine release for Hela3.
+# Default: the Hela3 fork tag v0.6.3+hela3.1 (Gloridust/tela, temporal-align); other tags fall back to sfumato-ai/tela.
+# Auto CUDA variant (cu134/cu128), SHA-256 verified.
 set -euo pipefail
 
-VERSION="${TELA_VERSION:-v0.5.26}"
+VERSION="${TELA_VERSION:-v0.6.3+hela3.1}"
 INSTALL_DIR="${TELA_INSTALL_DIR:-$HOME/.local}"
 REQUESTED_CUDA="${TELA_CUDA:-}"
 FORCE=0
@@ -16,7 +17,7 @@ usage() {
   cat <<'EOF'
 Usage: install_tela.sh [options]
   --cuda cu134|cu128     choose CUDA build (default: auto from nvidia-smi)
-  --version vX.Y.Z       Tela version (default: v0.5.26)
+  --version vX.Y.Z       Tela version (default: v0.6.3+hela3.1)
   --install-dir DIR      install prefix (default: ~/.local -> DIR/bin/tela)
   --force                reinstall even if the target version is already installed
   --skip-sha             skip SHA-256 verification (not recommended)
@@ -48,13 +49,17 @@ done
 
 INSTALL_DIR="${INSTALL_DIR%/}"
 [ "$INSTALL_DIR" = "/" ] || true
-REPO="sfumato-ai/tela"
 TARGET="$INSTALL_DIR/bin/tela"
 
 case "$VERSION" in
   v*) TAG="$VERSION" ;;
   *) TAG="v$VERSION" ;;
 esac
+case "$TAG" in
+  *+hela3*) REPO="Gloridust/tela" ;;
+  *) REPO="sfumato-ai/tela" ;;
+esac
+URL_TAG="${TAG//+/%2B}"
 
 if [ "$FORCE" -eq 0 ] && [ -z "$DOWNLOAD_ONLY" ] && [ -x "$TARGET" ]; then
   CUR="$("$TARGET" --version 2>/dev/null || true)"
@@ -80,12 +85,18 @@ else
   fi
 fi
 ASSET="tela-linux-x86_64-${CUDA_VARIANT}.tar.gz"
-URL="https://github.com/$REPO/releases/download/$TAG/$ASSET"
-SUMS_URL="https://github.com/$REPO/releases/download/$TAG/SHA256SUMS.txt"
+URL="https://github.com/$REPO/releases/download/$URL_TAG/$ASSET"
+SUMS_URL="https://github.com/$REPO/releases/download/$URL_TAG/SHA256SUMS.txt"
 
 EXPECTED_SHA=""
 if [ "$SKIP_SHA" -eq 0 ]; then
-  if [ "$TAG" = "v0.5.26" ]; then
+  if [ "$TAG" = "v0.6.3+hela3.1" ]; then
+    if [ "$CUDA_VARIANT" = "cu134" ]; then
+      EXPECTED_SHA="761b2bbc0500816cbc2167cd6f8c0a5d8c8bd22f5a5bc3a4024c6a05bd4ceb35"
+    else
+      EXPECTED_SHA="d32bef7ce572741cec9c95c930fd18de591c4e7c4c43052f94c6793a121f0b1c"
+    fi
+  elif [ "$TAG" = "v0.5.26" ]; then
     if [ "$CUDA_VARIANT" = "cu134" ]; then
       EXPECTED_SHA="72379e49013b21d967f68a9345c20fce5f6837e4ef264fb8cfe7caaa52f07195"
     else
@@ -117,7 +128,15 @@ command -v curl >/dev/null 2>&1 || { echo "curl is required" >&2; exit 1; }
 command -v tar >/dev/null 2>&1 || { echo "tar is required" >&2; exit 1; }
 
 tmp="$(mktemp -d)"
-cleanup() { find "$tmp" -mindepth 1 -depth -delete 2>/dev/null || true; rmdir "$tmp" 2>/dev/null || true; }
+stage=""
+cleanup() {
+  find "$tmp" -mindepth 1 -depth -delete 2>/dev/null || true
+  rmdir "$tmp" 2>/dev/null || true
+  if [ -n "$stage" ] && [ -d "$stage" ]; then
+    find "$stage" -mindepth 1 -depth -delete 2>/dev/null || true
+    rmdir "$stage" 2>/dev/null || true
+  fi
+}
 trap cleanup EXIT
 archive="$tmp/$ASSET"
 if [ -n "$ARCHIVE" ]; then
@@ -150,10 +169,23 @@ if [ -f "$TARGET" ]; then
   cp -p "$TARGET" "$backup"
   echo "Backed up existing binary to $backup"
 fi
-tar -xzf "$archive" -C "$INSTALL_DIR"
-if [ ! -x "$TARGET" ]; then
-  echo "install failed: $TARGET missing after extraction" >&2
+# Extract beside the install prefix, then rename each file into place. A running engine keeps its
+# old inode (so updating while a WebUI/CLI task is active cannot truncate a mapped binary or library).
+stage="$INSTALL_DIR/.tela-stage.$$"
+mkdir -p "$stage"
+tar -xzf "$archive" -C "$stage"
+if [ ! -x "$stage/bin/tela" ]; then
+  echo "install failed: bin/tela missing after extraction" >&2
   exit 1
 fi
+while IFS= read -r -d '' src; do
+  rel="${src#"$stage"/}"
+  dst="$INSTALL_DIR/$rel"
+  mkdir -p "$(dirname "$dst")"
+  mv -f "$src" "$dst"
+done < <(find "$stage" \( -type f -o -type l \) -print0)
+find "$stage" -depth -mindepth 1 -type d -empty -delete 2>/dev/null || true
+rmdir "$stage" 2>/dev/null || true
+stage=""
 "$TARGET" --version || true
 echo "Installed Tela $TAG -> $TARGET"

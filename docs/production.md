@@ -16,7 +16,7 @@
 | MiniMax-H3-Image（[许可](https://huggingface.co/MiniMaxAI/MiniMax-H3-Image/blob/main/LICENSE)） | 全部图片功能 | **对第三方提供托管服务，或年收入超过 100 万美元，要先拿到 MiniMax 书面授权**；界面上要显示 “MiniMax-H3-Image” |
 | MiniMax-H3（[许可](https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE)） | 全部视频功能 | 年收入超过 2000 万美元要书面授权；界面上要显示 “MiniMax H3”；对外服务要有防滥用措施和举报入口，并让用户接受使用限制 |
 | 上面两个 MiniMax 模型 | 全部 | **美国、欧盟、英国、韩国不在授权范围内**，模型和生成的内容都不能在这些地区使用 |
-| Tela 引擎（[许可](https://github.com/sfumato-ai/tela/blob/v0.5.26/LICENSE)） | 全部 | 年收入、累计融资、年度预算任何一项达到 100 万美元，就要买商业授权（含关联公司） |
+| Tela 引擎（[许可](https://github.com/sfumato-ai/tela/blob/v0.6.3/LICENSE)；本仓库 fork `Gloridust/tela` v0.6.3+hela3.1） | 全部 | 年收入、累计融资、年度预算任何一项达到 100 万美元，就要买商业授权（含关联公司） |
 | Head Swap LoRA | 换脸 | `manifest.json` 里记的是同一作者的同类限制，上线前向作者确认 |
 
 内部使用和对外服务的结论不同，先确定是哪一种。要对外提供动作迁移或角色替换，需要取得 Motion Transfer 作者的许可，或换掉这个 LoRA 重新调效果。
@@ -39,7 +39,7 @@ hela3 doctor                              # 最后一行必须是 all checks pas
 
 | 项目 | 值 |
 |---|---|
-| 引擎 | Tela v0.5.26（`tela render`） |
+| 引擎 | Tela v0.6.3+hela3.1（`Gloridust/tela` fork，含 temporal-align；`tela render`） |
 | 底模 | `minimax_h3_ref2va_pruned_int8_convrot`，`--quant dit=int8` |
 | 文本编码器 | `qwen3vl_32b_minimax_h3_int4` |
 | 加速 LoRA | `pika_h3_flex_ref2va_v1_bf16:1.0` |
@@ -51,6 +51,7 @@ hela3 doctor                              # 最后一行必须是 all checks pas
 | 帧率、帧数 | 24 帧/秒，帧数必须是 5 + 17k；15 秒 = 362 帧，362 帧以内一次做完 |
 | 种子 | 默认 1489 |
 | 超分 | 默认关；选 1080p 时用 RelayVSR 放大 2 倍 |
+| 时间对齐（可选） | 默认 off。需要时动作迁移/角色替换可加 `--temporal-align redistribute`（可调 `mass/strength/cap/window/inside-mass` 并用 `--temporal-align-mask` 传主体遮罩）；`clock` 仅适合原生模型/按 clock 训练的 LoRA。Hela3 命令行、`/api/jobs` 和 WebUI 高级设置都支持 |
 
 ## 4. 每个视频功能的流程
 

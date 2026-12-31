@@ -106,7 +106,7 @@ def main():
     ap.add_argument("--seed", type=int, default=1489)
     ap.add_argument("--out", "-o", help="output .png/.jpg/.webp")
     ap.add_argument("--vram-budget", default=hw_profile.settings(TELA_MODELS)["vram_budget"])
-    ap.add_argument("--ram-budget")
+    ap.add_argument("--ram-budget", default=hw_profile.settings(TELA_MODELS)["ram_budget"])
     ap.add_argument("--steps", type=int, help="default: the model's own 6 steps")
     ap.add_argument("--sampler")
     ap.add_argument("--dry-run", action="store_true")
@@ -164,7 +164,7 @@ def main():
     cmd = [TELA, "render", "--checkpoint", CKPT_IMAGE, "--quant", "dit=w4a8", "--quant", "text=w4a8", "--spark", "on",
            "--vram-budget", args.vram_budget, "--preview", "off"]
     for flag, value in (("--ram-budget", args.ram_budget), ("--steps", args.steps), ("--sampler", args.sampler)):
-        cmd += [flag, str(value)] if value is not None else []
+        cmd += [flag, str(value)] if value not in (None, "") else []
     # With references the fidelity LoRA does the work; the realism LoRA is trained on other faces and softens glasses.
     loras = [(LORA_FIDELITY, 1.0)] if refs else [(LORA_REALISM, 0.6)] if look == "real" else []
     if look == "tiktok":

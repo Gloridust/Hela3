@@ -88,6 +88,7 @@ def main():
     ap.add_argument("--phone", action="store_true", help="also write a 1080p version with a phone-camera finish")
     ap.add_argument("--seed", type=int, default=1489)
     ap.add_argument("--vram-budget", default=hw_profile.settings(TELA_MODELS)["vram_budget"])
+    ap.add_argument("--ram-budget", default=hw_profile.settings(TELA_MODELS)["ram_budget"])
     ap.add_argument("--preview", default="off")
     ap.add_argument("--out", "-o")
     ap.add_argument("--dry-run", action="store_true")
@@ -174,6 +175,8 @@ def main():
     how = "fold" if int8 else "branch"  # fold: merged while loading, faster steps
     cmd = [TELA, "render", "--checkpoint", ckpt, "--quant", "dit=int8" if int8 else "dit=w4a8", "--quant", "text=w4a8", "--spark", "on",
            "--vram-budget", args.vram_budget, "--preview", args.preview, "--lora", f"{PIKA}:1.0:{how}"]
+    if args.ram_budget:
+        cmd += ["--ram-budget", args.ram_budget]
     if look == "real" and (loras / LORA_REALISM).exists():
         cmd += ["--lora", f"{LORA_REALISM}:0.6:{how}"]
     for extra in args.lora:
@@ -203,6 +206,8 @@ def main():
             "--seed", str(args.seed), "--audio", str(clip) if sound == "original" else "none" if sound == "none" else "generate", "--prompt", f"@{prompt_file}", "-o", str(out)]
     finish = [sys.executable, str(Path(__file__).resolve().with_name("tela_motion.py")), "--mode", "upscale", "--video", str(out),
               "--upscale", args.upscale, "--vram-budget", args.vram_budget, "--out", str(out.with_name("." + out.stem + ".big.mp4"))]
+    if args.ram_budget:
+        finish += ["--ram-budget", args.ram_budget]
     finish += ["--phone"] if args.phone else []
     print(f"[create] {shlex.join(cmd)}", flush=True)
     if args.dry_run:

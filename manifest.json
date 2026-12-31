@@ -3,21 +3,21 @@
   "name": "Hela3",
   "description": "Hela3 — consolidated local Tela MiniMax-H3 (video + image) integration package: scripts, WebUI, mask tools, service templates, model manifest and one-click downloader. Model weights are NOT stored in git.",
   "tela": {
-    "version": "v0.5.26",
-    "repo": "sfumato-ai/tela",
+    "version": "v0.6.3+hela3.1",
+    "repo": "Gloridust/tela",
     "install_script": "scripts/install_tela.sh",
     "linux_x86_64": {
       "cu128": {
         "asset": "tela-linux-x86_64-cu128.tar.gz",
-        "url": "https://github.com/sfumato-ai/tela/releases/download/v0.5.26/tela-linux-x86_64-cu128.tar.gz",
-        "size": 638372820,
-        "sha256": "45df100348c17cee1694fc9aae578643d15cd3c862dc28ba13f40101ecb194cb"
+        "url": "https://github.com/Gloridust/tela/releases/download/v0.6.3%2Bhela3.1/tela-linux-x86_64-cu128.tar.gz",
+        "size": 640614108,
+        "sha256": "d32bef7ce572741cec9c95c930fd18de591c4e7c4c43052f94c6793a121f0b1c"
       },
       "cu134": {
         "asset": "tela-linux-x86_64-cu134.tar.gz",
-        "url": "https://github.com/sfumato-ai/tela/releases/download/v0.5.26/tela-linux-x86_64-cu134.tar.gz",
-        "size": 504127529,
-        "sha256": "72379e49013b21d967f68a9345c20fce5f6837e4ef264fb8cfe7caaa52f07195"
+        "url": "https://github.com/Gloridust/tela/releases/download/v0.6.3%2Bhela3.1/tela-linux-x86_64-cu134.tar.gz",
+        "size": 506159996,
+        "sha256": "761b2bbc0500816cbc2167cd6f8c0a5d8c8bd22f5a5bc3a4024c6a05bd4ceb35"
       }
     }
   },
@@ -29,7 +29,7 @@
     "optional": "AnyFlow2、latent upscaler、ComfyUI turbo LoRA 等可选项（约 10 GB）",
     "motion": "动作迁移：INT8 DiT + ControlNet + ComfyUI SDPose/RT-DETR 模型（约 24 GB，需要本机 ComfyUI）",
     "all": "上面所有组（含动作迁移，约 99 GB）",
-    "engine": "Tela 0.5.26 可执行文件（官方 GitHub release，cu128/cu134 自动选择）",
+    "engine": "Tela 0.6.3+hela3.1 可执行文件（Gloridust/tela fork release，含 temporal-align，cu128/cu134 自动选择）",
     "lab": "对照测试用：Motion Transfer / BFS 换人 v1.1 / Viggle Remake / CodecOPSD / Singularity 底模（不在 all 里；Viggle 三种格式选一个：INT4、INT8 或 NVFP4）",
     "upscale": "2 倍视频超分：RelayVSR（快）+ SeedVR2 3B（细节更多），约 9.3 GB，不在 all 里",
     "v2": "新引擎的 LoRA：Motion Transfer v2.0（动作迁移、角色替换）+ Head Swap v1.0（换脸），共约 0.7 GB，需要 INT8 底模，不在 all 里",
