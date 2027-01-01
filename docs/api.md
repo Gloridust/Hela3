@@ -1,6 +1,6 @@
 # API：OpenAI 格式和 Seedance 格式
 
-网页服务（`tela-webui`，默认 `http://127.0.0.1:8771`）同时提供两套接口。请求会变成和网页一样的任务，进同一个队列，默认参数也是网页上那套调好的组合。
+网页服务（`tela-webui`，默认 `http://127.0.0.1:8771`）同时提供两套接口。请求会变成和网页一样的任务，进同一个队列，默认参数也是网页上那套调好的组合（动作迁移默认 Motion Transfer v2.0，角色替换默认 **C2**：Singularity v1.3 INT8 + Pika 6 步 + Character Swap v1.5）。
 
 | | OpenAI 格式 | Seedance 格式（火山方舟 Ark） |
 |---|---|---|
@@ -16,7 +16,7 @@
 |---|---|---|---|
 | `hela3-video` | 文字、首帧（可加尾帧）、参考图或参考视频生成视频，2–15 秒，带声音 | 0–6（有视频时最多 4） | 可选 |
 | `hela3-motion` | 动作迁移：图里的人做视频里的动作，保留图里的场景 | 1 | 必须 |
-| `hela3-swap` | 角色替换：换掉视频里的人，保留视频的背景和动作 | 1–4 | 必须 |
+| `hela3-swap` | 角色替换：换掉视频里的人（或猫等角色），保留视频的背景和动作；默认最佳方案 C2 | 1–4 | 必须 |
 | `hela3-face` | 换脸 | 1 | 必须 |
 | `hela3-upscale` | 视频 2 倍超分 | 0 | 必须 |
 | `hela3-image` | 文字生图；带 1–8 张图时按参考图生成 | 0–8 | – |
@@ -123,7 +123,7 @@ curl http://127.0.0.1:8771/v1/videos -F model=hela3-swap -F prompt= -F seconds=5
 | 功能 | 可以写 |
 |---|---|
 | `hela3-video` | `mode`（`t2v`/`i2v`/`r2v`；有参考视频时自动用 `v2v`）、`video_use`（`auto` 按提示词判断 / `edit` 改这段视频 / `new` 只作参考拍新的）、`sound`（`auto`/`original`/`generate`/`none`，只对参考视频有效）、`look`（`auto`/`real`/`natural`）、`expand`（`false` = 原样使用提示词）、`upscale`（`none`/`relayvsr`/`seedvr2`） |
-| 有参考视频的功能 | `upscale`、`look`、`face_pick`（`largest`/`left`/`right`/`center`）、`hints`（每张图换掉谁，例如 `["左边的女人", "右边的男人"]`）、`prompt` |
+| 有参考视频的功能 | `upscale`、`look`、`face_pick`（`largest`/`left`/`right`/`center`）、`hints`（每张图换掉谁，例如 `["左边的女人", "右边的男人"]`）、`prompt`；角色替换默认 C2，多人按照片顺序逐个替换，与网页/命令行一致 |
 | 图片 | `look`、`expand`、`quality`（`hd`/`fast`） |
 
 **提示词**：`hela3-motion`、`hela3-swap`、`hela3-face`、`hela3-upscale` 默认用内置指令；请求里给了 `prompt`（或 `hela3.prompt`）时，**整段替换**内置模板，不会和内置指令拼接。从零生成（`hela3-video` / 图片）的 `prompt` 默认自动扩写，`hela3.expand=false` 时原样使用。
@@ -138,7 +138,7 @@ curl http://127.0.0.1:8771/v1/videos -F model=hela3-swap -F prompt= -F seconds=5
 - 没设 key 时，来自其他网页的调用和通过域名的访问会被拒绝。
 - key **只保护这两套接口**，不保护网页和 `/api/*`。要给别的机器用，请用反向代理只转发 `/v1/` 和 `/api/v3/`，并把对外地址写进 `HELA3_PUBLIC_URL`，下载链接才会正确。
 
-**许可**：动作迁移、角色替换和换脸用的 BFS LoRA 允许自己使用和商用出片，但**不允许做成对外提供的 API / SaaS**。H3-Image 的参考图 LoRA 对外托管也要先取得 MiniMax 书面授权。这套接口是给你自己的程序用的；要对外提供服务，先处理好授权。换脸和换人只用于你有权使用的照片和视频。
+**许可**：动作迁移用的 Motion Transfer v2.0 LoRA（旧角色替换退路 `mt2` 也会用到）**不允许把权重或它的功能做成对外提供的 API / SaaS**；角色替换默认的 C2 用 Singularity v1.3 底模（`manifest.json` 标 Apache-2.0）和 Character Swap v1.5 LoRA，换脸用 BFS Head Swap，H3-Image 的参考图 LoRA 对外托管也要先取得 MiniMax 书面授权。这套接口是给你自己的程序用的；要对外提供服务，先按 [production.md](production.md) 核清各模型许可。换脸和换人只用于你有权使用的照片和视频。
 
 **错误**：都是 `{"error": {"message", "type", "param", "code"}}`。400 参数不对，401 key 不对，403 见上面的安全说明，404 没有这个模型或任务，503 服务正在更新。生成失败时查询任务会看到 `failed` 和原因。
 

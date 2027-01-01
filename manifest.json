@@ -22,17 +22,17 @@
     }
   },
   "groups": {
-    "best": "默认组合需要的全部模型：动作迁移、角色替换、换脸、2 倍超分、图片（约 61 GB，6 GB 显存预算就能跑）",
-    "core": "基础视频（角色替换）+ 动作迁移 / 图片共用模型 + 默认风格所需（约 60 GB）",
+    "best": "默认组合需要的全部模型：动作迁移、角色替换（C2：Singularity v1.3 INT8）、换脸、2 倍超分、图片（约 82 GB，6 GB 显存预算就能跑）",
+    "core": "基础视频（角色替换 C2 底模）+ 动作迁移 / 图片共用模型 + 默认风格所需（约 82 GB）",
     "image": "仅图片相关：H3-Image DiT + Ostris VAE + 共用的文本编码器 + 两条图片可用 LoRA",
     "styles": "写实 / IG-TikTok / 手持 / 换人 LoRA（约 0.5 GB）",
     "optional": "AnyFlow2、latent upscaler、ComfyUI turbo LoRA 等可选项（约 10 GB）",
     "motion": "动作迁移：INT8 DiT + ControlNet + ComfyUI SDPose/RT-DETR 模型（约 24 GB，需要本机 ComfyUI）",
-    "all": "上面所有组（含动作迁移，约 99 GB）",
+    "all": "上面所有组（含动作迁移，约 120 GB）",
     "engine": "Tela 0.6.3+hela3.1 可执行文件（Gloridust/tela fork release，含 temporal-align，cu128/cu134 自动选择）",
-    "lab": "对照测试用：Motion Transfer / BFS 换人 v1.1 / Viggle Remake / CodecOPSD / Singularity 底模（不在 all 里；Viggle 三种格式选一个：INT4、INT8 或 NVFP4）",
+    "lab": "对照测试用：Motion Transfer / BFS 换人 v1.1 / Viggle Remake / CodecOPSD / TaoMate RefVSR（不在 all 里；Viggle 三种格式选一个：INT4、INT8 或 NVFP4）",
     "upscale": "2 倍视频超分：RelayVSR（快）+ SeedVR2 3B（细节更多），约 9.3 GB，不在 all 里",
-    "v2": "新引擎的 LoRA：Motion Transfer v2.0（动作迁移、角色替换）+ Head Swap v1.0（换脸），共约 0.7 GB，需要 INT8 底模，不在 all 里",
+    "v2": "新引擎的 LoRA：Motion Transfer v2.0（动作迁移、旧角色替换回退 mt2）+ Head Swap v1.0（换脸），共约 0.7 GB，需要 INT8 底模，不在 all 里",
     "comfyui": "ComfyUI 工作流 H3 ⓪–⑥ 和短剧 ①②（约 58 GB，其中一部分和默认组共用），不在 all 里",
     "scail2": "ComfyUI 工作流 ⑦ ⑧ ⑧b（SCAIL-2，约 28 GB），不在 all 里",
     "qwen-image": "ComfyUI 图片工作流（comfyui/user_h3/api/*_qi.api.json，约 14 GB，禁止商用），不在 all 里"
@@ -930,7 +930,9 @@
       "id": "singularity-v13-int8",
       "title": "Singularity v1.3 Ref2VA INT8 (community finetune)",
       "groups": [
-        "lab"
+        "best",
+        "core",
+        "video"
       ],
       "root": "tela",
       "dest": "diffusion_models/Minimax-h3_Singularity_ref2va_Pruned_v1.3_int8.safetensors",
@@ -940,7 +942,7 @@
       "size": 20967647456,
       "sha256": "412a7b126595a958964193f3b42513d7cf2df4196ef04223a0f05e3622949cce",
       "license": "Apache-2.0",
-      "note": "only for the sample presets default.txt and anyflow2-ref2va.txt of plain `tela render`"
+      "note": "Hela3 角色替换默认方案 C2 的底模：Singularity v1.3 INT8 + Pika 6 步 + Character Swap v1.5"
     }
   ],
   "bundled": [

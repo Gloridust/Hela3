@@ -235,24 +235,104 @@ class EngineVariant(unittest.TestCase):
 
 
 class AutoEngine(unittest.TestCase):
-    def pick(self, mode, int8, lora=True, plain=True):
+    def pick(self, mode, int8, lora=True, plain=True, c2=True, pika=True, char=True):
         engines = load("tela_engines")
         with tempfile.TemporaryDirectory() as d:
             if lora:
                 (Path(d) / "loras").mkdir()
                 (Path(d) / "loras" / engines.LORA_MOTION_V2).touch()
+            if c2:
+                for f, ok in (("diffusion_models/" + engines.CKPT_SINGULARITY, True), ("loras/" + engines.LORA_PIKA6, pika),
+                              ("loras/" + engines.LORA_CHAR_SWAP, char)):
+                    if ok:
+                        (Path(d) / f).parent.mkdir(parents=True, exist_ok=True)
+                        (Path(d) / f).touch()
             return engines.resolve_auto(mode, "auto", "auto", models=Path(d), int8=int8, plain=plain)
 
     def test_int8_machines_get_the_new_engines(self):
         self.assertEqual(self.pick("motion", True), ("ref-v2", "ref2va"))
-        self.assertEqual(self.pick("swap", True), ("pose", "mt2"))
+        self.assertEqual(self.pick("swap", True), ("pose", "c2"))
         self.assertEqual(self.pick("motion", True, lora=False), ("ref", "ref2va"))
+
+    def test_c2_needs_all_three_models(self):
+        for case in ({"c2": False}, {"pika": False}, {"char": False}):
+            self.assertEqual(self.pick("swap", True, **case), ("pose", "mt2"), case)
+        self.assertEqual(self.pick("swap", True, c2=False, lora=False), ("pose", "ref2va"))
+        self.assertEqual(self.pick("swap", True, lora=False), ("pose", "c2"))
 
     def test_everything_else_keeps_the_old_route(self):
         for case in ({"int8": False}, {"int8": True, "plain": False}):
             self.assertEqual(self.pick("motion", **case), ("pose", "ref2va"))
             self.assertEqual(self.pick("swap", **case), ("pose", "ref2va"))
-        self.assertEqual(self.pick("swap", True, lora=False), ("pose", "ref2va"))
+        self.assertEqual(self.pick("swap", True, lora=False, c2=False), ("pose", "ref2va"))
+
+
+class C2Engine(unittest.TestCase):
+    def args(self, **given):
+        return types.SimpleNamespace(**{"spark": "on", "vram_budget": "6gb", "preview": "off", "ram_budget": None,
+                                        "subject_details": "", "scene_details": None, "seed": 1489, "tela_arg": [],
+                                        "character_swap": None, **given})
+
+    def test_build_uses_singularity_pika_and_character_swap(self):
+        engines = load("tela_engines")
+        a = self.args()
+        cmd, prompt = engines.build("c2", a, tela="tela", video="v.mp4", photo="p.png", scene=None, frames=73,
+                                    size=(480, 832), guide=None, has_audio=True, hint="the woman", base_loras=["--lora", "pika.safetensors:1.0:branch"],
+                                    style=[], char_swap_lora="char.safetensors", ckpt="sing.safetensors", ckpt_quant="dit=int8")
+        self.assertEqual((cmd[cmd.index("--checkpoint") + 1], cmd[cmd.index("--quant") + 1]), ("sing.safetensors", "dit=int8"))
+        self.assertEqual(cmd[cmd.index("--spark") + 1], "on")
+        self.assertIn("char.safetensors:1.0:branch", cmd)
+        self.assertEqual(cmd[cmd.index("--shift") + 1], "12/3")
+        self.assertEqual([cmd[i + 1] for i, x in enumerate(cmd) if x == "--ref"], ["p.png:0.92mp", "v.mp4"])
+        for flag in ("--window-frames", "--window-blend", "--extend", "--first-frame", "--photo-cutout", "--canvas"):
+            self.assertNotIn(flag, cmd)
+        self.assertEqual(prompt, "")
+        off = engines.build("c2", self.args(character_swap=0), tela="tela", video="v.mp4", photo="p.png", scene=None,
+                            frames=73, size=(480, 832), guide=None, has_audio=False, hint="", base_loras=[], style=[],
+                            char_swap_lora="char.safetensors", ckpt="sing.safetensors", ckpt_quant="dit=int8")[0]
+        self.assertNotIn("char.safetensors", off)
+        half = engines.build("c2", self.args(character_swap=0.7), tela="tela", video="v.mp4", photo="p.png", scene=None,
+                             frames=73, size=(480, 832), guide=None, has_audio=False, hint="", base_loras=[], style=[],
+                             char_swap_lora="char.safetensors", ckpt="sing.safetensors", ckpt_quant="dit=int8")[0]
+        self.assertIn("char.safetensors:0.7:branch", half)
+
+    def test_cli_default_swap_is_c2(self):
+        with tempfile.TemporaryDirectory() as d:
+            engines = load("tela_engines")
+            for f in ("diffusion_models/" + engines.CKPT_SINGULARITY, "loras/" + engines.LORA_PIKA6,
+                      "loras/" + engines.LORA_CHAR_SWAP, "loras/" + engines.LORA_MOTION_V2,
+                      "loras/" + engines.LORA_REALISM):
+                (Path(d) / f).parent.mkdir(parents=True, exist_ok=True)
+                (Path(d) / f).touch()
+            clip, photo = f"{d}/v.mp4", f"{d}/p.png"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=128x224:r=24:d=0.4",
+                            "-f", "lavfi", "-i", "sine=d=0.4", "-shortest",
+                            "-pix_fmt", "yuv420p", "-frames:v", "9", clip], check=True)
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=red:s=64x64",
+                            "-frames:v", "1", photo], check=True)
+            env = {**os.environ, "TELA_MODELS": d}
+            out = f"{d}/o.mp4"
+            done = subprocess.run([sys.executable, str(REPO / "scripts/tela_motion.py"), "--mode", "swap",
+                                   "--photo", photo, "--video", clip, "--frames", "5", "--size", "0.5mp",
+                                   "--look", "natural", "--dry-run", "--out", out], capture_output=True, text=True, env=env)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertIn("--checkpoint " + engines.CKPT_SINGULARITY, done.stdout)
+            self.assertIn("--quant dit=int8", done.stdout)
+            self.assertIn("--shift 12/3", done.stdout)
+            self.assertIn(engines.LORA_PIKA6 + ":1.0:fold", done.stdout)
+            self.assertIn(engines.LORA_CHAR_SWAP + ":1.0:fold", done.stdout)
+            self.assertIn("--audio forced", done.stdout)
+            self.assertNotIn("--window-frames", done.stdout)
+            self.assertNotIn("--photo-cutout", done.stdout)
+            prompt = Path(d) / "o.prompt.txt"
+            self.assertIn("Replace the matched character in <Video 1> with <Subject 1>", prompt.read_text())
+            # explicit C2 without any models fails with a clear download hint
+            missing = subprocess.run([sys.executable, str(REPO / "scripts/tela_motion.py"), "--mode", "swap",
+                                      "--swap-engine", "c2", "--photo", photo, "--video", clip, "--frames", "5",
+                                      "--dry-run", "--out", out], capture_output=True, text=True,
+                                     env={**os.environ, "TELA_MODELS": "/nonexistent"})
+            self.assertNotEqual(missing.returncode, 0)
+            self.assertIn("best --yes", missing.stderr)
 
 
 class LongClips(unittest.TestCase):
@@ -401,8 +481,9 @@ class WebuiCommand(unittest.TestCase):
         self.assertIn("Face, hair, body build and clothing are those of <Picture 1>", motion["template"])
         self.assertIn("overall_soundscape", motion["template"])
         self.assertIn("Replace the man in <Video 1>", swap["template"])
-        self.assertIn("Replace the man in <Video 1> with <Subject 1>", group["template"])
-        self.assertIn("Replace the woman in <Video 1> with <Subject 2>", group["template"])
+        self.assertIn("Replace every matched character in <Video 1> with the matching subject", group["template"])
+        self.assertIn("<Subject 1> replaces the man", group["template"])
+        self.assertIn("<Subject 2> replaces the woman", group["template"])
         face = webui.prompt_template_payload({"kind": "processing", "mode": "face"})
         self.assertIn("head_swap:", face["template"])
         self.assertEqual(webui.prompt_template_payload({"kind": "processing", "mode": "upscale"})["template"], "")
@@ -432,6 +513,49 @@ class WebuiCommand(unittest.TestCase):
     def test_classic_swap_names_the_old_engine(self):
         cmd = self.cmd(engine="classic")
         self.assertEqual(cmd[cmd.index("--swap-engine") + 1], "ref2va")
+
+    def test_webui_default_swap_is_c2_without_photo_cutout(self):
+        engines = load("tela_engines")
+        with tempfile.TemporaryDirectory() as d:
+            for f in ("diffusion_models/" + engines.CKPT_SINGULARITY, "loras/" + engines.LORA_PIKA6,
+                      "loras/" + engines.LORA_CHAR_SWAP, "loras/" + engines.LORA_MOTION_V2):
+                (Path(d) / f).parent.mkdir(parents=True, exist_ok=True)
+                (Path(d) / f).touch()
+            webui = load("webui", TELA_MODELS=d)
+            with mock.patch.object(webui, "models_dir", return_value=Path(d)), \
+                    mock.patch.object(webui.hw_profile, "settings", return_value={"video_dit": "int8"}):
+                self.assertEqual(webui.job_engine({"mode": "swap"}), "c2")
+                self.assertEqual(webui.job_engine({"mode": "swap", "engine": "classic"}), "ref2va")
+                cmd = webui.build_motion_cmd({"params": {"mode": "swap", "photos": [{"path": "a.png"}],
+                                                        "video": {"path": "v.mp4"}}}, Path("out.mp4"))
+                self.assertEqual(cmd[cmd.index("--swap-engine") + 1], "c2")
+                self.assertNotIn("--photo-cutout", cmd)
+                self.assertNotIn("--sequential-swap", cmd)
+                two = [{"path": "a.png"}, {"path": "b.png"}]
+                multi = webui.build_motion_cmd({"params": {"mode": "swap", "photos": two, "video": {"path": "v.mp4"},
+                                                           "sequential_swap": True}}, Path("out.mp4"))
+                self.assertEqual((multi[multi.index("--swap-engine") + 1], "--sequential-swap" in multi), ("c2", True))
+                single = webui.job_engine({"mode": "swap", "photos": two, "sequential_swap": False})
+                self.assertEqual(single, "ref2va")
+
+    def test_prompt_template_shows_default_c2(self):
+        webui = load("webui")
+        engines = load("tela_engines")
+        with tempfile.TemporaryDirectory() as d:
+            for f in ("diffusion_models/" + engines.CKPT_SINGULARITY, "loras/" + engines.LORA_PIKA6,
+                      "loras/" + engines.LORA_CHAR_SWAP, "loras/" + engines.LORA_MOTION_V2):
+                (Path(d) / f).parent.mkdir(parents=True, exist_ok=True)
+                (Path(d) / f).touch()
+            with mock.patch.object(webui.hw_profile, "settings", return_value={"video_dit": "int8"}), \
+                    mock.patch.object(webui, "models_dir", return_value=Path(d)):
+                single = webui.prompt_template_payload({"kind": "processing", "mode": "swap", "has_audio": False,
+                                                        "hints": ["the man"]})
+                multi = webui.prompt_template_payload({"kind": "processing", "mode": "swap", "has_audio": True,
+                                                       "hints": ["the man", "the woman"], "sequential_swap": True})
+        self.assertEqual(single["engine"], "c2")
+        self.assertIn("Replace the matched character in <Video 1> with <Subject 1>", single["template"])
+        self.assertIn("Replace the matched character in <Video 1> with <Subject 1>", multi["template"])
+        self.assertNotIn("<Subject 2>", multi["template"])
 
     def test_temporal_align_command(self):
         self.assertNotIn("--temporal-align", self.cmd())
@@ -513,6 +637,7 @@ class TemporalAlign(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             clip, photo, mask = f"{d}/v.mp4", f"{d}/p.png", f"{d}/m.png"
             subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=128x224:r=24:d=0.4",
+                            "-f", "lavfi", "-i", "sine=d=0.4", "-shortest",
                             "-pix_fmt", "yuv420p", "-frames:v", "9", clip], check=True)
             subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=red:s=64x64",
                             "-frames:v", "1", photo], check=True)

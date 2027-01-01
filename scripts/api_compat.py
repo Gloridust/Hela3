@@ -37,7 +37,7 @@ MAX_JSON = 256 * 1024 * 1024  # pictures may be inside as base64
 MODELS = {
     "hela3-video": ("文字、首帧/尾帧图、参考图或参考视频生成视频，2–15 秒，带声音", False, (0, 6), {}),
     "hela3-motion": ("动作迁移：图片里的人做视频里的动作，保留图片的场景", True, (1, 1), {"mode": "motion"}),
-    "hela3-swap": ("角色替换：把视频里的人换成图片里的人，保留视频的背景和动作", True, (1, 4), {"mode": "swap"}),
+    "hela3-swap": ("角色替换：把视频里的人换成图片里的人，保留视频的背景和动作（默认最佳方案 C2）", True, (1, 4), {"mode": "swap"}),
     "hela3-face": ("换脸：只换视频里的脸", True, (1, 1), {"mode": "face"}),
     "hela3-upscale": ("视频 2 倍超分", True, (0, 0), {"mode": "upscale"}),
     "hela3-image": ("文字生图；带 1–8 张参考图时按参考图生成", None, (0, tela_image.MAX_REFS), {"kind": "image"}),

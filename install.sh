@@ -248,7 +248,7 @@ say "\nInstalled. Next steps:"
 if [ ! -x "$TELA_BIN" ]; then
   say "  - Install Tela: bash \"$REPO/scripts/install_tela.sh\""
 fi
-say "  - Download models: python3 \"$REPO/download_models.py\" best --yes   (about 61 GB, everything the defaults use)"
+say "  - Download models: python3 \"$REPO/download_models.py\" best --yes   (about 82 GB, everything the defaults use)"
 say "  - Prompt model:    hela3 llm   (about 6.6 GB; without it, results from text and references are plainer)"
 say "  - Check:           hela3 doctor   (must end with: all checks passed)"
 say "  - Open WebUI:      hela3 webui    (http://127.0.0.1:8771/)"

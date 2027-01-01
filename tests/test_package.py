@@ -68,7 +68,8 @@ class Package(unittest.TestCase):
         import tela_image
         import tela_video
         best = {Path(e["dest"]).name for e in MANIFEST["models"] if "best" in e["groups"]}
-        used = {hw_profile.INT8, hw_profile.MOTION_V2, tela_engines.LORA_MOTION_V2, tela_engines.LORA_HEAD_SWAP, tela_image.CKPT_IMAGE, tela_image.IMAGE_VAE,
+        used = {hw_profile.INT8, hw_profile.MOTION_V2, tela_engines.LORA_MOTION_V2, tela_engines.LORA_HEAD_SWAP, tela_engines.CKPT_SINGULARITY,
+                tela_engines.LORA_CHAR_SWAP, tela_engines.LORA_PIKA6, tela_image.CKPT_IMAGE, tela_image.IMAGE_VAE,
                 tela_image.LORA_REALISM, tela_image.LORA_FIDELITY, tela_image.LORA_TIKTOK, tela_video.PIKA, *(Path(f).name for f in tela_engines.UPSCALER_FILES["relayvsr"])}
         self.assertEqual(used - best, set())
 

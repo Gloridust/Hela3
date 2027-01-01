@@ -52,7 +52,7 @@ export TELA_OUTPUT_DIR="$HOME/tela-output"
 
 | 命令 / 文件 | 作用 |
 |---|---|
-| `tela-motion` | 照片（可多张）+ 舞蹈/动作视频：默认 Ref2VA 换人；`--mode outfit` 人物换装（逐帧衣服遮罩重绘，只换衣服）；`--mode background` 背景替换（蒙版重绘）；`--two-pass` 两阶段锁脸精修；`--phone` 输出抖音手机质感 |
+| `tela-motion` | 照片（可多张）+ 舞蹈/动作视频：默认 C2 换人（Singularity v1.3 INT8 + Pika + Character Swap，见 [production.md](production.md)；早期实验笔记里的 Ref2VA 换人仍可用 `--swap-engine ref2va`）；`--mode outfit` 人物换装（逐帧衣服遮罩重绘，只换衣服）；`--mode background` 背景替换（蒙版重绘）；`--two-pass` 两阶段锁脸精修；`--phone` 输出抖音手机质感 |
 | `tela-image` | MiniMax-H3-Image 图片生成/编辑（T2I、角色写真、人物换装（遮罩重绘只换衣服）、背景替换、自由多图；`--look natural|real|tiktok`，`real`/`--realism` 叠加 Realism People LoRA 0.6 + 实拍描述，`tiktok` 叠加 Realism 0.5 + IG/TikTok 0.5 + 手机随手拍描述） |
 | `tela serve` | 常驻 OpenAI 兼容 HTTP 服务（`127.0.0.1:8770`），模型/缓存热着，供 API 调用；WebUI 每次出片前会让它 `/free` 卸载显存 |
 | `~/tools/tela/webui.py` + `webui.html` | 本地 WebUI 后端/前端，监听 `127.0.0.1:8771`（纯 Python 标准库，无额外依赖） |

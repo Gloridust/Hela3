@@ -2,7 +2,9 @@
 """One-command MiniMax-H3 video on Tela (RTX 3060 12 GB friendly).
 
   - swap (角色替换): Ref2VA character replacement. Photo(s) become <Picture 1..N>, the video is
-    the scene/motion/audio source; replace its performer(s) with the photo person(s).
+    the scene/motion/audio source; replace its performer(s) with the photo person(s). The default
+    on INT8 machines is C2: Singularity v1.3 INT8 + Pika 6-step + Character Swap v1.5 at 1.0,
+    which keeps the person, outfit and the video's own room on both benchmark clips.
     Repeat --photo multiple times for multi-person replacement; use --hint per photo.
   - motion (动作迁移): one image + a motion video. Extracts a pose skeleton (ComfyUI
     SDPose/RT-DETR), then renders INT8 Ref2VA + Fun ControlNet with the image as --ref and
@@ -40,10 +42,10 @@ OUT_ROOT = Path(os.environ.get("TELA_OUTPUT_DIR", os.path.expanduser("~/tela-out
 
 CKPT_INT4 = "minimax-h3-ref2va-int4.safetensors"
 CKPT_INT8 = "minimax_h3_ref2va_pruned_int8_convrot.safetensors"
-LORA_PIKA6 = "pika_h3_flex_ref2va_v1_bf16.safetensors"
+LORA_PIKA6 = tela_engines.LORA_PIKA6
 LORA_PIKA8_HD = "pika_h3_flex_turbo_8step_hd_ref2va.safetensors"
 LORA_ANYFLOW = "anyflow2_h3_ref2va_33b_4step_bf16.safetensors"
-LORA_CHAR_SWAP = "h3_character_swap_v1.5.safetensors"
+LORA_CHAR_SWAP = tela_engines.LORA_CHAR_SWAP
 LORA_REALISM = tela_engines.LORA_REALISM
 LORA_TIKTOK = "ig_tiktok_aesthetic_h3_lora_v2_500.safetensors"
 LORA_HANDHELD = "handheld_h3_100.safetensors"
@@ -547,11 +549,12 @@ def main():
     ap.add_argument("--plain-motion", action=argparse.BooleanOptionalAction, default=None,
                     help="motion (ref engines): grey out the background of --video so that it cannot replace the photo's scene "
                          "(default: on for clips longer than 141 frames, and when the photo could not be described)")
-    ap.add_argument("--swap-engine", choices=["auto", "ref2va", "viggle", "bfs", "mt2", "figure"], default="auto",
-                    help="swap: ref2va = the clip as reference video; viggle = Viggle Remake Swap checkpoint; "
-                         "bfs = BFS Character Swap v1.1 LoRA with guide latents; mt2 = Motion Transfer v2.0 LoRA; "
-                         "figure = grey-figure motion reference + repaint only the person; "
-                         "auto = mt2 with the photo cut out on INT8 machines, ref2va elsewhere")
+    ap.add_argument("--swap-engine", choices=["auto", "ref2va", "c2", "viggle", "bfs", "mt2", "figure"], default="auto",
+                    help="swap: ref2va = the clip as reference video; c2 = Singularity v1.3 INT8 + Pika 6-step + "
+                         "Character Swap v1.5 (best quality, default on INT8 machines when its models are downloaded); "
+                         "viggle = Viggle Remake Swap checkpoint; bfs = BFS Character Swap v1.1 LoRA with guide latents; "
+                         "mt2 = Motion Transfer v2.0 LoRA; figure = grey-figure motion reference + repaint only the person; "
+                         "auto = c2 when its models are there, else mt2 on INT8 machines, else ref2va")
     ap.add_argument("--face-engine", choices=["repaint", "lora", "lora-mask", "head", "head-mask", "face-guide", "head-keep", "head-keep2"], default="head",
                     help="face mode: head (default) = BFS Head Swap LoRA on a close-up, only the face is pasted back; repaint = redraw the masked face; lora / lora-mask = UntMods FaceSwap LoRA, "
                          "full close-up or masked; the other head-*/face-* values are test variants, see README")
@@ -620,7 +623,8 @@ def main():
     ap.add_argument("--tiktok", type=float, default=None, help="IG/TikTok aesthetic LoRA strength")
     ap.add_argument("--handheld", type=float, default=None, help="handheld camera shake LoRA strength")
     ap.add_argument("--character-swap", type=float, default=None,
-                    help="h3_character_swap_v1.5 strength (default 0.65 for swap and two-pass; pass 0 to disable)")
+                    help="h3_character_swap_v1.5 strength (default 1.0 for swap-engine c2, 0.65 for other swap and "
+                         "two-pass; pass 0 to disable)")
     ap.add_argument("--extra-lora", action="append", default=[], metavar="SPEC",
                     help="raw Tela --lora spec, e.g. my.safetensors:0.7:branch (repeatable)")
     ap.add_argument("--module", action="append", default=[], metavar="ID[:WEIGHT[:SCOPE]]",
@@ -733,28 +737,41 @@ def main():
         sys.exit("--photo is required in swap mode")
     auto_swap, auto_motion = args.swap_engine == "auto", args.motion_engine == "auto"
     plain = (args.preset != "anyflow" and not args.two_pass and not args.pose_video and not args.face_fix
-             and not (args.mode == "swap" and (args.codec_prune or args.character_swap is not None
-                                               or args.sequential_swap is False)))
+             and not (args.mode == "swap" and (args.codec_prune or args.sequential_swap is False)))
     args.motion_engine, args.swap_engine = tela_engines.resolve_auto(
         args.mode, args.motion_engine, args.swap_engine, models=MODELS, int8=VIDEO_DIT == "int8", plain=plain)
     if auto_motion and args.mode == "motion" and args.motion_engine == "pose":
         print("[warning] 正在用旧的骨架方案，成片动作可能和视频完全不一样。下载新方案的模型：python3 download_models.py best --yes",
               flush=True)
+    if auto_swap and args.swap_engine == "mt2" and args.character_swap is not None:
+        # mt2 has no character-swap LoRA; a hand-set strength needs the ref2va engine as before
+        args.swap_engine = "ref2va"
     if auto_swap and args.swap_engine == "mt2":
         args.photo_cutout = True  # otherwise the photo's room replaces the scene of the video
+    if args.mode == "swap" and args.swap_engine == "c2":
+        need = []
+        if not args.base_model and not (MODELS / "diffusion_models" / tela_engines.CKPT_SINGULARITY).exists():
+            need.append(tela_engines.CKPT_SINGULARITY)
+        if args.preset != "anyflow" and not (MODELS / "loras" / LORA_PIKA6).exists():
+            need.append(LORA_PIKA6)
+        if (args.character_swap is None or args.character_swap > 0) and not (MODELS / "loras" / LORA_CHAR_SWAP).exists():
+            need.append(LORA_CHAR_SWAP)
+        if need:
+            sys.exit("C2 方案需要 Singularity v1.3 底模、Pika 和 Character Swap 模型（缺："
+                     + "、".join(need) + "）。运行：python3 download_models.py best --yes")
     engine = tela_engines.validate(args, n_photos)
     if temporal_align_spec_value:
         supported = False
         if args.mode == "swap" and not args.two_pass:
-            if args.swap_engine == "mt2":
-                supported = engine == "mt2"
+            if args.swap_engine in ("mt2", "c2"):
+                supported = engine == args.swap_engine
             elif args.swap_engine == "ref2va" and engine is None:
                 supported = True
         elif args.mode == "motion":
             supported = engine in ("ref", "ref-v2")
         if not supported:
             sys.exit("--temporal-align only supports motion with --motion-engine ref/ref-v2 and swap with "
-                     "--swap-engine ref2va/mt2 (it needs a guide <Video 1> and no canvas/mask/facefix)")
+                     "--swap-engine ref2va/mt2/c2 (it needs a guide <Video 1> and no canvas/mask/facefix)")
     if args.lora_mode == "auto":
         newer = (engine and engine != "viggle") or args.mode == "face"
         packed = "nvfp4" in (args.base_model or "").lower()  # LoRAs cannot be merged into weights that are already NVFP4
@@ -1090,6 +1107,9 @@ def main():
         else:
             W, H = (int(x) for x in size_arg.lower().split("x"))
         base = turbo_args() if engine != "viggle" else []
+        engine_ckpt, engine_quant = CKPT_VIDEO, QUANT_VIDEO
+        if engine == "c2" and not args.base_model:
+            engine_ckpt, engine_quant = tela_engines.CKPT_SINGULARITY, "dit=int8"
         auto_plain = args.plain_motion is None
         if auto_plain:
             args.plain_motion = frames > 141
@@ -1145,9 +1165,13 @@ def main():
                 cmd, text = tela_engines.build(
                     engine, args, tela=TELA, video=source, photo=person, scene=None, frames=frames, size=(W, H),
                     guide=guide, has_audio=has_audio, hint=hints[i], base_loras=base,
-                    style=style_loras(), char_swap_lora=LORA_CHAR_SWAP, ckpt=CKPT_VIDEO, ckpt_quant=QUANT_VIDEO)
+                    style=style_loras(), char_swap_lora=LORA_CHAR_SWAP, ckpt=engine_ckpt, ckpt_quant=engine_quant)
+                if engine == "c2":
+                    text = default_swap_prompt(has_audio, [hints[i]])
                 person_text = format_prompt(text, args.prompt, args.prompt_file)
-                rc = run(cmd + ["--audio", "none", "--prompt", "@" + str(write_prompt(person_text, f".person{i + 1}.prompt.txt")),
+                # c2 keeps the original soundtrack through every pass so the last pass can copy it
+                inter_audio = "forced" if engine == "c2" and has_audio and args.audio in ("auto", "forced") else "none"
+                rc = run(cmd + ["--audio", inter_audio, "--prompt", "@" + str(write_prompt(person_text, f".person{i + 1}.prompt.txt")),
                                 "--crf", "8", "-o", str(step)], env=base_env(), stage=f"{args.mode}-{engine}")
                 if rc != 0:
                     sys.exit(rc)
@@ -1156,13 +1180,19 @@ def main():
                 engine, args, tela=TELA, video=source, photo=photos[0 if group else -1], more_photos=photos[1:] if group else (), scene=scene_photo, frames=frames,
                 size=(W, H), guide=guide, has_audio=has_audio,
                 hint=hints if group else hints[-1], base_loras=base,
-                style=style_loras(), char_swap_lora=LORA_CHAR_SWAP, ckpt=CKPT_VIDEO, ckpt_quant=QUANT_VIDEO)
+                style=style_loras(), char_swap_lora=LORA_CHAR_SWAP, ckpt=engine_ckpt, ckpt_quant=engine_quant)
+            if engine == "c2":
+                default_prompt = default_swap_prompt(has_audio, [hints[-1]])
             identity_boost(cmd)
             add_temporal_align(cmd)
             if args.audio == "auto":
-                # "forced" copies <Video 1>'s soundtrack; guide-latent engines have no <Video 1>
-                src = str(video) if engine in ("lora", "bfs", "figure") or source != video else "forced"
-                cmd += ["--audio", src if has_audio else "none"]
+                if engine == "c2":
+                    src = "forced" if has_audio else "none"
+                else:
+                    # "forced" copies <Video 1>'s soundtrack; guide-latent engines have no <Video 1>
+                    src = str(video) if engine in ("lora", "bfs", "figure") or source != video else "forced"
+                    src = src if has_audio else "none"
+                cmd += ["--audio", src]
             elif args.audio == "path":
                 if not args.audio_file:
                     sys.exit("--audio path needs --audio-file")

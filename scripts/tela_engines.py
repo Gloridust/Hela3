@@ -7,6 +7,9 @@ Motion transfer (--mode motion --motion-engine ...):
           own frame grid (Tela --extend ...:soft, the counterpart of ComfyUI's MiniMaxH3AddGuide).
 
 Character swap (--mode swap --swap-engine ...):
+  c2      Singularity v1.3 Ref2VA INT8 + Pika 6-step + H3 Character Swap v1.5. Best swap route on
+          both benchmark clips (identity, clothing and the video's room all stay put); the default
+          when its checkpoint, Pika and the character-swap LoRA are on disk.
   viggle  Viggle Remake Swap checkpoint + H3 Character Swap v1.5 LoRA.
   bfs     BFS Character Swap v1.1 LoRA the way its author trained it: guide latents and the
           one-line body_swap prompt.
@@ -25,6 +28,9 @@ LORA_HEAD_SWAP = "minimax_h3_head_swap_v1.0_r32.safetensors"
 LORA_REFVSR = "taomate_refvsr_adapter.safetensors"
 UPSAMPLER_REFVSR = "taomate_refvsr_upsampler.safetensors"
 LORA_CODECOPSD = "codecopsd_minimax_h3_ref2va.safetensors"
+CKPT_SINGULARITY = "Minimax-h3_Singularity_ref2va_Pruned_v1.3_int8.safetensors"
+LORA_PIKA6 = "pika_h3_flex_ref2va_v1_bf16.safetensors"
+LORA_CHAR_SWAP = "h3_character_swap_v1.5.safetensors"
 
 VIGGLE_CKPT = {
     "int4": ("viggle-remake-swap-int4.safetensors", ["--quant", "dit=w4a8"]),
@@ -231,6 +237,12 @@ overall_soundscape: {SOUNDTRACK if has_audio else NO_SOUNDTRACK}
 non_diegetic_music: N/A"""
 
 
+def c2_ready(models):
+    """C2 swap needs the Singularity v1.3 INT8 checkpoint, Pika 6-step and the Character Swap v1.5 LoRA."""
+    return all((models / f).exists() for f in (
+        "diffusion_models/" + CKPT_SINGULARITY, "loras/" + LORA_PIKA6, "loras/" + LORA_CHAR_SWAP))
+
+
 def resolve_auto(mode, motion_engine, swap_engine, *, models, int8, plain=True):
     """Turn "auto" into an engine. The newer ones were tested with the INT8 model only, so INT4 machines keep
     the older route; so does a request that uses an option the new engines lack (plain=False)."""
@@ -239,7 +251,10 @@ def resolve_auto(mode, motion_engine, swap_engine, *, models, int8, plain=True):
     if motion_engine == "auto":
         motion_engine = ("ref-v2" if v2 else "ref") if new and mode == "motion" else "pose"
     if swap_engine == "auto":
-        swap_engine = "mt2" if new and mode == "swap" and v2 else "ref2va"
+        if new and mode == "swap" and c2_ready(models):
+            swap_engine = "c2"
+        else:
+            swap_engine = "mt2" if new and mode == "swap" and v2 else "ref2va"
     return motion_engine, swap_engine
 
 
@@ -289,15 +304,17 @@ def validate(args, n_photos):
         sys.exit("--codec-prune works with --mode swap (ref2va engine) and --motion-engine ref")
     if not (alt_motion or alt_swap):
         return None
-    if n_photos != 1 and args.swap_engine not in ("bfs", "mt2"):
+    if n_photos != 1 and args.swap_engine not in ("bfs", "mt2", "c2"):
         sys.exit("this engine takes exactly one --photo")
+    if args.swap_engine == "c2" and args.sequential_swap is False:
+        sys.exit("--swap-engine c2 replaces several photos one at a time; remove --single-pass-swap")
     if args.two_pass:
         sys.exit("render with this engine first, then refine it with: "
                  "--mode swap --two-pass --stage1-video <that result>")
     if args.face_fix:
         sys.exit("--face-fix belongs to the pose engine; refine this engine's result with "
                  "--mode swap --two-pass --stage1-video <that result>")
-    if args.preset not in (None, "pika", "pika8") and (args.swap_engine in ("viggle", "bfs") or args.motion_engine == "lora"):
+    if args.preset not in (None, "pika", "pika8") and (args.swap_engine in ("viggle", "bfs", "c2") or args.motion_engine == "lora"):
         sys.exit("this engine supports --preset pika or pika8 only")
     return args.motion_engine if alt_motion else args.swap_engine
 
@@ -365,6 +382,14 @@ def build(engine, args, *, tela, video, photo, scene, frames, size, guide, has_a
                 loras.append(f"{LORA_CODECOPSD}:1.0:ref")
                 refs += ["--ref-tokens", "codec"]
             prompt = motion_ref_prompt(has_audio, bool(scene), details)
+        elif engine == "c2":
+            strength = 1.0 if args.character_swap is None else args.character_swap
+            if strength > 0:
+                loras.append(f"{char_swap_lora}:{strength}:branch")
+            refs += ["--ref", str(video)]
+            if "--shift" not in cmd:
+                cmd += ["--shift", "12/3"]
+            prompt = ""  # filled with default_swap_prompt by the caller (it has the hint-aware template)
         else:
             if scene:
                 refs += ["--ref", f"{scene}:0.92mp"]

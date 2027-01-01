@@ -441,6 +441,8 @@ def job_engine(p):
     if p["mode"] not in ("motion", "swap"):
         return None
     plain = p.get("engine", "auto") != "classic" and p.get("preset") != "anyflow"
+    if p["mode"] == "swap" and len(p.get("photos") or []) > 1 and p.get("sequential_swap") is False:
+        plain = False  # single-pass multi-person swap needs the ref2va route
     motion, swap = tela_engines.resolve_auto(
         p["mode"], "auto", "auto", int8=hw_profile.settings(models_dir())["video_dit"].lower() == "int8", plain=plain,
         models=models_dir())
@@ -509,7 +511,7 @@ def parse_temporal_align(body, mode, engine, preset):
         resolved = job_engine({"mode": mode, "preset": preset, "engine": engine})
         if mode == "motion" and resolved not in ("ref-v2", "ref"):
             raise BadRequest("时间对齐不支持旧的骨架动作迁移方案（请取消「使用旧方案」）")
-        if mode == "swap" and resolved not in ("mt2", "ref2va"):
+        if mode == "swap" and resolved not in ("c2", "mt2", "ref2va"):
             raise BadRequest("时间对齐不支持当前角色替换方案")
         if ta == "redistribute":
             if mask_grow is not None or mask_feather is not None or mask_invert:
@@ -662,7 +664,9 @@ def prompt_template_payload(body):
     if preset not in ("", "pika", "pika8", "anyflow"):
         preset = ""
     engine_choice = "classic" if body.get("engine") == "classic" else "auto"
-    engine = job_engine({"mode": mode, "preset": preset, "engine": engine_choice})
+    seq = bool(body.get("sequential_swap", len(hints) > 1))
+    engine = job_engine({"mode": mode, "preset": preset, "engine": engine_choice,
+                         "photos": [None] * max(1, len(hints)), "sequential_swap": seq})
     if mode == "motion":
         if engine == "ref-v2":
             text = tela_engines.motion_v2_prompt(has_audio, keep_scene=False)
@@ -673,7 +677,6 @@ def prompt_template_payload(body):
         else:
             text = tm.default_motion_prompt(has_audio)
     elif mode == "swap":
-        seq = bool(body.get("sequential_swap", len(hints) > 1))
         if engine == "mt2":
             if len(hints) > 1 and not seq:
                 names = [h or f"character #{i + 1}" for i, h in enumerate(hints)]
@@ -682,6 +685,8 @@ def prompt_template_payload(body):
                 text = tm.default_swap_prompt(has_audio, [hints[0]])
             else:
                 text = tela_engines.motion_v2_prompt(has_audio, keep_scene=True, hint=(hints[0] if hints else ""))
+        elif len(hints) > 1 and seq:
+            text = tm.default_swap_prompt(has_audio, [hints[0]])
         else:
             text = tm.default_swap_prompt(has_audio, hints or [""])
     elif mode == "face":
@@ -985,7 +990,7 @@ def run_job(job_id):
             "[motion]": "动作迁移推理中", "[motion-pose]": "提取动作骨架中",
             "[motion-split]": "动作迁移推理中", "[motion-stitch]": "动作迁移推理中",
             "[motion-face]": "人脸精修中",
-            "[photo-cutout]": "人物抠图中", "[guide]": "准备参考视频中", "[swap-mt2]": "角色替换中",
+            "[photo-cutout]": "人物抠图中", "[guide]": "准备参考视频中", "[swap-mt2]": "角色替换中", "[swap-c2]": "角色替换中",
             "[motion-ref": "动作迁移推理中", "[performer]": "分离动作视频的人物中", "[framing]": "对齐照片取景中", "[describe]": "描述照片中", "[face-photo]": "识别人脸中", "[face-track]": "跟踪视频人脸中", "[face-still]": "准备新脸中",
             "[face-repaint]": "换脸中", "[face-lora": "换脸中", "[face-head]": "换脸中", "[face-paste]": "贴回原视频中",
             "[upscale]": "2 倍超分中",
@@ -1740,7 +1745,7 @@ def job_summary(job):
         bits.append(f"时间对齐: {ta_label}" + ("（带遮罩）" if p.get("temporal_align_mask") else ""))
     if p.get("mode") == "motion" and p.get("face_fix", True) and job_engine(p) == "pose":
         bits.append("人脸精修")
-    if p.get("mode") == "swap" and len(p.get("photos", [])) > 1 and p.get("sequential_swap", True) and job_engine(p) == "ref2va":
+    if p.get("mode") == "swap" and len(p.get("photos", [])) > 1 and p.get("sequential_swap", True) and job_engine(p) in ("c2", "ref2va"):
         bits.append("逐个替换")
     if p.get("phone"):
         bits.append("手机质感 1080p")

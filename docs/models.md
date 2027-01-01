@@ -30,7 +30,7 @@ ComfyUI 工作流、自写节点、预设、服务模板也都在仓库里，见
 
 ## best
 
-默认组合需要的全部模型：动作迁移、角色替换、换脸、2 倍超分、图片（约 61 GB，6 GB 显存预算就能跑）。共 60.7 GB。
+默认组合需要的全部模型：动作迁移、角色替换（C2：Singularity v1.3 INT8）、换脸、2 倍超分、图片（约 82 GB，6 GB 显存预算就能跑）。共 81.6 GB。
 
 | id | 下载 | 大小 | 存放位置 | ModelScope | 许可 |
 |---|---|---:|---|:-:|---|
@@ -50,6 +50,7 @@ ComfyUI 工作流、自写节点、预设、服务模板也都在仓库里，见
 | `relayvsr-x2-int8` | [relayvsr_x2_lightx2v_int8_convrot.safetensors](https://huggingface.co/Comfy-Org/RelayVSR/resolve/202c35eb0a5bb64b7017d5a09ea9acea87b7a081/diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors) | 5.2 GB | `TELA/diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors` | [✓](https://modelscope.cn/models/Comfy-Org/RelayVSR/resolve/master/diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors) | apache-2.0 |
 | `relayvsr-vae-x2` | [relayvsr_flash_vae_x2_fp32.safetensors](https://huggingface.co/Comfy-Org/RelayVSR/resolve/202c35eb0a5bb64b7017d5a09ea9acea87b7a081/vae/relayvsr_flash_vae_x2_fp32.safetensors) | 128 MB | `TELA/vae/relayvsr_flash_vae_x2_fp32.safetensors` | [✓](https://modelscope.cn/models/Comfy-Org/RelayVSR/resolve/master/vae/relayvsr_flash_vae_x2_fp32.safetensors) | apache-2.0 |
 | `motion-transfer-v2-lora` | [minimax_h3_motion_transfer_v2.0_ref2va_fro99.safetensors](https://huggingface.co/Alissonerdx/Minimax-H3-ComfyUI/resolve/f72c793d5daefac8fd5a8be6c46a94d1831124ef/loras/minimax_h3_motion_transfer_v2.0_ref2va_fro99.safetensors) | 395 MB | `TELA/loras/minimax_h3_motion_transfer_v2.0_ref2va_fro99.safetensors` | [✓](https://modelscope.cn/models/Alissonerdx/Minimax-H3-ComfyUI/resolve/master/loras/minimax_h3_motion_transfer_v2.0_ref2va_fro99.safetensors) | BFS Motion Transfer License: free incl. commercial videos; no hosted API/SaaS; credit required above US$1M revenue |
+| `singularity-v13-int8` | [Minimax-h3_Singularity_ref2va_Pruned_v1.3_int8.safetensors](https://huggingface.co/WarmBloodAban/Minimax-h3_Singularity/resolve/c3acd74387f9d63eb949b89a0ae931d359a64583/Minimax-h3_Singularity_ref2va_Pruned_v1.3_int8.safetensors) | 21.0 GB | `TELA/diffusion_models/Minimax-h3_Singularity_ref2va_Pruned_v1.3_int8.safetensors` |  | Apache-2.0 |
 
 ## upscale
 
@@ -64,9 +65,9 @@ ComfyUI 工作流、自写节点、预设、服务模板也都在仓库里，见
 
 ## core
 
-基础视频（角色替换）+ 动作迁移 / 图片共用模型 + 默认风格所需（约 60 GB）。共 60.7 GB。
+基础视频（角色替换 C2 底模）+ 动作迁移 / 图片共用模型 + 默认风格所需（约 82 GB）。共 81.6 GB。
 
-前面已经列过：`text-encoder-int4`、`video-vae-int8`、`audio-vae-fp32`、`pika-ref2va-lora`、`image-int4`、`ostris-image-vae`、`image-fidelity-lora`。
+前面已经列过：`text-encoder-int4`、`video-vae-int8`、`audio-vae-fp32`、`pika-ref2va-lora`、`image-int4`、`ostris-image-vae`、`image-fidelity-lora`、`singularity-v13-int8`。
 
 | id | 下载 | 大小 | 存放位置 | ModelScope | 许可 |
 |---|---|---:|---|:-:|---|
@@ -100,7 +101,7 @@ ComfyUI 工作流、自写节点、预设、服务模板也都在仓库里，见
 
 ## v2
 
-新引擎的 LoRA：Motion Transfer v2.0（动作迁移、角色替换）+ Head Swap v1.0（换脸），共约 0.7 GB，需要 INT8 底模，不在 all 里。共 705 MB。
+新引擎的 LoRA：Motion Transfer v2.0（动作迁移、旧角色替换回退 mt2）+ Head Swap v1.0（换脸），共约 0.7 GB，需要 INT8 底模，不在 all 里。共 705 MB。
 
 前面已经列过：`bfs-head-swap`、`motion-transfer-v2-lora`。
 
@@ -160,7 +161,7 @@ ComfyUI 图片工作流（comfyui/user_h3/api/*_qi.api.json，约 14 GB，禁止
 
 ## lab
 
-对照测试用：Motion Transfer / BFS 换人 v1.1 / Viggle Remake / CodecOPSD / Singularity 底模（不在 all 里；Viggle 三种格式选一个：INT4、INT8 或 NVFP4）。共 94.3 GB。
+对照测试用：Motion Transfer / BFS 换人 v1.1 / Viggle Remake / CodecOPSD / TaoMate RefVSR（不在 all 里；Viggle 三种格式选一个：INT4、INT8 或 NVFP4）。共 73.4 GB。
 
 | id | 下载 | 大小 | 存放位置 | ModelScope | 许可 |
 |---|---|---:|---|:-:|---|
@@ -174,7 +175,6 @@ ComfyUI 图片工作流（comfyui/user_h3/api/*_qi.api.json，约 14 GB，禁止
 | `refvsr-upsampler` | [upsampler.safetensors](https://huggingface.co/TaoLiveAIGC/TaoMate-RefVSR/resolve/af5609462769ef88096229319e75963ed65e4c79/upsampler.safetensors) | 1.4 GB | `TELA/latent_upscale_models/taomate_refvsr_upsampler.safetensors` | [✓](https://modelscope.cn/models/TaoLiveAIGC/TaoMate-RefVSR/resolve/master/upsampler.safetensors) | MiniMax-H3 Community License (see the TaoMate-RefVSR repo) |
 | `untmods-faceswap-lora` | [SS_FaceSwap_MiniMax_H3_REF2VA.safetensors](https://huggingface.co/UntMods/FaceSwap_MiniMaxH3_REF2VA/resolve/b2a5823ca64bc78d91725fbfcc576095bfceb764/SS_FaceSwap_MiniMax_H3_REF2VA.safetensors) | 66 MB | `TELA/loras/SS_FaceSwap_MiniMax_H3_REF2VA.safetensors` |  | apache-2.0 |
 | `singularity-v3-int8` | [Minimax-h3_Singularity_ref2va_v3_pruned_int8.safetensors](https://huggingface.co/DataifyResearch/Minimax-h3_Singularity_V3/resolve/6a071b1cab44c5ace5b611644673683005d42653/Minimax-h3_Singularity_ref2va_v3_pruned_int8.safetensors) | 21.0 GB | `TELA/diffusion_models/Minimax-h3_Singularity_ref2va_v3_pruned_int8.safetensors` |  | See upstream repo |
-| `singularity-v13-int8` | [Minimax-h3_Singularity_ref2va_Pruned_v1.3_int8.safetensors](https://huggingface.co/WarmBloodAban/Minimax-h3_Singularity/resolve/c3acd74387f9d63eb949b89a0ae931d359a64583/Minimax-h3_Singularity_ref2va_Pruned_v1.3_int8.safetensors) | 21.0 GB | `TELA/diffusion_models/Minimax-h3_Singularity_ref2va_Pruned_v1.3_int8.safetensors` |  | Apache-2.0 |
 
 ## 可选模块（Sentinel7/h3）
 
